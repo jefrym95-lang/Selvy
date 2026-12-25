@@ -1,0 +1,17 @@
+services:
+  selvy:
+    build: .
+    container_name: selvy-kkm
+    restart: unless-stopped
+    ports:
+      - "${SELVY_PORT:-8080}:8080"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:///app/data/selvy.db
+      SELVY_BIND: 0.0.0.0:8080
+      SELVY_LOG_FORMAT: json
+    volumes:
+      - ./data:/app/data
+      # Opsional: mount file JSON Google Service Account untuk auto-sync Backup Google Sheet
+      # - ./service-account.json:/app/service-account.json:ro

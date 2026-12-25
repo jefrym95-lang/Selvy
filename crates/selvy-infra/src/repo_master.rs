@@ -1,0 +1,635 @@
+use anyhow::Context;
+use chrono::Utc;
+use selvy_domain::{AuditLog, BankAccount, CompanySettings, Customer, Product, SyncLog, Unit};
+use sqlx::{Row, SqlitePool};
+use uuid::Uuid;
+
+pub struct SettingsRepo;
+
+impl SettingsRepo {
+    pub async fn get_company(pool: &SqlitePool) -> anyhow::Result<CompanySettings> {
+        let r = sqlx::query(
+            "SELECT company_name, business_desc, address, city, phone, email,
+                    signatory_name, signatory_title,
+                    quotation_prefix, invoice_prefix, do_prefix,
+                    default_tax_rate_bps, default_dp_percent_bps,
+                    gsheets_backup_spreadsheet_id, gsheets_sync_enabled, gsheets_sync_interval_secs,
+                    updated_at
+             FROM company_settings WHERE id = 1",
+        )
+        .fetch_one(pool)
+        .await
+        .context("Company settings tidak ditemukan")?;
+
+        Ok(CompanySettings {
+            company_name: r.get("company_name"),
+            business_desc: r.get("business_desc"),
+            address: r.get("address"),
+            city: r.get("city"),
+            phone: r.get("phone"),
+            email: r.get("email"),
+            signatory_name: r.get("signatory_name"),
+            signatory_title: r.get("signatory_title"),
+            quotation_prefix: r.get("quotation_prefix"),
+            invoice_prefix: r.get("invoice_prefix"),
+            do_prefix: r.get("do_prefix"),
+            default_tax_rate_bps: r.get("default_tax_rate_bps"),
+            default_dp_percent_bps: r.get("default_dp_percent_bps"),
+            gsheets_backup_spreadsheet_id: r.get("gsheets_backup_spreadsheet_id"),
+            gsheets_sync_enabled: r.get::<i64, _>("gsheets_sync_enabled") != 0,
+            gsheets_sync_interval_secs: r.get("gsheets_sync_interval_secs"),
+            updated_at: r.get("updated_at"),
+        })
+    }
+
+    pub async fn update_company(
+        pool: &SqlitePool,
+        s: &CompanySettings,
+    ) -> anyhow::Result<CompanySettings> {
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE company_settings SET
+                company_name = ?, business_desc = ?, address = ?, city = ?, phone = ?, email = ?,
+                signatory_name = ?, signatory_title = ?,
+                quotation_prefix = ?, invoice_prefix = ?, do_prefix = ?,
+                default_tax_rate_bps = ?, default_dp_percent_bps = ?,
+                gsheets_backup_spreadsheet_id = ?, gsheets_sync_enabled = ?, gsheets_sync_interval_secs = ?,
+                updated_at = ?
+             WHERE id = 1",
+        )
+        .bind(s.company_name.trim())
+        .bind(s.business_desc.trim())
+        .bind(s.address.trim())
+        .bind(s.city.trim())
+        .bind(s.phone.trim())
+        .bind(s.email.trim())
+        .bind(s.signatory_name.trim())
+        .bind(s.signatory_title.trim())
+        .bind(s.quotation_prefix.trim().to_uppercase())
+        .bind(s.invoice_prefix.trim().to_uppercase())
+        .bind(s.do_prefix.trim().to_uppercase())
+        .bind(s.default_tax_rate_bps.clamp(0, 10_000))
+        .bind(s.default_dp_percent_bps.clamp(0, 10_000))
+        .bind(s.gsheets_backup_spreadsheet_id.trim())
+        .bind(if s.gsheets_sync_enabled { 1 } else { 0 })
+        .bind(s.gsheets_sync_interval_secs.max(60))
+        .bind(&now)
+        .execute(pool)
+        .await?;
+        Self::get_company(pool).await
+    }
+
+    pub async fn list_bank_accounts(pool: &SqlitePool) -> anyhow::Result<Vec<BankAccount>> {
+        let rows = sqlx::query(
+            "SELECT id, bank_name, account_number, account_holder, is_active, sort_order
+             FROM bank_accounts WHERE is_active = 1 ORDER BY sort_order ASC, bank_name ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| BankAccount {
+                id: r.get("id"),
+                bank_name: r.get("bank_name"),
+                account_number: r.get("account_number"),
+                account_holder: r.get("account_holder"),
+                is_active: r.get::<i64, _>("is_active") != 0,
+                sort_order: r.get("sort_order"),
+            })
+            .collect())
+    }
+
+    pub async fn create_bank_account(
+        pool: &SqlitePool,
+        bank_name: &str,
+        account_number: &str,
+        account_holder: &str,
+    ) -> anyhow::Result<BankAccount> {
+        let id = Uuid::new_v4().to_string();
+        let max_order: i32 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(sort_order), 0) FROM bank_accounts")
+                .fetch_one(pool)
+                .await?;
+        sqlx::query(
+            "INSERT INTO bank_accounts (id, bank_name, account_number, account_holder, is_active, sort_order)
+             VALUES (?, ?, ?, ?, 1, ?)",
+        )
+        .bind(&id)
+        .bind(bank_name.trim())
+        .bind(account_number.trim())
+        .bind(account_holder.trim())
+        .bind(max_order + 1)
+        .execute(pool)
+        .await?;
+        Ok(BankAccount {
+            id,
+            bank_name: bank_name.trim().to_string(),
+            account_number: account_number.trim().to_string(),
+            account_holder: account_holder.trim().to_string(),
+            is_active: true,
+            sort_order: max_order + 1,
+        })
+    }
+
+    pub async fn delete_bank_account(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        sqlx::query("UPDATE bank_accounts SET is_active = 0 WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn list_units(pool: &SqlitePool) -> anyhow::Result<Vec<Unit>> {
+        let rows = sqlx::query(
+            "SELECT code, name, is_active FROM units WHERE is_active = 1 ORDER BY code ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Unit {
+                code: r.get("code"),
+                name: r.get("name"),
+                is_active: r.get::<i64, _>("is_active") != 0,
+            })
+            .collect())
+    }
+
+    pub async fn ensure_unit(pool: &SqlitePool, raw_unit: &str) -> anyhow::Result<String> {
+        let code = normalize_unit(raw_unit);
+        sqlx::query("INSERT OR IGNORE INTO units (code, name, is_active) VALUES (?, ?, 1)")
+            .bind(&code)
+            .bind(&code)
+            .execute(pool)
+            .await?;
+        Ok(code)
+    }
+}
+
+pub fn normalize_unit(raw: &str) -> String {
+    let trimmed = raw.trim().to_uppercase();
+    if trimmed.is_empty() {
+        "PCS".to_string()
+    } else {
+        trimmed
+    }
+}
+
+pub struct CustomerRepo;
+
+impl CustomerRepo {
+    pub async fn next_code(pool: &SqlitePool) -> anyhow::Result<String> {
+        let rows = sqlx::query("SELECT code FROM customers")
+            .fetch_all(pool)
+            .await?;
+        let mut max_num: u32 = 0;
+        for r in rows {
+            let code: String = r.get("code");
+            if let Some(num_str) = code.to_uppercase().strip_prefix("ID")
+                && let Ok(n) = num_str.trim().parse::<u32>()
+                && n > max_num
+            {
+                max_num = n;
+            }
+        }
+        Ok(format!("ID{:03}", max_num + 1))
+    }
+
+    pub async fn list(pool: &SqlitePool, search: Option<&str>) -> anyhow::Result<Vec<Customer>> {
+        let rows = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            sqlx::query(
+                "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                        pic_birthday, birthday_note, is_active, created_at, updated_at
+                 FROM customers
+                 WHERE is_active = 1 AND (name LIKE ? OR code LIKE ? OR pic_name LIKE ? OR city LIKE ?)
+                 ORDER BY code ASC",
+            )
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                        pic_birthday, birthday_note, is_active, created_at, updated_at
+                 FROM customers WHERE is_active = 1 ORDER BY code ASC",
+            )
+            .fetch_all(pool)
+            .await?
+        };
+
+        Ok(rows.into_iter().map(row_to_customer).collect())
+    }
+
+    pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Customer>> {
+        let row = sqlx::query(
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                    pic_birthday, birthday_note, is_active, created_at, updated_at
+             FROM customers WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row.map(row_to_customer))
+    }
+
+    pub async fn get_by_code(pool: &SqlitePool, code: &str) -> anyhow::Result<Option<Customer>> {
+        let row = sqlx::query(
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                    pic_birthday, birthday_note, is_active, created_at, updated_at
+             FROM customers WHERE code = ?",
+        )
+        .bind(code.trim())
+        .fetch_optional(pool)
+        .await?;
+        Ok(row.map(row_to_customer))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert(
+        pool: &SqlitePool,
+        id: Option<&str>,
+        code: Option<&str>,
+        name: &str,
+        address: &str,
+        district: &str,
+        city: &str,
+        phone: &str,
+        pic_name: &str,
+        pic_phone: &str,
+        pic_birthday: Option<&str>,
+        birthday_note: &str,
+    ) -> anyhow::Result<Customer> {
+        let now = Utc::now().to_rfc3339();
+        let bday = pic_birthday
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if let Some(existing_id) = id.filter(|s| !s.trim().is_empty()) {
+            sqlx::query(
+                "UPDATE customers SET name = ?, address = ?, district = ?, city = ?, phone = ?,
+                        pic_name = ?, pic_phone = ?, pic_birthday = ?, birthday_note = ?, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(name.trim())
+            .bind(address.trim())
+            .bind(district.trim())
+            .bind(city.trim())
+            .bind(phone.trim())
+            .bind(pic_name.trim())
+            .bind(pic_phone.trim())
+            .bind(&bday)
+            .bind(birthday_note.trim())
+            .bind(&now)
+            .bind(existing_id)
+            .execute(pool)
+            .await?;
+            return Self::get_by_id(pool, existing_id)
+                .await?
+                .context("Customer tidak ditemukan setelah update");
+        }
+
+        let new_id = Uuid::new_v4().to_string();
+        let final_code = match code.map(|c| c.trim()).filter(|c| !c.is_empty()) {
+            Some(c) => c.to_uppercase(),
+            None => Self::next_code(pool).await?,
+        };
+        sqlx::query(
+            "INSERT INTO customers (id, code, name, address, district, city, phone, pic_name, pic_phone,
+                                    pic_birthday, birthday_note, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+        )
+        .bind(&new_id)
+        .bind(&final_code)
+        .bind(name.trim())
+        .bind(address.trim())
+        .bind(district.trim())
+        .bind(city.trim())
+        .bind(phone.trim())
+        .bind(pic_name.trim())
+        .bind(pic_phone.trim())
+        .bind(&bday)
+        .bind(birthday_note.trim())
+        .bind(&now)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+
+        Self::get_by_id(pool, &new_id)
+            .await?
+            .context("Customer tidak ditemukan setelah insert")
+    }
+}
+
+fn row_to_customer(r: sqlx::sqlite::SqliteRow) -> Customer {
+    Customer {
+        id: r.get("id"),
+        code: r.get("code"),
+        name: r.get("name"),
+        address: r.get("address"),
+        district: r.get("district"),
+        city: r.get("city"),
+        phone: r.get("phone"),
+        pic_name: r.get("pic_name"),
+        pic_phone: r.get("pic_phone"),
+        pic_birthday: r.get("pic_birthday"),
+        birthday_note: r.get("birthday_note"),
+        is_active: r.get::<i64, _>("is_active") != 0,
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+    }
+}
+
+pub struct ProductRepo;
+
+impl ProductRepo {
+    pub async fn next_sku(pool: &SqlitePool) -> anyhow::Result<String> {
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products")
+            .fetch_one(pool)
+            .await?;
+        let mut n = count + 1;
+        loop {
+            let candidate = format!("PRD-{n:04}");
+            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE sku = ?")
+                .bind(&candidate)
+                .fetch_one(pool)
+                .await?;
+            if exists == 0 {
+                return Ok(candidate);
+            }
+            n += 1;
+        }
+    }
+
+    pub async fn list(
+        pool: &SqlitePool,
+        search: Option<&str>,
+        limit: i64,
+    ) -> anyhow::Result<Vec<Product>> {
+        let rows = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            sqlx::query(
+                "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+                 FROM products
+                 WHERE is_active = 1 AND (name LIKE ? OR sku LIKE ? OR unit_code LIKE ?)
+                 ORDER BY name ASC LIMIT ?",
+            )
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .bind(limit)
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+                 FROM products WHERE is_active = 1 ORDER BY name ASC LIMIT ?",
+            )
+            .bind(limit)
+            .fetch_all(pool)
+            .await?
+        };
+
+        Ok(rows.into_iter().map(row_to_product).collect())
+    }
+
+    pub async fn count_active(pool: &SqlitePool) -> anyhow::Result<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE is_active = 1")
+                .fetch_one(pool)
+                .await?,
+        )
+    }
+
+    pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Product>> {
+        let row = sqlx::query(
+            "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+             FROM products WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row.map(row_to_product))
+    }
+
+    pub async fn upsert(
+        pool: &SqlitePool,
+        id: Option<&str>,
+        sku: Option<&str>,
+        name: &str,
+        unit_code: &str,
+        sell_price: i64,
+        buy_price: i64,
+    ) -> anyhow::Result<Product> {
+        let now = Utc::now().to_rfc3339();
+        let unit = SettingsRepo::ensure_unit(pool, unit_code).await?;
+
+        if let Some(existing_id) = id.filter(|s| !s.trim().is_empty()) {
+            sqlx::query(
+                "UPDATE products SET name = ?, unit_code = ?, sell_price = ?, buy_price = ?, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(name.trim())
+            .bind(&unit)
+            .bind(sell_price.max(0))
+            .bind(buy_price.max(0))
+            .bind(&now)
+            .bind(existing_id)
+            .execute(pool)
+            .await?;
+            return Self::get_by_id(pool, existing_id)
+                .await?
+                .context("Produk tidak ditemukan setelah update");
+        }
+
+        let new_id = Uuid::new_v4().to_string();
+        let final_sku = match sku.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            Some(s) => s.to_uppercase(),
+            None => Self::next_sku(pool).await?,
+        };
+        sqlx::query(
+            "INSERT INTO products (id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)",
+        )
+        .bind(&new_id)
+        .bind(&final_sku)
+        .bind(name.trim())
+        .bind(&unit)
+        .bind(sell_price.max(0))
+        .bind(buy_price.max(0))
+        .bind(&now)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+
+        Self::get_by_id(pool, &new_id)
+            .await?
+            .context("Produk tidak ditemukan setelah insert")
+    }
+}
+
+fn row_to_product(r: sqlx::sqlite::SqliteRow) -> Product {
+    Product {
+        id: r.get("id"),
+        sku: r.get("sku"),
+        name: r.get("name"),
+        unit_code: r.get("unit_code"),
+        sell_price: r.get("sell_price"),
+        buy_price: r.get("buy_price"),
+        is_active: r.get::<i64, _>("is_active") != 0,
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+    }
+}
+
+pub struct AuditRepo;
+
+impl AuditRepo {
+    pub async fn log(
+        pool: &SqlitePool,
+        entity_type: &str,
+        entity_id: &str,
+        action: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+        detail: serde_json::Value,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO audit_logs (id, entity_type, entity_id, action, actor_id, actor_name, detail_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(entity_type)
+        .bind(entity_id)
+        .bind(action)
+        .bind(actor_id)
+        .bind(actor_name)
+        .bind(detail.to_string())
+        .bind(Utc::now().to_rfc3339())
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_recent(pool: &SqlitePool, limit: i64) -> anyhow::Result<Vec<AuditLog>> {
+        let rows = sqlx::query(
+            "SELECT id, entity_type, entity_id, action, actor_name, detail_json, created_at
+             FROM audit_logs ORDER BY created_at DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| AuditLog {
+                id: r.get("id"),
+                entity_type: r.get("entity_type"),
+                entity_id: r.get("entity_id"),
+                action: r.get("action"),
+                actor_name: r.get("actor_name"),
+                detail_json: r.get("detail_json"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+}
+
+pub struct SyncLogRepo;
+
+impl SyncLogRepo {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record(
+        pool: &SqlitePool,
+        spreadsheet_id: &str,
+        status: &str,
+        orders_synced: i64,
+        customers_synced: i64,
+        products_synced: i64,
+        duration_ms: i64,
+        error_message: &str,
+    ) -> anyhow::Result<SyncLog> {
+        let id = Uuid::new_v4().to_string();
+        let synced_at = Utc::now().to_rfc3339();
+        sqlx::query(
+            "INSERT INTO sync_logs (id, target, spreadsheet_id, status, orders_synced, customers_synced, products_synced, duration_ms, error_message, synced_at)
+             VALUES (?, 'GOOGLE_SHEETS', ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(spreadsheet_id)
+        .bind(status)
+        .bind(orders_synced)
+        .bind(customers_synced)
+        .bind(products_synced)
+        .bind(duration_ms)
+        .bind(error_message)
+        .bind(&synced_at)
+        .execute(pool)
+        .await?;
+
+        Ok(SyncLog {
+            id,
+            target: "GOOGLE_SHEETS".to_string(),
+            spreadsheet_id: spreadsheet_id.to_string(),
+            status: status.to_string(),
+            orders_synced,
+            customers_synced,
+            products_synced,
+            duration_ms,
+            error_message: error_message.to_string(),
+            synced_at,
+        })
+    }
+
+    pub async fn latest(pool: &SqlitePool) -> anyhow::Result<Option<SyncLog>> {
+        let r = sqlx::query(
+            "SELECT id, target, spreadsheet_id, status, orders_synced, customers_synced, products_synced, duration_ms, error_message, synced_at
+             FROM sync_logs ORDER BY synced_at DESC LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await?;
+
+        Ok(r.map(|r| SyncLog {
+            id: r.get("id"),
+            target: r.get("target"),
+            spreadsheet_id: r.get("spreadsheet_id"),
+            status: r.get("status"),
+            orders_synced: r.get("orders_synced"),
+            customers_synced: r.get("customers_synced"),
+            products_synced: r.get("products_synced"),
+            duration_ms: r.get("duration_ms"),
+            error_message: r.get("error_message"),
+            synced_at: r.get("synced_at"),
+        }))
+    }
+
+    pub async fn list_recent(pool: &SqlitePool, limit: i64) -> anyhow::Result<Vec<SyncLog>> {
+        let rows = sqlx::query(
+            "SELECT id, target, spreadsheet_id, status, orders_synced, customers_synced, products_synced, duration_ms, error_message, synced_at
+             FROM sync_logs ORDER BY synced_at DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| SyncLog {
+                id: r.get("id"),
+                target: r.get("target"),
+                spreadsheet_id: r.get("spreadsheet_id"),
+                status: r.get("status"),
+                orders_synced: r.get("orders_synced"),
+                customers_synced: r.get("customers_synced"),
+                products_synced: r.get("products_synced"),
+                duration_ms: r.get("duration_ms"),
+                error_message: r.get("error_message"),
+                synced_at: r.get("synced_at"),
+            })
+            .collect())
+    }
+}

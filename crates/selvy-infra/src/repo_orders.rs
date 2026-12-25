@@ -1,0 +1,820 @@
+use anyhow::{Context, anyhow};
+use chrono::{NaiveDate, Utc};
+use selvy_domain::{
+    CreateOrderInput, Order, OrderDetail, OrderItem, OrderStatus, Payment, PaymentStatus,
+    PaymentType, RecordPaymentInput, compute_line_amounts, compute_order_financials,
+    format_document_number, swap_document_prefix,
+};
+use sqlx::{Row, SqlitePool};
+use uuid::Uuid;
+
+use crate::repo_master::{AuditRepo, CustomerRepo, SettingsRepo, normalize_unit};
+
+#[derive(Debug, Default, Clone)]
+pub struct OrderFilter {
+    pub status: Option<String>,
+    pub payment_status: Option<String>,
+    pub customer_id: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub search: Option<String>,
+    pub po_only: bool,
+    pub limit: Option<i64>,
+}
+
+pub struct OrderRepo;
+
+impl OrderRepo {
+    /// Atomically allocates the next daily sequence number for `doc_date` (`YYYY-MM-DD`).
+    pub async fn next_daily_sequence(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        doc_date: &str,
+    ) -> anyhow::Result<i32> {
+        let seq: i32 = sqlx::query_scalar(
+            "INSERT INTO document_sequences (doc_date, last_seq) VALUES (?, 1)
+             ON CONFLICT(doc_date) DO UPDATE SET last_seq = last_seq + 1
+             RETURNING last_seq",
+        )
+        .bind(doc_date)
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(seq)
+    }
+
+    pub async fn create_order(
+        pool: &SqlitePool,
+        input: CreateOrderInput,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        if input.items.is_empty() {
+            return Err(anyhow!("Minimal harus ada 1 item barang dalam penawaran"));
+        }
+
+        let customer = CustomerRepo::get_by_id(pool, &input.customer_id)
+            .await?
+            .context("Customer tidak ditemukan")?;
+        let settings = SettingsRepo::get_company(pool).await?;
+        let order_date = NaiveDate::parse_from_str(input.order_date.trim(), "%Y-%m-%d")
+            .context("Format tanggal order harus YYYY-MM-DD")?;
+
+        let mut subtotal = 0i64;
+        let mut total_cogs = 0i64;
+        let mut computed_items = Vec::with_capacity(input.items.len());
+        for (idx, item) in input.items.into_iter().enumerate() {
+            if item.product_name.trim().is_empty() {
+                return Err(anyhow!(
+                    "Nama barang pada baris {} tidak boleh kosong",
+                    idx + 1
+                ));
+            }
+            if item.qty <= 0.0 {
+                return Err(anyhow!("Qty pada baris {} harus lebih dari 0", idx + 1));
+            }
+            let (line_total, line_cogs, line_profit) =
+                compute_line_amounts(item.qty, item.unit_price.max(0), item.unit_cost.max(0));
+            subtotal += line_total;
+            total_cogs += line_cogs;
+            computed_items.push((idx as i32 + 1, item, line_total, line_cogs, line_profit));
+        }
+
+        let fin = compute_order_financials(
+            subtotal,
+            total_cogs,
+            input.tax_rate_bps,
+            input.dp_percent_bps,
+            input.explicit_dp_amount,
+        );
+
+        let now = Utc::now().to_rfc3339();
+        let order_id = Uuid::new_v4().to_string();
+
+        let mut tx = pool.begin().await?;
+        let seq = Self::next_daily_sequence(&mut tx, &input.order_date).await?;
+        let quotation_no =
+            format_document_number(&settings.quotation_prefix, seq, &customer.code, order_date);
+
+        sqlx::query(
+            "INSERT INTO orders (
+                id, customer_id, order_date, quotation_no, status, payment_status,
+                subtotal_amount, tax_rate_bps, tax_amount, grand_total,
+                dp_percent_bps, dp_amount, paid_amount, remaining_amount,
+                total_cogs, total_profit, notes, created_by, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, 'DRAFT', 'UNPAID', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&order_id)
+        .bind(&customer.id)
+        .bind(input.order_date.trim())
+        .bind(&quotation_no)
+        .bind(fin.subtotal_amount)
+        .bind(fin.tax_rate_bps)
+        .bind(fin.tax_amount)
+        .bind(fin.grand_total)
+        .bind(fin.dp_percent_bps)
+        .bind(fin.dp_amount)
+        .bind(fin.grand_total)
+        .bind(fin.total_cogs)
+        .bind(fin.total_profit)
+        .bind(input.notes.trim())
+        .bind(actor_id)
+        .bind(&now)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        for (line_no, item, line_total, line_cogs, line_profit) in computed_items {
+            sqlx::query(
+                "INSERT INTO order_items (
+                    id, order_id, product_id, line_no, product_name_snapshot, unit_snapshot,
+                    qty, unit_price_snapshot, unit_cost_snapshot,
+                    line_total, line_cogs, line_profit, item_note
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&order_id)
+            .bind(item.product_id.as_deref().filter(|s| !s.is_empty()))
+            .bind(line_no)
+            .bind(item.product_name.trim())
+            .bind(normalize_unit(&item.unit_code))
+            .bind(item.qty)
+            .bind(item.unit_price.max(0))
+            .bind(item.unit_cost.max(0))
+            .bind(line_total)
+            .bind(line_cogs)
+            .bind(line_profit)
+            .bind(item.item_note.trim())
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            &order_id,
+            "CREATE_ORDER",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "quotation_no": quotation_no,
+                "customer": customer.name,
+                "grand_total": fin.grand_total,
+                "tax_rate_bps": fin.tax_rate_bps,
+                "dp_amount": fin.dp_amount,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, &order_id)
+            .await?
+            .context("Order tidak ditemukan setelah dibuat")
+    }
+
+    /// Updates PPN (tax_rate_bps), DP (dp_percent_bps / explicit_dp_amount), and notes on an order.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_financial_terms(
+        pool: &SqlitePool,
+        order_id: &str,
+        tax_rate_bps: i32,
+        dp_percent_bps: i32,
+        explicit_dp_amount: Option<i64>,
+        notes: Option<&str>,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if detail.order.status == OrderStatus::Cancelled {
+            return Err(anyhow!("Tidak bisa mengubah order yang sudah dibatalkan"));
+        }
+
+        let fin = compute_order_financials(
+            detail.order.subtotal_amount,
+            detail.order.total_cogs,
+            tax_rate_bps,
+            dp_percent_bps,
+            explicit_dp_amount,
+        );
+        let remaining = (fin.grand_total - detail.order.paid_amount).max(0);
+        let payment_status = PaymentStatus::from_amounts(fin.grand_total, detail.order.paid_amount);
+        let now = Utc::now().to_rfc3339();
+
+        sqlx::query(
+            "UPDATE orders SET
+                tax_rate_bps = ?, tax_amount = ?, grand_total = ?,
+                dp_percent_bps = ?, dp_amount = ?, remaining_amount = ?,
+                payment_status = ?, notes = COALESCE(?, notes), updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(fin.tax_rate_bps)
+        .bind(fin.tax_amount)
+        .bind(fin.grand_total)
+        .bind(fin.dp_percent_bps)
+        .bind(fin.dp_amount)
+        .bind(remaining)
+        .bind(payment_status.as_str())
+        .bind(notes.map(|s| s.trim()))
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "UPDATE_TERMS_PPN_DP",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "tax_rate_bps": fin.tax_rate_bps,
+                "tax_amount": fin.tax_amount,
+                "dp_percent_bps": fin.dp_percent_bps,
+                "dp_amount": fin.dp_amount,
+                "grand_total": fin.grand_total,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn mark_quotation_sent(
+        pool: &SqlitePool,
+        order_id: &str,
+        sent_date: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        detail
+            .order
+            .status
+            .validate_transition(OrderStatus::QuotationSent)?;
+
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE orders SET status = 'QUOTATION_SENT', quotation_sent_at = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(sent_date.trim())
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "QUOTATION_SENT",
+            actor_id,
+            actor_name,
+            serde_json::json!({ "sent_date": sent_date }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn record_po_received(
+        pool: &SqlitePool,
+        order_id: &str,
+        po_number: &str,
+        po_received_at: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        if po_number.trim().is_empty() {
+            return Err(anyhow!("Nomor PO dari perusahaan customer wajib diisi"));
+        }
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        detail
+            .order
+            .status
+            .validate_transition(OrderStatus::PoReceived)?;
+
+        let settings = SettingsRepo::get_company(pool).await?;
+        let invoice_no = detail.order.invoice_no.clone().unwrap_or_else(|| {
+            swap_document_prefix(&detail.order.quotation_no, &settings.invoice_prefix)
+        });
+        let do_no = detail.order.do_no.clone().unwrap_or_else(|| {
+            swap_document_prefix(&detail.order.quotation_no, &settings.do_prefix)
+        });
+        let sent_at = detail
+            .order
+            .quotation_sent_at
+            .clone()
+            .unwrap_or_else(|| po_received_at.trim().to_string());
+        let now = Utc::now().to_rfc3339();
+
+        sqlx::query(
+            "UPDATE orders SET
+                status = 'PO_RECEIVED',
+                quotation_sent_at = ?,
+                po_number = ?,
+                po_received_at = ?,
+                invoice_no = ?,
+                invoice_date = ?,
+                do_no = ?,
+                updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(&sent_at)
+        .bind(po_number.trim())
+        .bind(po_received_at.trim())
+        .bind(&invoice_no)
+        .bind(po_received_at.trim())
+        .bind(&do_no)
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "PO_RECEIVED",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "po_number": po_number.trim(),
+                "po_received_at": po_received_at.trim(),
+                "invoice_no": invoice_no,
+                "do_no": do_no,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_delivery(
+        pool: &SqlitePool,
+        order_id: &str,
+        delivery_date: Option<&str>,
+        delivered_at: Option<&str>,
+        receiver_name: &str,
+        delivery_notes: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if !detail.order.status.has_po() {
+            return Err(anyhow!("Pengiriman hanya bisa dicatat setelah PO diterima"));
+        }
+
+        let new_status = if detail.order.status == OrderStatus::Paid {
+            OrderStatus::Paid
+        } else if delivered_at.filter(|s| !s.trim().is_empty()).is_some() {
+            OrderStatus::Delivered
+        } else {
+            OrderStatus::Delivering
+        };
+
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE orders SET
+                status = ?,
+                delivery_date = COALESCE(?, delivery_date),
+                delivered_at = COALESCE(?, delivered_at),
+                receiver_name = ?,
+                delivery_notes = ?,
+                updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(new_status.as_str())
+        .bind(delivery_date.map(|s| s.trim()).filter(|s| !s.is_empty()))
+        .bind(delivered_at.map(|s| s.trim()).filter(|s| !s.is_empty()))
+        .bind(receiver_name.trim())
+        .bind(delivery_notes.trim())
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "UPDATE_DELIVERY",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "status": new_status.as_str(),
+                "delivery_date": delivery_date,
+                "delivered_at": delivered_at,
+                "receiver_name": receiver_name.trim(),
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn record_payment(
+        pool: &SqlitePool,
+        input: RecordPaymentInput,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        if input.amount <= 0 {
+            return Err(anyhow!("Nominal pembayaran harus lebih dari Rp0"));
+        }
+        let detail = Self::get_detail(pool, &input.order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if detail.order.status == OrderStatus::Cancelled {
+            return Err(anyhow!(
+                "Tidak bisa mencatat pembayaran untuk order yang dibatalkan"
+            ));
+        }
+
+        let now = Utc::now().to_rfc3339();
+        let pay_id = Uuid::new_v4().to_string();
+
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO payments (
+                id, order_id, payment_date, amount, payment_type, method,
+                bank_account_id, reference_no, notes, recorded_by, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&pay_id)
+        .bind(&input.order_id)
+        .bind(input.payment_date.trim())
+        .bind(input.amount)
+        .bind(input.payment_type.as_str())
+        .bind(input.method.trim().to_uppercase())
+        .bind(input.bank_account_id.as_deref().filter(|s| !s.is_empty()))
+        .bind(input.reference_no.trim())
+        .bind(input.notes.trim())
+        .bind(actor_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        let total_paid: i64 =
+            sqlx::query_scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE order_id = ?")
+                .bind(&input.order_id)
+                .fetch_one(&mut *tx)
+                .await?;
+
+        let remaining = (detail.order.grand_total - total_paid).max(0);
+        let payment_status = PaymentStatus::from_amounts(detail.order.grand_total, total_paid);
+        let new_order_status =
+            if payment_status == PaymentStatus::Paid && detail.order.status.has_po() {
+                OrderStatus::Paid
+            } else {
+                detail.order.status
+            };
+
+        sqlx::query(
+            "UPDATE orders SET
+                paid_amount = ?, remaining_amount = ?, payment_status = ?, status = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(total_paid)
+        .bind(remaining)
+        .bind(payment_status.as_str())
+        .bind(new_order_status.as_str())
+        .bind(&now)
+        .bind(&input.order_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "PAYMENT",
+            &input.order_id,
+            "RECORD_PAYMENT",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "payment_id": pay_id,
+                "amount": input.amount,
+                "payment_type": input.payment_type.as_str(),
+                "method": input.method.trim().to_uppercase(),
+                "total_paid": total_paid,
+                "remaining": remaining,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, &input.order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn cancel_order(
+        pool: &SqlitePool,
+        order_id: &str,
+        reason: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        detail
+            .order
+            .status
+            .validate_transition(OrderStatus::Cancelled)?;
+
+        let now = Utc::now().to_rfc3339();
+        let note = if reason.trim().is_empty() {
+            detail.order.notes.clone()
+        } else if detail.order.notes.is_empty() {
+            format!("BATAL: {}", reason.trim())
+        } else {
+            format!("{} | BATAL: {}", detail.order.notes, reason.trim())
+        };
+
+        sqlx::query(
+            "UPDATE orders SET status = 'CANCELLED', notes = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(&note)
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "CANCEL_ORDER",
+            actor_id,
+            actor_name,
+            serde_json::json!({ "reason": reason.trim() }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn list_orders(
+        pool: &SqlitePool,
+        filter: &OrderFilter,
+    ) -> anyhow::Result<Vec<Order>> {
+        let mut qb = sqlx::QueryBuilder::new(
+            "SELECT o.id, o.customer_id, c.code AS customer_code, c.name AS customer_name,
+                    c.city AS customer_city, c.address AS customer_address,
+                    o.order_date, o.quotation_no, o.quotation_sent_at, o.po_number, o.po_received_at,
+                    o.invoice_no, o.invoice_date, o.do_no, o.delivery_date, o.delivered_at,
+                    o.receiver_name, o.delivery_notes, o.status, o.payment_status,
+                    o.subtotal_amount, o.tax_rate_bps, o.tax_amount, o.grand_total,
+                    o.dp_percent_bps, o.dp_amount, o.paid_amount, o.remaining_amount,
+                    o.total_cogs, o.total_profit, o.notes, o.created_at, o.updated_at,
+                    (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE 1 = 1",
+        );
+
+        if let Some(status) = filter.status.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND o.status = ").push_bind(status);
+        }
+        if let Some(ps) = filter.payment_status.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND o.payment_status = ").push_bind(ps);
+        }
+        if let Some(cid) = filter.customer_id.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND o.customer_id = ").push_bind(cid);
+        }
+        if filter.po_only {
+            qb.push(" AND o.status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')");
+        }
+        if let Some(df) = filter.date_from.as_deref().filter(|s| !s.is_empty()) {
+            if filter.po_only {
+                qb.push(" AND COALESCE(o.invoice_date, o.order_date) >= ")
+                    .push_bind(df);
+            } else {
+                qb.push(" AND o.order_date >= ").push_bind(df);
+            }
+        }
+        if let Some(dt) = filter.date_to.as_deref().filter(|s| !s.is_empty()) {
+            if filter.po_only {
+                qb.push(" AND COALESCE(o.invoice_date, o.order_date) <= ")
+                    .push_bind(dt);
+            } else {
+                qb.push(" AND o.order_date <= ").push_bind(dt);
+            }
+        }
+        if let Some(q) = filter.search.as_deref().filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            qb.push(" AND (o.quotation_no LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR COALESCE(o.invoice_no,'') LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR o.po_number LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR c.name LIKE ")
+                .push_bind(pat)
+                .push(")");
+        }
+
+        qb.push(" ORDER BY o.order_date DESC, o.quotation_no DESC");
+        if let Some(lim) = filter.limit {
+            qb.push(" LIMIT ").push_bind(lim);
+        }
+
+        let rows = qb.build().fetch_all(pool).await?;
+        Ok(rows.into_iter().map(row_to_order).collect())
+    }
+
+    pub async fn get_detail(
+        pool: &SqlitePool,
+        order_id: &str,
+    ) -> anyhow::Result<Option<OrderDetail>> {
+        let row = sqlx::query(
+            "SELECT o.id, o.customer_id, c.code AS customer_code, c.name AS customer_name,
+                    c.city AS customer_city, c.address AS customer_address,
+                    o.order_date, o.quotation_no, o.quotation_sent_at, o.po_number, o.po_received_at,
+                    o.invoice_no, o.invoice_date, o.do_no, o.delivery_date, o.delivered_at,
+                    o.receiver_name, o.delivery_notes, o.status, o.payment_status,
+                    o.subtotal_amount, o.tax_rate_bps, o.tax_amount, o.grand_total,
+                    o.dp_percent_bps, o.dp_amount, o.paid_amount, o.remaining_amount,
+                    o.total_cogs, o.total_profit, o.notes, o.created_at, o.updated_at,
+                    (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.id = ?",
+        )
+        .bind(order_id)
+        .fetch_optional(pool)
+        .await?;
+
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let order = row_to_order(row);
+
+        let item_rows = sqlx::query(
+            "SELECT id, order_id, product_id, line_no, product_name_snapshot, unit_snapshot,
+                    qty, unit_price_snapshot, unit_cost_snapshot,
+                    line_total, line_cogs, line_profit, item_note
+             FROM order_items WHERE order_id = ? ORDER BY line_no ASC",
+        )
+        .bind(order_id)
+        .fetch_all(pool)
+        .await?;
+
+        let items = item_rows
+            .into_iter()
+            .map(|r| OrderItem {
+                id: r.get("id"),
+                order_id: r.get("order_id"),
+                product_id: r.get("product_id"),
+                line_no: r.get("line_no"),
+                product_name_snapshot: r.get("product_name_snapshot"),
+                unit_snapshot: r.get("unit_snapshot"),
+                qty: r.get("qty"),
+                unit_price_snapshot: r.get("unit_price_snapshot"),
+                unit_cost_snapshot: r.get("unit_cost_snapshot"),
+                line_total: r.get("line_total"),
+                line_cogs: r.get("line_cogs"),
+                line_profit: r.get("line_profit"),
+                item_note: r.get("item_note"),
+            })
+            .collect();
+
+        let pay_rows = sqlx::query(
+            "SELECT id, order_id, payment_date, amount, payment_type, method,
+                    bank_account_id, reference_no, notes, created_at
+             FROM payments WHERE order_id = ? ORDER BY payment_date ASC, created_at ASC",
+        )
+        .bind(order_id)
+        .fetch_all(pool)
+        .await?;
+
+        let payments = pay_rows
+            .into_iter()
+            .map(|r| {
+                let pt_str: String = r.get("payment_type");
+                Payment {
+                    id: r.get("id"),
+                    order_id: r.get("order_id"),
+                    payment_date: r.get("payment_date"),
+                    amount: r.get("amount"),
+                    payment_type: PaymentType::parse(&pt_str).unwrap_or(PaymentType::Full),
+                    method: r.get("method"),
+                    bank_account_id: r.get("bank_account_id"),
+                    reference_no: r.get("reference_no"),
+                    notes: r.get("notes"),
+                    created_at: r.get("created_at"),
+                }
+            })
+            .collect();
+
+        Ok(Some(OrderDetail {
+            order,
+            items,
+            payments,
+        }))
+    }
+
+    pub async fn list_all_payments_with_order(
+        pool: &SqlitePool,
+    ) -> anyhow::Result<Vec<(Payment, String, String, String)>> {
+        let rows = sqlx::query(
+            "SELECT p.id, p.order_id, p.payment_date, p.amount, p.payment_type, p.method,
+                    p.bank_account_id, p.reference_no, p.notes, p.created_at,
+                    COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                    c.name AS customer_name,
+                    o.po_number
+             FROM payments p
+             JOIN orders o ON o.id = p.order_id
+             JOIN customers c ON c.id = o.customer_id
+             ORDER BY p.payment_date DESC, p.created_at DESC",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let pt_str: String = r.get("payment_type");
+                let payment = Payment {
+                    id: r.get("id"),
+                    order_id: r.get("order_id"),
+                    payment_date: r.get("payment_date"),
+                    amount: r.get("amount"),
+                    payment_type: PaymentType::parse(&pt_str).unwrap_or(PaymentType::Full),
+                    method: r.get("method"),
+                    bank_account_id: r.get("bank_account_id"),
+                    reference_no: r.get("reference_no"),
+                    notes: r.get("notes"),
+                    created_at: r.get("created_at"),
+                };
+                (
+                    payment,
+                    r.get("doc_no"),
+                    r.get("customer_name"),
+                    r.get("po_number"),
+                )
+            })
+            .collect())
+    }
+}
+
+fn row_to_order(r: sqlx::sqlite::SqliteRow) -> Order {
+    let status_str: String = r.get("status");
+    let ps_str: String = r.get("payment_status");
+    Order {
+        id: r.get("id"),
+        customer_id: r.get("customer_id"),
+        customer_code: r.get("customer_code"),
+        customer_name: r.get("customer_name"),
+        customer_city: r.get("customer_city"),
+        customer_address: r.get("customer_address"),
+        order_date: r.get("order_date"),
+        quotation_no: r.get("quotation_no"),
+        quotation_sent_at: r.get("quotation_sent_at"),
+        po_number: r.get("po_number"),
+        po_received_at: r.get("po_received_at"),
+        invoice_no: r.get("invoice_no"),
+        invoice_date: r.get("invoice_date"),
+        do_no: r.get("do_no"),
+        delivery_date: r.get("delivery_date"),
+        delivered_at: r.get("delivered_at"),
+        receiver_name: r.get("receiver_name"),
+        delivery_notes: r.get("delivery_notes"),
+        status: OrderStatus::parse(&status_str).unwrap_or(OrderStatus::Draft),
+        payment_status: PaymentStatus::parse(&ps_str),
+        subtotal_amount: r.get("subtotal_amount"),
+        tax_rate_bps: r.get("tax_rate_bps"),
+        tax_amount: r.get("tax_amount"),
+        grand_total: r.get("grand_total"),
+        dp_percent_bps: r.get("dp_percent_bps"),
+        dp_amount: r.get("dp_amount"),
+        paid_amount: r.get("paid_amount"),
+        remaining_amount: r.get("remaining_amount"),
+        total_cogs: r.get("total_cogs"),
+        total_profit: r.get("total_profit"),
+        notes: r.get("notes"),
+        item_count: r.get("item_count"),
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+    }
+}

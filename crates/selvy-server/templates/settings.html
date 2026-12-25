@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Pengaturan &amp; Backup Google Sheet — Selvy{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>Pengaturan Perusahaan, PPN/DP &amp; Google Sheet Backup</h1>
+  <form method="post" action="/settings/sync-sheets">
+    <button type="submit" class="btn btn-accent">↻ Sync ke Google Sheet Backup Sekarang</button>
+  </form>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="card">
+  <h2>Profil Perusahaan, Default PPN/DP &amp; Konfigurasi Backup Pihak Ke-3</h2>
+  <form method="post" action="/settings">
+    <div class="form-row">
+      <div><label>Nama Perusahaan</label><input type="text" name="company_name" value="{{ company.company_name }}" required></div>
+      <div><label>Kota</label><input type="text" name="city" value="{{ company.city }}" required></div>
+      <div><label>Telepon / WA</label><input type="text" name="phone" value="{{ company.phone }}"></div>
+      <div><label>Email</label><input type="email" name="email" value="{{ company.email }}"></div>
+    </div>
+    <div class="form-row">
+      <div><label>Deskripsi Usaha (Kop Penawaran)</label><input type="text" name="business_desc" value="{{ company.business_desc }}"></div>
+      <div><label>Alamat</label><input type="text" name="address" value="{{ company.address }}"></div>
+    </div>
+    <div class="form-row">
+      <div><label>Nama Penanda Tangan</label><input type="text" name="signatory_name" value="{{ company.signatory_name }}"></div>
+      <div><label>Jabatan</label><input type="text" name="signatory_title" value="{{ company.signatory_title }}"></div>
+      <div><label>Prefix Penawaran</label><input type="text" name="quotation_prefix" value="{{ company.quotation_prefix }}"></div>
+      <div><label>Prefix Invoice</label><input type="text" name="invoice_prefix" value="{{ company.invoice_prefix }}"></div>
+      <div><label>Prefix Surat Jalan</label><input type="text" name="do_prefix" value="{{ company.do_prefix }}"></div>
+    </div>
+    <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+    <div class="form-row">
+      <div>
+        <label>Default PPN (%) — Saat ini {{ default_tax_pct }}%</label>
+        <input type="number" step="0.1" min="0" max="100" name="default_tax_percent" value="{{ default_tax_pct }}">
+      </div>
+      <div>
+        <label>Default DP (%) — Saat ini {{ default_dp_pct }}%</label>
+        <input type="number" step="0.1" min="0" max="100" name="default_dp_percent" value="{{ default_dp_pct }}">
+      </div>
+      <div>
+        <label>Google Sheet Backup ID (Read-Only Mirror)</label>
+        <input type="text" name="gsheets_backup_spreadsheet_id" value="{{ company.gsheets_backup_spreadsheet_id }}">
+      </div>
+      <div>
+        <label>Interval Sync Otomatis (detik, min 60)</label>
+        <input type="number" min="60" name="gsheets_sync_interval_secs" value="{{ company.gsheets_sync_interval_secs }}">
+      </div>
+    </div>
+    <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+      <input type="checkbox" id="syncEn" name="gsheets_sync_enabled" value="1" {% if company.gsheets_sync_enabled %}checked{% endif %} style="width:auto;">
+      <label for="syncEn" style="margin:0;">Aktifkan Sinkronisasi Otomatis ke Google Sheet Backup di Background (membutuhkan env <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> di hosting)</label>
+    </div>
+    <button type="submit" class="btn">Simpan Pengaturan</button>
+  </form>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Rekening Bank (Tampil di Invoice)</h2>
+    <table style="margin-bottom:14px;">
+      <thead><tr><th>Bank</th><th>No Rekening</th><th>Atas Nama</th></tr></thead>
+      <tbody>
+        {% for b in banks %}
+        <tr><td><strong>{{ b.bank_name }}</strong></td><td>{{ b.account_number }}</td><td>{{ b.account_holder }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <form method="post" action="/settings/banks">
+      <div class="form-row">
+        <div><label>Nama Bank</label><input type="text" name="bank_name" required placeholder="Bank BRI"></div>
+        <div><label>No Rekening</label><input type="text" name="account_number" required></div>
+        <div><label>Atas Nama</label><input type="text" name="account_holder" required></div>
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">+ Tambah Rekening</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Manajemen User &amp; Role (RBAC)</h2>
+    <table style="margin-bottom:14px;">
+      <thead><tr><th>Username</th><th>Nama</th><th>Role</th></tr></thead>
+      <tbody>
+        {% for u in users %}
+        <tr><td><strong>{{ u.username }}</strong></td><td>{{ u.full_name }}</td><td><span class="badge b-sent">{{ u.role.as_str() }}</span></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <form method="post" action="/settings/users">
+      <div class="form-row">
+        <div><label>Username</label><input type="text" name="username" required></div>
+        <div><label>Nama Lengkap</label><input type="text" name="full_name" required></div>
+        <div><label>Password</label><input type="password" name="password" required></div>
+        <div>
+          <label>Role</label>
+          <select name="role">
+            <option value="SALES">SALES</option>
+            <option value="FINANCE">FINANCE</option>
+            <option value="WAREHOUSE">WAREHOUSE</option>
+            <option value="OWNER">OWNER</option>
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">+ Tambah User</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Riwayat Sinkronisasi Backup Google Sheet</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Waktu</th><th>Status</th><th>Data</th><th>Durasi</th><th>Keterangan</th></tr></thead>
+        <tbody>
+          {% for s in sync_logs %}
+          <tr>
+            <td style="font-size:11px;">{{ s.synced_at }}</td>
+            <td><span class="badge {% if s.status == "SUCCESS" %}b-paid{% else if s.status == "SKIPPED" %}b-po{% else %}b-cancel{% endif %}">{{ s.status }}</span></td>
+            <td>{{ s.orders_synced }} order</td>
+            <td>{{ s.duration_ms }}ms</td>
+            <td style="font-size:11px;">{{ s.error_message }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Audit Trail Aktivitas Terbaru</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Entitas</th></tr></thead>
+        <tbody>
+          {% for a in audit_logs %}
+          <tr>
+            <td style="font-size:11px;">{{ a.created_at }}</td>
+            <td>{{ a.actor_name }}</td>
+            <td><strong>{{ a.action }}</strong></td>
+            <td style="font-size:11px;">{{ a.entity_type }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

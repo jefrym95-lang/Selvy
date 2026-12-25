@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Laporan &amp; Export — Selvy{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>Laporan Penjualan, Prospek &amp; Piutang</h1>
+  <a href="/reports/export.xlsx?mode={{ mode }}&date_from={{ date_from }}&date_to={{ date_to }}&customer_id={{ customer_id }}" class="btn">Download Excel (.xlsx)</a>
+</div>
+
+<div class="card">
+  <form method="get" action="/reports">
+    <div class="form-row">
+      <div>
+        <label>Jenis Laporan</label>
+        <select name="mode">
+          <option value="po" {% if mode == "po" %}selected{% endif %}>Sudah PO (Sales)</option>
+          <option value="prospect" {% if mode == "prospect" %}selected{% endif %}>Semua Prospek &amp; Penawaran</option>
+          <option value="unpaid" {% if mode == "unpaid" %}selected{% endif %}>Piutang Belum Lunas (AR)</option>
+        </select>
+      </div>
+      <div>
+        <label>Customer</label>
+        <select name="customer_id">
+          <option value="">Semua Customer</option>
+          {% for c in customers %}
+          <option value="{{ c.id }}" {% if c.id == customer_id %}selected{% endif %}>{{ c.code }} — {{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div><label>Tanggal Awal</label><input type="date" name="date_from" value="{{ date_from }}"></div>
+      <div><label>Tanggal Akhir</label><input type="date" name="date_to" value="{{ date_to }}"></div>
+      <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Tampilkan</button></div>
+    </div>
+  </form>
+</div>
+
+<div class="grid grid-3" style="margin-bottom:18px;">
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">Jumlah Order</div>
+    <div class="kpi-val">{{ total_tx }}</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">Total Nilai Order</div>
+    <div class="kpi-val">{{ total_revenue|idr }}</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">Belum Bayar (Sisa)</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ total_unpaid|idr }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No Dokumen</th>
+          <th>Customer</th>
+          <th>Status</th>
+          <th>Bayar</th>
+          <th class="num">Grand Total</th>
+          <th class="num">Sisa</th>
+          {% if can_view_profit %}<th class="num">Profit</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in orders %}
+        <tr>
+          <td>{{ o.order_date }}</td>
+          <td><a href="/orders/{{ o.id }}"><strong>{{ o.invoice_no.as_deref().unwrap_or(o.quotation_no.as_str()) }}</strong></a></td>
+          <td>{{ o.customer_name }}</td>
+          <td>{{ o.status.label_id() }}</td>
+          <td>{{ o.payment_status.label_id() }}</td>
+          <td class="num">{{ o.grand_total|idr }}</td>
+          <td class="num" style="{% if o.remaining_amount > 0 %}color:var(--danger);{% endif %}">{{ o.remaining_amount|idr }}</td>
+          {% if can_view_profit %}<td class="num" style="color:var(--ok);">{{ o.total_profit|idr }}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

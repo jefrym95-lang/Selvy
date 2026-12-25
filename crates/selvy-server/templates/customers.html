@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Master Customer — Selvy{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>Master Customer ({{ customers.len() }})</h1>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="card">
+  <h2>Tambah Customer Baru</h2>
+  <form method="post" action="/customers">
+    <div class="form-row">
+      <div><label>Kode (Kosongkan = Auto ID)</label><input type="text" name="code" placeholder="ID037"></div>
+      <div><label>Nama Perusahaan / Customer *</label><input type="text" name="name" required></div>
+      <div><label>Kota</label><input type="text" name="city" placeholder="Samarinda"></div>
+      <div><label>No Telepon</label><input type="text" name="phone"></div>
+    </div>
+    <div class="form-row">
+      <div><label>Alamat Lengkap</label><input type="text" name="address"></div>
+      <div><label>Nama PIC</label><input type="text" name="pic_name"></div>
+      <div><label>HP PIC</label><input type="text" name="pic_phone"></div>
+      <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday"></div>
+    </div>
+    <button type="submit" class="btn btn-sm">Simpan Customer</button>
+  </form>
+</div>
+
+<div class="card">
+  <form method="get" action="/customers" style="display:flex;gap:8px;margin-bottom:14px;">
+    <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama customer, kode ID, kota, atau PIC...">
+    <button type="submit" class="btn btn-secondary">Cari</button>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th><th>Ultah PIC</th></tr>
+      </thead>
+      <tbody>
+        {% for c in customers %}
+        <tr>
+          <td><strong>{{ c.code }}</strong></td>
+          <td>{{ c.name }}</td>
+          <td><div>{{ c.city }}</div><div class="muted" style="font-size:11px;">{{ c.address }}</div></td>
+          <td>{{ c.pic_name }}</td>
+          <td>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</td>
+          <td>{{ c.pic_birthday.as_deref().unwrap_or("-") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

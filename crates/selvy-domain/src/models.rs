@@ -1,0 +1,311 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{OrderStatus, PaymentStatus, PaymentType, UserRole};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub full_name: String,
+    pub email: String,
+    pub role: UserRole,
+    pub is_active: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompanySettings {
+    pub company_name: String,
+    pub business_desc: String,
+    pub address: String,
+    pub city: String,
+    pub phone: String,
+    pub email: String,
+    pub signatory_name: String,
+    pub signatory_title: String,
+    pub quotation_prefix: String,
+    pub invoice_prefix: String,
+    pub do_prefix: String,
+    pub default_tax_rate_bps: i32,
+    pub default_dp_percent_bps: i32,
+    pub gsheets_backup_spreadsheet_id: String,
+    pub gsheets_sync_enabled: bool,
+    pub gsheets_sync_interval_secs: i64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BankAccount {
+    pub id: String,
+    pub bank_name: String,
+    pub account_number: String,
+    pub account_holder: String,
+    pub is_active: bool,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Unit {
+    pub code: String,
+    pub name: String,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Customer {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub address: String,
+    pub district: String,
+    pub city: String,
+    pub phone: String,
+    pub pic_name: String,
+    pub pic_phone: String,
+    pub pic_birthday: Option<String>,
+    pub birthday_note: String,
+    pub is_active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Product {
+    pub id: String,
+    pub sku: String,
+    pub name: String,
+    pub unit_code: String,
+    pub sell_price: i64,
+    pub buy_price: i64,
+    pub is_active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Product {
+    pub fn profit(&self) -> i64 {
+        self.sell_price - self.buy_price
+    }
+
+    pub fn margin_percent(&self) -> f64 {
+        crate::compute_margin_percent(self.sell_price, self.profit())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Order {
+    pub id: String,
+    pub customer_id: String,
+    pub customer_code: String,
+    pub customer_name: String,
+    pub customer_city: String,
+    pub customer_address: String,
+    pub order_date: String,
+    pub quotation_no: String,
+    pub quotation_sent_at: Option<String>,
+    pub po_number: String,
+    pub po_received_at: Option<String>,
+    pub invoice_no: Option<String>,
+    pub invoice_date: Option<String>,
+    pub do_no: Option<String>,
+    pub delivery_date: Option<String>,
+    pub delivered_at: Option<String>,
+    pub receiver_name: String,
+    pub delivery_notes: String,
+    pub status: OrderStatus,
+    pub payment_status: PaymentStatus,
+    pub subtotal_amount: i64,
+    pub tax_rate_bps: i32,
+    pub tax_amount: i64,
+    pub grand_total: i64,
+    pub dp_percent_bps: i32,
+    pub dp_amount: i64,
+    pub paid_amount: i64,
+    pub remaining_amount: i64,
+    pub total_cogs: i64,
+    pub total_profit: i64,
+    pub notes: String,
+    pub item_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderItem {
+    pub id: String,
+    pub order_id: String,
+    pub product_id: Option<String>,
+    pub line_no: i32,
+    pub product_name_snapshot: String,
+    pub unit_snapshot: String,
+    pub qty: f64,
+    pub unit_price_snapshot: i64,
+    pub unit_cost_snapshot: i64,
+    pub line_total: i64,
+    pub line_cogs: i64,
+    pub line_profit: i64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Payment {
+    pub id: String,
+    pub order_id: String,
+    pub payment_date: String,
+    pub amount: i64,
+    pub payment_type: PaymentType,
+    pub method: String,
+    pub bank_account_id: Option<String>,
+    pub reference_no: String,
+    pub notes: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderDetail {
+    pub order: Order,
+    pub items: Vec<OrderItem>,
+    pub payments: Vec<Payment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateOrderItemInput {
+    pub product_id: Option<String>,
+    pub product_name: String,
+    pub unit_code: String,
+    pub qty: f64,
+    pub unit_price: i64,
+    pub unit_cost: i64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateOrderInput {
+    pub customer_id: String,
+    pub order_date: String,
+    pub tax_rate_bps: i32,
+    pub dp_percent_bps: i32,
+    pub explicit_dp_amount: Option<i64>,
+    pub notes: String,
+    pub items: Vec<CreateOrderItemInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordPaymentInput {
+    pub order_id: String,
+    pub payment_date: String,
+    pub amount: i64,
+    pub payment_type: PaymentType,
+    pub method: String,
+    pub bank_account_id: Option<String>,
+    pub reference_no: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KpiCard {
+    pub current: i64,
+    pub previous: i64,
+    pub growth_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonthlyPerformance {
+    pub month: u32,
+    pub label: String,
+    pub tx_count: i64,
+    pub revenue: i64,
+    pub cogs: i64,
+    pub profit: i64,
+    pub margin_pct: f64,
+    pub unpaid_ar: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonthlyFunnel {
+    pub month: u32,
+    pub label: String,
+    pub total_prospects: i64,
+    pub sent_quotations: i64,
+    pub sent_pct: f64,
+    pub po_received: i64,
+    pub po_pct: f64,
+    pub paid_orders: i64,
+    pub paid_pct: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TopProduct {
+    pub product_name: String,
+    pub total_qty: f64,
+    pub total_revenue: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TopCustomer {
+    pub customer_id: String,
+    pub customer_name: String,
+    pub tx_count: i64,
+    pub total_spend: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgingSummaryRow {
+    pub order_id: String,
+    pub doc_no: String,
+    pub customer_name: String,
+    pub ref_date: String,
+    pub days: i64,
+    pub bucket: String,
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DashboardOverview {
+    pub year: i32,
+    pub month: u32,
+    pub sales: KpiCard,
+    pub transactions: KpiCard,
+    pub prospects: KpiCard,
+    pub profit: KpiCard,
+    pub total_unpaid_ar: i64,
+    pub monthly_performance: Vec<MonthlyPerformance>,
+    pub annual_tx_count: i64,
+    pub annual_revenue: i64,
+    pub annual_cogs: i64,
+    pub annual_profit: i64,
+    pub annual_margin_pct: f64,
+    pub annual_unpaid_ar: i64,
+    pub monthly_funnel: Vec<MonthlyFunnel>,
+    pub top_products: Vec<TopProduct>,
+    pub top_customers: Vec<TopCustomer>,
+    pub overdue_receivables: Vec<AgingSummaryRow>,
+    pub aging_prospects: Vec<AgingSummaryRow>,
+    pub upcoming_birthdays: Vec<Customer>,
+    pub last_sync: Option<SyncLog>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncLog {
+    pub id: String,
+    pub target: String,
+    pub spreadsheet_id: String,
+    pub status: String,
+    pub orders_synced: i64,
+    pub customers_synced: i64,
+    pub products_synced: i64,
+    pub duration_ms: i64,
+    pub error_message: String,
+    pub synced_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditLog {
+    pub id: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub action: String,
+    pub actor_name: String,
+    pub detail_json: String,
+    pub created_at: String,
+}

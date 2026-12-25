@@ -1,0 +1,367 @@
+use chrono::{Datelike, NaiveDate, Utc};
+use selvy_domain::{
+    AgingSummaryRow, Customer, DashboardOverview, KpiCard, MonthlyFunnel, MonthlyPerformance,
+    TopCustomer, TopProduct, aging_bucket, compute_growth_percent, compute_margin_percent,
+};
+use sqlx::{Row, SqlitePool};
+
+use crate::repo_master::SyncLogRepo;
+
+const MONTH_SHORT: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+];
+
+pub struct DashboardRepo;
+
+impl DashboardRepo {
+    pub async fn get_overview(
+        pool: &SqlitePool,
+        year: i32,
+        month: u32,
+    ) -> anyhow::Result<DashboardOverview> {
+        let month = month.clamp(1, 12);
+        let curr_prefix = format!("{year:04}-{month:02}");
+        let (prev_year, prev_month) = if month == 1 {
+            (year - 1, 12)
+        } else {
+            (year, month - 1)
+        };
+        let prev_prefix = format!("{prev_year:04}-{prev_month:02}");
+
+        let (curr_sales, curr_tx, curr_profit) =
+            Self::month_sales_stats(pool, &curr_prefix).await?;
+        let (prev_sales, prev_tx, prev_profit) =
+            Self::month_sales_stats(pool, &prev_prefix).await?;
+
+        let curr_prospects = Self::month_prospect_count(pool, &curr_prefix).await?;
+        let prev_prospects = Self::month_prospect_count(pool, &prev_prefix).await?;
+
+        let total_unpaid_ar: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(remaining_amount), 0)
+             FROM orders
+             WHERE status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')
+               AND payment_status != 'PAID'",
+        )
+        .fetch_one(pool)
+        .await?;
+
+        // 12-Month Performance (Accurate COGS & Margin!)
+        let mut monthly_performance = Vec::with_capacity(12);
+        let mut annual_tx_count = 0i64;
+        let mut annual_revenue = 0i64;
+        let mut annual_cogs = 0i64;
+        let mut annual_profit = 0i64;
+        let mut annual_unpaid_ar = 0i64;
+
+        for m in 1..=12u32 {
+            let prefix = format!("{year:04}-{m:02}");
+            let r = sqlx::query(
+                "SELECT
+                    COUNT(*) AS tx_count,
+                    COALESCE(SUM(grand_total), 0) AS revenue,
+                    COALESCE(SUM(total_cogs), 0) AS cogs,
+                    COALESCE(SUM(total_profit), 0) AS profit,
+                    COALESCE(SUM(CASE WHEN payment_status != 'PAID' THEN remaining_amount ELSE 0 END), 0) AS unpaid_ar
+                 FROM orders
+                 WHERE status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')
+                   AND substr(COALESCE(invoice_date, order_date), 1, 7) = ?",
+            )
+            .bind(&prefix)
+            .fetch_one(pool)
+            .await?;
+
+            let tx_count: i64 = r.get("tx_count");
+            let revenue: i64 = r.get("revenue");
+            let cogs: i64 = r.get("cogs");
+            let profit: i64 = r.get("profit");
+            let unpaid_ar: i64 = r.get("unpaid_ar");
+
+            annual_tx_count += tx_count;
+            annual_revenue += revenue;
+            annual_cogs += cogs;
+            annual_profit += profit;
+            annual_unpaid_ar += unpaid_ar;
+
+            monthly_performance.push(MonthlyPerformance {
+                month: m,
+                label: format!("{}-{:02}", MONTH_SHORT[(m - 1) as usize], year % 100),
+                tx_count,
+                revenue,
+                cogs,
+                profit,
+                margin_pct: compute_margin_percent(revenue, profit),
+                unpaid_ar,
+            });
+        }
+
+        // 12-Month Conversion Funnel
+        let mut monthly_funnel = Vec::with_capacity(12);
+        for m in 1..=12u32 {
+            let prefix = format!("{year:04}-{m:02}");
+            let r = sqlx::query(
+                "SELECT
+                    COUNT(*) AS total_prospects,
+                    SUM(CASE WHEN quotation_sent_at IS NOT NULL OR status IN ('QUOTATION_SENT','PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN 1 ELSE 0 END) AS sent_q,
+                    SUM(CASE WHEN status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN 1 ELSE 0 END) AS po_rec,
+                    SUM(CASE WHEN payment_status = 'PAID' AND status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN 1 ELSE 0 END) AS paid_cnt
+                 FROM orders
+                 WHERE status != 'CANCELLED'
+                   AND substr(order_date, 1, 7) = ?",
+            )
+            .bind(&prefix)
+            .fetch_one(pool)
+            .await?;
+
+            let total_prospects: i64 = r.get("total_prospects");
+            let sent_quotations: i64 = r.get::<Option<i64>, _>("sent_q").unwrap_or(0);
+            let po_received: i64 = r.get::<Option<i64>, _>("po_rec").unwrap_or(0);
+            let paid_orders: i64 = r.get::<Option<i64>, _>("paid_cnt").unwrap_or(0);
+
+            let pct = |n: i64| -> f64 {
+                if total_prospects == 0 {
+                    0.0
+                } else {
+                    (n as f64 / total_prospects as f64) * 100.0
+                }
+            };
+
+            monthly_funnel.push(MonthlyFunnel {
+                month: m,
+                label: format!("{}-{:02}", MONTH_SHORT[(m - 1) as usize], year % 100),
+                total_prospects,
+                sent_quotations,
+                sent_pct: pct(sent_quotations),
+                po_received,
+                po_pct: pct(po_received),
+                paid_orders,
+                paid_pct: pct(paid_orders),
+            });
+        }
+
+        // Top 10 Products (for selected year, or month if filtered — we show selected year so always rich)
+        let year_prefix = format!("{year:04}");
+        let top_prod_rows = sqlx::query(
+            "SELECT oi.product_name_snapshot AS product_name,
+                    COALESCE(SUM(oi.qty), 0) AS total_qty,
+                    COALESCE(SUM(oi.line_total), 0) AS total_revenue
+             FROM order_items oi
+             JOIN orders o ON o.id = oi.order_id
+             WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+               AND substr(COALESCE(o.invoice_date, o.order_date), 1, 4) = ?
+             GROUP BY oi.product_name_snapshot
+             ORDER BY total_revenue DESC
+             LIMIT 10",
+        )
+        .bind(&year_prefix)
+        .fetch_all(pool)
+        .await?;
+
+        let top_products = top_prod_rows
+            .into_iter()
+            .map(|r| TopProduct {
+                product_name: r.get("product_name"),
+                total_qty: r.get("total_qty"),
+                total_revenue: r.get("total_revenue"),
+            })
+            .collect();
+
+        // Top 10 Customers
+        let top_cust_rows = sqlx::query(
+            "SELECT c.id AS customer_id, c.name AS customer_name,
+                    COUNT(o.id) AS tx_count,
+                    COALESCE(SUM(o.grand_total), 0) AS total_spend
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+               AND substr(COALESCE(o.invoice_date, o.order_date), 1, 4) = ?
+             GROUP BY c.id, c.name
+             ORDER BY total_spend DESC
+             LIMIT 10",
+        )
+        .bind(&year_prefix)
+        .fetch_all(pool)
+        .await?;
+
+        let top_customers = top_cust_rows
+            .into_iter()
+            .map(|r| TopCustomer {
+                customer_id: r.get("customer_id"),
+                customer_name: r.get("customer_name"),
+                tx_count: r.get("tx_count"),
+                total_spend: r.get("total_spend"),
+            })
+            .collect();
+
+        // Overdue Receivables (Aging Piutang)
+        let today = Utc::now().date_naive();
+        let ar_rows = sqlx::query(
+            "SELECT o.id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                    c.name AS customer_name,
+                    COALESCE(o.invoice_date, o.order_date) AS ref_date,
+                    o.remaining_amount AS amount
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+               AND o.payment_status != 'PAID'
+               AND o.remaining_amount > 0
+             ORDER BY ref_date ASC
+             LIMIT 20",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let overdue_receivables = ar_rows
+            .into_iter()
+            .map(|r| {
+                let ref_date: String = r.get("ref_date");
+                let days = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d")
+                    .map(|d| (today - d).num_days().max(0))
+                    .unwrap_or(0);
+                AgingSummaryRow {
+                    order_id: r.get("id"),
+                    doc_no: r.get("doc_no"),
+                    customer_name: r.get("customer_name"),
+                    ref_date,
+                    days,
+                    bucket: aging_bucket(days).to_string(),
+                    amount: r.get("amount"),
+                }
+            })
+            .collect();
+
+        // Aging Prospects (Belum Terima PO)
+        let prosp_rows = sqlx::query(
+            "SELECT o.id, o.quotation_no AS doc_no, c.name AS customer_name,
+                    o.order_date AS ref_date, o.grand_total AS amount
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.status IN ('DRAFT', 'QUOTATION_SENT')
+             ORDER BY o.order_date ASC
+             LIMIT 20",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let aging_prospects = prosp_rows
+            .into_iter()
+            .map(|r| {
+                let ref_date: String = r.get("ref_date");
+                let days = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d")
+                    .map(|d| (today - d).num_days().max(0))
+                    .unwrap_or(0);
+                AgingSummaryRow {
+                    order_id: r.get("id"),
+                    doc_no: r.get("doc_no"),
+                    customer_name: r.get("customer_name"),
+                    ref_date,
+                    days,
+                    bucket: aging_bucket(days).to_string(),
+                    amount: r.get("amount"),
+                }
+            })
+            .collect();
+
+        // Upcoming Birthdays (PIC Customer in current month)
+        let month_mm = format!("{:02}", today.month());
+        let bday_rows = sqlx::query(
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                    pic_birthday, birthday_note, is_active, created_at, updated_at
+             FROM customers
+             WHERE is_active = 1 AND pic_birthday IS NOT NULL AND pic_birthday != ''
+               AND (substr(pic_birthday, 6, 2) = ? OR substr(pic_birthday, 4, 2) = ?)
+             ORDER BY name ASC LIMIT 10",
+        )
+        .bind(&month_mm)
+        .bind(&month_mm)
+        .fetch_all(pool)
+        .await?;
+
+        let upcoming_birthdays = bday_rows
+            .into_iter()
+            .map(|r| Customer {
+                id: r.get("id"),
+                code: r.get("code"),
+                name: r.get("name"),
+                address: r.get("address"),
+                district: r.get("district"),
+                city: r.get("city"),
+                phone: r.get("phone"),
+                pic_name: r.get("pic_name"),
+                pic_phone: r.get("pic_phone"),
+                pic_birthday: r.get("pic_birthday"),
+                birthday_note: r.get("birthday_note"),
+                is_active: true,
+                created_at: r.get("created_at"),
+                updated_at: r.get("updated_at"),
+            })
+            .collect();
+
+        let last_sync = SyncLogRepo::latest(pool).await?;
+
+        Ok(DashboardOverview {
+            year,
+            month,
+            sales: KpiCard {
+                current: curr_sales,
+                previous: prev_sales,
+                growth_pct: compute_growth_percent(curr_sales, prev_sales),
+            },
+            transactions: KpiCard {
+                current: curr_tx,
+                previous: prev_tx,
+                growth_pct: compute_growth_percent(curr_tx, prev_tx),
+            },
+            prospects: KpiCard {
+                current: curr_prospects,
+                previous: prev_prospects,
+                growth_pct: compute_growth_percent(curr_prospects, prev_prospects),
+            },
+            profit: KpiCard {
+                current: curr_profit,
+                previous: prev_profit,
+                growth_pct: compute_growth_percent(curr_profit, prev_profit),
+            },
+            total_unpaid_ar,
+            monthly_performance,
+            annual_tx_count,
+            annual_revenue,
+            annual_cogs,
+            annual_profit,
+            annual_margin_pct: compute_margin_percent(annual_revenue, annual_profit),
+            annual_unpaid_ar,
+            monthly_funnel,
+            top_products,
+            top_customers,
+            overdue_receivables,
+            aging_prospects,
+            upcoming_birthdays,
+            last_sync,
+        })
+    }
+
+    async fn month_sales_stats(pool: &SqlitePool, ym: &str) -> anyhow::Result<(i64, i64, i64)> {
+        let r = sqlx::query(
+            "SELECT
+                COALESCE(SUM(grand_total), 0) AS revenue,
+                COUNT(*) AS tx_count,
+                COALESCE(SUM(total_profit), 0) AS profit
+             FROM orders
+             WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+               AND substr(COALESCE(invoice_date, order_date), 1, 7) = ?",
+        )
+        .bind(ym)
+        .fetch_one(pool)
+        .await?;
+        Ok((r.get("revenue"), r.get("tx_count"), r.get("profit")))
+    }
+
+    async fn month_prospect_count(pool: &SqlitePool, ym: &str) -> anyhow::Result<i64> {
+        let cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders WHERE status != 'CANCELLED' AND substr(order_date, 1, 7) = ?",
+        )
+        .bind(ym)
+        .fetch_one(pool)
+        .await?;
+        Ok(cnt)
+    }
+}

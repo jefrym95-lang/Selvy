@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>{{ doc_kind }} — {{ detail.order.quotation_no }}</title>
+  <style>
+    @page { size: A4; margin: 14mm 15mm; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; font-size: 12.5px; line-height: 1.45; margin: 0; padding: 20px; background: #e2e8f0; }
+    .sheet { max-width: 210mm; min-height: 280mm; margin: 0 auto; background: #fff; padding: 14mm 16mm; box-shadow: 0 4px 20px rgba(0,0,0,.15); }
+    .toolbar { max-width: 210mm; margin: 0 auto 12px; display: flex; justify-content: space-between; }
+    .btn { padding: 8px 14px; background: #0f172a; color: #fff; text-decoration: none; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .kop { border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+    .kop-name { font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: .5px; }
+    .kop-sub { font-size: 11px; color: #475569; }
+    .doc-title { text-align: center; font-size: 16px; font-weight: 800; letter-spacing: 1px; margin: 12px 0 14px; text-decoration: underline; }
+    .meta { display: flex; justify-content: space-between; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    thead { display: table-header-group; }
+    th, td { border: 1px solid #334155; padding: 6px 8px; }
+    th { background: #0f172a; color: #fff; font-size: 12px; }
+    .num { text-align: right; white-space: nowrap; }
+    .center { text-align: center; }
+    .summary { width: 320px; margin-left: auto; margin-top: 8px; }
+    .summary td { border: none; padding: 4px 6px; }
+    .summary .grand td { border-top: 2px solid #0f172a; font-weight: 800; font-size: 14px; padding-top: 6px; }
+    .banks { background: #f8fafc; border: 1px solid #cbd5e1; padding: 10px 12px; border-radius: 6px; margin: 14px 0; }
+    .signs { display: flex; justify-content: space-between; margin-top: 28px; }
+    .sign-box { width: 42%; text-align: center; }
+    .sign-space { height: 64px; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { box-shadow: none; padding: 0; min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <a href="/orders/{{ detail.order.id }}" class="btn" style="background:#475569;">← Kembali</a>
+    <div>
+      <button class="btn" onclick="window.print()">Cetak / Save PDF (A4)</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <div class="kop">
+      <div class="kop-name">{{ company.company_name }}</div>
+      <div class="kop-sub">{{ company.business_desc }}</div>
+      <div class="kop-sub">{{ company.address }} | Telp: {{ company.phone }} | Email: {{ company.email }}</div>
+    </div>
+
+    <div class="doc-title">
+      {% if doc_kind == "QUOTATION" %}SURAT PENAWARAN{% else if doc_kind == "DELIVERY" %}TANDA TERIMA BARANG / SURAT JALAN{% else %}INVOICE{% endif %}
+    </div>
+
+    <div class="meta">
+      <div>
+        {% if doc_kind == "QUOTATION" %}
+          <div><strong>No:</strong> {{ detail.order.quotation_no }}</div>
+          <div><strong>Hal:</strong> Penawaran Harga</div>
+        {% else if doc_kind == "DELIVERY" %}
+          <div><strong>No. Surat Jalan:</strong> {{ detail.order.do_no.as_deref().unwrap_or("-") }}</div>
+          <div><strong>No. Invoice:</strong> {{ detail.order.invoice_no.as_deref().unwrap_or("-") }}</div>
+          <div><strong>No. PO:</strong> {{ detail.order.po_number }}</div>
+        {% else %}
+          <div><strong>No. Invoice:</strong> {{ detail.order.invoice_no.as_deref().unwrap_or("-") }}</div>
+          <div><strong>No. PO:</strong> {{ detail.order.po_number }}</div>
+        {% endif %}
+      </div>
+      <div style="text-align:right;">{{ company.city }}, {{ doc_date_str }}</div>
+    </div>
+
+    <div style="margin-bottom:12px;">
+      <div>Kepada Yth :</div>
+      <div><strong>{{ detail.order.customer_name }}</strong></div>
+      {% if !detail.order.customer_address.is_empty() %}<div>{{ detail.order.customer_address }}</div>{% endif %}
+      <div>Di - {% if detail.order.customer_city.is_empty() %}Tempat{% else %}{{ detail.order.customer_city }}{% endif %}</div>
+    </div>
+
+    {% if doc_kind == "QUOTATION" %}
+      <p>Dengan hormat,<br>Melalui surat ini, perkenalkan kami dari Perusahaan <strong>{{ company.company_name }}</strong> yang bergerak di bidang {{ company.business_desc }}. Bermaksud untuk memberikan penawaran sebagai berikut:</p>
+    {% else if doc_kind == "DELIVERY" %}
+      <p>Dengan hormat,<br>Surat pengantar ini sebagai surat jalan untuk pengiriman barang berdasarkan PO nomor <strong>{{ detail.order.po_number }}</strong> sebagai berikut:</p>
+    {% else %}
+      <p>Dengan hormat,<br>Bersama ini kami kirimkan tagihan berdasarkan PO dengan nomor <strong>{{ detail.order.po_number }}</strong>. Berikut data terlampir:</p>
+    {% endif %}
+
+    <table>
+      <thead>
+        <tr>
+          <th class="center" style="width:36px;">No</th>
+          <th>Nama Barang</th>
+          <th class="center" style="width:60px;">Qty</th>
+          <th class="center" style="width:65px;">Unit</th>
+          {% if doc_kind == "DELIVERY" %}
+            <th style="width:130px;">Keterangan</th>
+          {% else %}
+            <th class="num" style="width:115px;">Harga</th>
+            <th class="num" style="width:125px;">Total Harga</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in detail.items %}
+        <tr>
+          <td class="center">{{ it.line_no }}</td>
+          <td>{{ it.product_name_snapshot }}</td>
+          <td class="center">{{ it.qty|qty_fmt }}</td>
+          <td class="center">{{ it.unit_snapshot }}</td>
+          {% if doc_kind == "DELIVERY" %}
+            <td>{{ it.item_note }}</td>
+          {% else %}
+            <td class="num">{{ it.unit_price_snapshot|idr }}</td>
+            <td class="num">{{ it.line_total|idr }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% if doc_kind != "DELIVERY" %}
+    <table class="summary">
+      {% if detail.order.tax_amount > 0 %}
+      <tr><td>Subtotal</td><td class="num">{{ detail.order.subtotal_amount|idr }}</td></tr>
+      <tr><td>PPN ({{ detail.order.tax_rate_bps|bps }})</td><td class="num">{{ detail.order.tax_amount|idr }}</td></tr>
+      {% endif %}
+      <tr class="grand">
+        <td>{% if doc_kind == "QUOTATION" %}TOTAL PENAWARAN{% else %}TOTAL TAGIHAN{% endif %}</td>
+        <td class="num">{{ detail.order.grand_total|idr }}</td>
+      </tr>
+      {% if detail.order.dp_amount > 0 %}
+      <tr><td>Ketentuan DP ({{ detail.order.dp_percent_bps|bps }})</td><td class="num">{{ detail.order.dp_amount|idr }}</td></tr>
+      {% endif %}
+      {% if doc_kind == "INVOICE" && detail.order.paid_amount > 0 %}
+      <tr><td>Sudah Dibayar</td><td class="num">{{ detail.order.paid_amount|idr }}</td></tr>
+      <tr style="font-weight:700;"><td>SISA TAGIHAN</td><td class="num">{{ detail.order.remaining_amount|idr }}</td></tr>
+      {% endif %}
+    </table>
+    {% endif %}
+
+    {% if doc_kind == "INVOICE" %}
+    <div class="banks">
+      <strong>Pembayaran dapat ditransfer ke rekening di bawah ini:</strong>
+      {% for b in banks %}
+      <div style="margin-top:4px;"><strong>{{ b.bank_name }}</strong> — No. Rekening: <strong>{{ b.account_number }}</strong> a/n {{ b.account_holder }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if doc_kind == "QUOTATION" %}
+    <p>Jika perusahaan Bapak/Ibu membutuhkan produk dan layanan kami, mohon menghubungi kami di nomor <strong>{{ company.phone }} ({{ company.signatory_name }})</strong>. Besar harapan kami dapat menjalin kerjasama yang saling menguntungkan.</p>
+    <p>Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih.</p>
+    {% else if doc_kind == "DELIVERY" %}
+    <p>Mohon untuk diterima. Atas perhatian dan kerjasamanya diucapkan terima kasih.</p>
+    {% else %}
+    <p>Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih.</p>
+    {% endif %}
+
+    <div class="signs">
+      <div class="sign-box">
+        <div>{% if doc_kind == "DELIVERY" %}Hormat Kami / Pengirim,{% else %}Hormat kami,{% endif %}</div>
+        <div class="sign-space"></div>
+        <div><strong>{{ company.signatory_name }}</strong></div>
+        <div style="font-size:11px;color:#475569;">{{ company.company_name }}</div>
+      </div>
+      {% if doc_kind == "DELIVERY" %}
+      <div class="sign-box">
+        <div>Penerima Barang,</div>
+        <div class="sign-space"></div>
+        <div>{% if detail.order.receiver_name.is_empty() %}(................................................){% else %}<strong>{{ detail.order.receiver_name }}</strong>{% endif %}</div>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if doc_kind == "DELIVERY" %}
+    <div style="margin-top:20px;font-size:11px;color:#475569;">
+      Nb: Mohon tanda terima dokumen ini dapat di-emailkan kembali ke <strong>{{ company.email }}</strong> jika berkas telah diterima.
+    </div>
+    {% endif %}
+  </div>
+</body>
+</html>
