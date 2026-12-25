@@ -4,27 +4,27 @@
 <div class="topbar">
   <div>
     <h1>Dashboard Overview</h1>
-    <div class="muted" style="font-size:12px;">
-      Periode Bulan {{ overview.month }}/{{ overview.year }} |
+    <div class="subtitle">
+      Periode Bulan {{ overview.month }}/{{ overview.year }} •
       {% match overview.last_sync %}
         {% when Some with (s) %}
           Backup Sheet: <strong>{{ s.status }}</strong> ({{ s.synced_at }})
         {% when None %}
-          Backup Sheet: Belum tersinkronisasi (atur di Pengaturan)
+          Backup Sheet: Aktifkan di Pengaturan
       {% endmatch %}
     </div>
   </div>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
     <form method="get" action="/" style="display:flex;gap:6px;align-items:center;">
-      <select name="month" style="width:auto;">
+      <select name="month" style="width:auto;" aria-label="Pilih Bulan">
         {% for m in 1..=12 %}
         <option value="{{ m }}" {% if m == overview.month %}selected{% endif %}>Bulan {{ m }}</option>
         {% endfor %}
       </select>
-      <input type="number" name="year" value="{{ overview.year }}" style="width:88px;">
+      <input type="number" name="year" value="{{ overview.year }}" style="width:86px;" aria-label="Tahun">
       <button type="submit" class="btn btn-secondary">Terapkan</button>
     </form>
-    <a href="/orders/new" class="btn">+ Buat Penawaran Baru</a>
+    <a href="/orders/new" class="btn">+ Penawaran Baru</a>
   </div>
 </div>
 
@@ -33,11 +33,11 @@
 {% endmatch %}
 
 <div class="grid grid-5" style="margin-bottom:18px;">
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Penjualan Bulan Ini</div>
     <div class="kpi-val">{{ overview.sales.current|idr }}</div>
     <div class="kpi-sub">
-      Bulan lalu: {{ overview.sales.previous|idr }}
+      M-1: {{ overview.sales.previous|idr }}
       {% match overview.sales.growth_pct %}
         {% when Some with (g) %}
           <span class="{% if overview.sales.current >= overview.sales.previous %}up{% else %}down{% endif %}">({{ g|pct }})</span>
@@ -45,32 +45,66 @@
       {% endmatch %}
     </div>
   </div>
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Transaksi PO</div>
     <div class="kpi-val">{{ overview.transactions.current }}</div>
-    <div class="kpi-sub">Bulan lalu: {{ overview.transactions.previous }}</div>
+    <div class="kpi-sub">Bulan lalu: {{ overview.transactions.previous }} PO</div>
   </div>
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Prospek Masuk</div>
     <div class="kpi-val">{{ overview.prospects.current }}</div>
     <div class="kpi-sub">Bulan lalu: {{ overview.prospects.previous }}</div>
   </div>
   {% if can_view_profit %}
-  <div class="card" style="margin:0;">
-    <div class="kpi-label">Keuntungan (Profit)</div>
+  <div class="kpi-card">
+    <div class="kpi-label">Profit Bersih</div>
     <div class="kpi-val" style="color:var(--ok);">{{ overview.profit.current|idr }}</div>
-    <div class="kpi-sub">Bulan lalu: {{ overview.profit.previous|idr }}</div>
+    <div class="kpi-sub">M-1: {{ overview.profit.previous|idr }}</div>
   </div>
   {% endif %}
-  <div class="card" style="margin:0;">
-    <div class="kpi-label">Total Piutang (Belum Bayar)</div>
+  <div class="kpi-card">
+    <div class="kpi-label">Piutang Belum Lunas</div>
     <div class="kpi-val" style="color:var(--danger);">{{ overview.total_unpaid_ar|idr }}</div>
     <div class="kpi-sub">Seluruh invoice aktif</div>
   </div>
 </div>
 
 <div class="card">
-  <h2>Performa Penjualan 12 Bulan — Tahun {{ overview.year }}</h2>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+    <h2 style="margin:0;">Performa Penjualan 12 Bulan — {{ overview.year }}</h2>
+    <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);">
+      <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--primary);display:inline-block;"></span>Penjualan</span>
+      {% if can_view_profit %}
+      <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284c7;display:inline-block;"></span>Profit</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Crisp Responsive SVG Bar Chart -->
+  <div style="overflow-x:auto;margin-bottom:16px;">
+    <svg viewBox="0 0 840 190" style="width:100%;min-width:560px;height:auto;display:block;">
+      <line x1="20" y1="150" x2="820" y2="150" stroke="#e2e8f0" stroke-width="1"/>
+      <line x1="20" y1="90" x2="820" y2="90" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="4 4"/>
+      <line x1="20" y1="30" x2="820" y2="30" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="4 4"/>
+      {% for m in overview.monthly_performance %}
+        {% let x = 28 + loop.index0 * 66 %}
+        {% let h_rev = (m.revenue * 125) / max_monthly_rev %}
+        {% let h_prof = (m.profit * 125) / max_monthly_rev %}
+        <g>
+          <rect x="{{ x }}" y="{{ 150 - h_rev }}" width="22" height="{% if h_rev < 2 && m.revenue > 0 %}2{% else %}{{ h_rev }}{% endif %}" rx="4" fill="#0f766e">
+            <title>{{ m.label }} Penjualan: {{ m.revenue|idr }}</title>
+          </rect>
+          {% if can_view_profit %}
+          <rect x="{{ x + 25 }}" y="{{ 150 - h_prof }}" width="16" height="{% if h_prof < 2 && m.profit > 0 %}2{% else %}{{ h_prof }}{% endif %}" rx="4" fill="#0284c7">
+            <title>{{ m.label }} Profit: {{ m.profit|idr }}</title>
+          </rect>
+          {% endif %}
+          <text x="{{ x + 18 }}" y="170" text-anchor="middle" font-size="11" fill="#64748b" font-family="Inter, sans-serif">{{ m.label }}</text>
+        </g>
+      {% endfor %}
+    </svg>
+  </div>
+
   <div class="table-wrap">
     <table>
       <thead>
@@ -78,7 +112,7 @@
           <th>Bulan</th>
           <th class="num">PO</th>
           <th class="num">Penjualan</th>
-          <th>Visual</th>
+          <th>Porsi</th>
           {% if can_view_profit %}
           <th class="num">HPP (COGS)</th>
           <th class="num">Profit</th>
@@ -133,10 +167,10 @@
         <tr>
           <th>Bulan</th>
           <th class="num">Prospek</th>
-          <th class="num">Kirim Penawaran</th>
+          <th class="num">Terkirim</th>
           <th class="num">% Kirim</th>
           <th class="num">PO Masuk</th>
-          <th class="num">% Closing PO</th>
+          <th class="num">% Closing</th>
           <th class="num">Lunas</th>
           <th class="num">% Terbayar</th>
         </tr>
@@ -168,7 +202,7 @@
         <tbody>
           {% for p in overview.top_products %}
           <tr>
-            <td>{{ loop.index }}</td>
+            <td class="muted">{{ loop.index }}</td>
             <td>{{ p.product_name }}</td>
             <td class="num">{{ p.total_qty|qty_fmt }}</td>
             <td class="num"><strong>{{ p.total_revenue|idr }}</strong></td>
@@ -187,7 +221,7 @@
         <tbody>
           {% for c in overview.top_customers %}
           <tr>
-            <td>{{ loop.index }}</td>
+            <td class="muted">{{ loop.index }}</td>
             <td>{{ c.customer_name }}</td>
             <td class="num">{{ c.tx_count }}</td>
             <td class="num"><strong>{{ c.total_spend|idr }}</strong></td>
@@ -204,11 +238,11 @@
     <h2>Piutang Belum Lunas (Aging AR)</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Invoice</th><th>Customer</th><th>Umur</th><th class="num">Sisa Tagihan</th></tr></thead>
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Umur</th><th class="num">Sisa</th></tr></thead>
         <tbody>
           {% for r in overview.overdue_receivables %}
           <tr>
-            <td><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
+            <td class="mono"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
             <td>{{ r.customer_name }}</td>
             <td><span class="badge b-unpaid">{{ r.days }} hr ({{ r.bucket }})</span></td>
             <td class="num"><strong>{{ r.amount|idr }}</strong></td>
@@ -227,7 +261,7 @@
         <tbody>
           {% for r in overview.aging_prospects %}
           <tr>
-            <td><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
+            <td class="mono"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
             <td>{{ r.customer_name }}</td>
             <td><span class="badge b-po">{{ r.days }} hr ({{ r.bucket }})</span></td>
             <td class="num">{{ r.amount|idr }}</td>
@@ -242,11 +276,13 @@
 {% if !overview.upcoming_birthdays.is_empty() %}
 <div class="card">
   <h2>Reminder Ulang Tahun PIC Customer Bulan Ini</h2>
-  <ul>
+  <div style="display:grid;gap:8px;">
     {% for c in overview.upcoming_birthdays %}
-    <li><strong>{{ c.pic_name }}</strong> ({{ c.name }}) — {{ c.pic_birthday.as_deref().unwrap_or("") }} | HP: {{ c.pic_phone }}</li>
+    <div style="padding:10px 12px;border-radius:8px;background:var(--surface-subtle);font-size:13px;">
+      <strong>{{ c.pic_name }}</strong> ({{ c.name }}) — {{ c.pic_birthday.as_deref().unwrap_or("") }} • HP: {{ c.pic_phone }}
+    </div>
     {% endfor %}
-  </ul>
+  </div>
 </div>
 {% endif %}
 {% endblock %}

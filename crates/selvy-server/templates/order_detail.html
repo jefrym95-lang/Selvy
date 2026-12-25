@@ -25,28 +25,28 @@
 {% endmatch %}
 
 <div class="grid grid-5" style="margin-bottom:18px;">
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Status Alur</div>
-    <div style="margin-top:8px;"><span class="badge b-sent" style="font-size:13px;">{{ detail.order.status.label_id() }}</span></div>
-    <div class="kpi-sub" style="margin-top:6px;">No PO: {{ detail.order.po_number }}</div>
+    <div style="margin-top:8px;"><span class="badge b-sent" style="font-size:12.5px;">{{ detail.order.status.label_id() }}</span></div>
+    <div class="kpi-sub mono" style="margin-top:6px;">PO: {{ detail.order.po_number }}</div>
   </div>
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Grand Total</div>
     <div class="kpi-val" style="font-size:19px;">{{ detail.order.grand_total|idr }}</div>
     <div class="kpi-sub">PPN ({{ detail.order.tax_rate_bps|bps }}): {{ detail.order.tax_amount|idr }}</div>
   </div>
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Ketentuan DP</div>
     <div class="kpi-val" style="font-size:19px;">{{ detail.order.dp_amount|idr }}</div>
     <div class="kpi-sub">DP: {{ detail.order.dp_percent_bps|bps }}</div>
   </div>
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Terbayar / Sisa</div>
     <div class="kpi-val" style="font-size:19px;color:{% if detail.order.remaining_amount > 0 %}var(--danger){% else %}var(--ok){% endif %};">{{ detail.order.remaining_amount|idr }}</div>
     <div class="kpi-sub">Terbayar: {{ detail.order.paid_amount|idr }} ({{ detail.order.payment_status.label_id() }})</div>
   </div>
   {% if can_view_profit %}
-  <div class="card" style="margin:0;">
+  <div class="kpi-card">
     <div class="kpi-label">Profit Bersih</div>
     <div class="kpi-val" style="font-size:19px;color:var(--ok);">{{ detail.order.total_profit|idr }}</div>
     <div class="kpi-sub">HPP: {{ detail.order.total_cogs|idr }}</div>

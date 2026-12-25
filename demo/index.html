@@ -4,130 +4,262 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Selvy Demo (Read-Only) — CV. Krisna Karya Mandiri</title>
+  <meta name="description" content="Demo read-only Selvy Sales, Order, Delivery & Invoicing System untuk CV. Krisna Karya Mandiri.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #f1f5f9;
+      --bg: #f8fafc;
       --surface: #ffffff;
-      --sidebar: #0f172a;
-      --sidebar-hover: #1e293b;
+      --surface-subtle: #f1f5f9;
+      --sidebar: #0b1120;
+      --sidebar-border: #1e293b;
+      --sidebar-hover: rgba(255, 255, 255, 0.06);
       --primary: #0f766e;
-      --accent: #0284c7;
+      --primary-hover: #0d625b;
+      --accent: #0369a1;
       --text: #0f172a;
+      --text-secondary: #475569;
       --muted: #64748b;
       --border: #e2e8f0;
-      --danger: #dc2626;
-      --ok: #059669;
-      --radius: 10px;
+      --border-strong: #cbd5e1;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --warn-border: #fde68a;
+      --ok: #047857;
+      --ok-soft: #ecfdf5;
+      --ok-border: #a7f3d0;
+      --info: #1d4ed8;
+      --info-soft: #eff6ff;
+      --info-border: #bfdbfe;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 4px 16px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
     body {
-      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
-      background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45;
+      margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--text);
+      font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
     }
-    .demo-banner {
-      background: #fef3c7; border-bottom: 1px solid #fde68a; color: #92400e;
-      padding: 8px 20px; font-size: 12.5px; font-weight: 600;
+    .mono { font-family: var(--font-mono); font-size: 12.5px; }
+    .demo-bar {
+      background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e;
+      padding: 7px 20px; font-size: 12px; font-weight: 600;
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
     }
-    .layout { display: flex; min-height: calc(100vh - 37px); }
+    .layout { display: flex; min-height: calc(100vh - 34px); }
     .sidebar {
-      width: 240px; background: var(--sidebar); color: #e2e8f0;
-      display: flex; flex-direction: column; flex-shrink: 0; padding: 18px 14px;
+      width: 256px; background: var(--sidebar); color: #e2e8f0;
+      display: flex; flex-direction: column; flex-shrink: 0; padding: 20px 14px;
+      position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--sidebar-border);
+      z-index: 40; transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
-    .brand { padding: 4px 10px 16px; border-bottom: 1px solid #1e293b; margin-bottom: 14px; }
-    .brand-title { font-size: 18px; font-weight: 800; letter-spacing: .4px; color: #fff; }
-    .brand-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .brand {
+      display: flex; align-items: center; gap: 11px;
+      padding: 4px 10px 18px; border-bottom: 1px solid var(--sidebar-border); margin-bottom: 16px;
+    }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 9px; background: var(--primary); color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--font-display); font-weight: 800; font-size: 16px; flex-shrink: 0;
+    }
+    .brand-title { font-family: var(--font-display); font-size: 16px; font-weight: 800; color: #fff; line-height: 1.2; }
+    .brand-sub { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+    .nav { display: flex; flex-direction: column; gap: 3px; }
     .nav button {
       width: 100%; text-align: left; background: none; border: none; cursor: pointer;
-      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px;
-      color: #cbd5e1; font-weight: 500; margin-bottom: 4px; font-size: 14px; font-family: inherit;
+      display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm);
+      color: #94a3b8; font-weight: 500; font-size: 13.5px; font-family: inherit;
+      transition: background 0.15s, color 0.15s;
     }
-    .nav button:hover { background: var(--sidebar-hover); color: #fff; }
+    .nav button svg { width: 17px; height: 17px; flex-shrink: 0; opacity: 0.8; }
+    .nav button:hover { background: var(--sidebar-hover); color: #f8fafc; }
     .nav button.active { background: var(--primary); color: #fff; font-weight: 600; }
-    .sidebar-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid #1e293b; font-size: 12px; color: #94a3b8; }
-    .main { flex: 1; padding: 22px 26px; min-width: 0; }
-    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 22px; font-weight: 700; }
-    h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+    .nav button.active svg { opacity: 1; }
+    .sidebar-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--sidebar-border); font-size: 12px; color: #94a3b8; }
+
+    .mobile-bar {
+      display: none; position: sticky; top: 0; z-index: 30;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 16px; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .menu-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 38px; height: 38px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+    }
+    .sidebar-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(11, 17, 32, 0.55);
+      backdrop-filter: blur(2px); z-index: 35;
+    }
+
+    .main { flex: 1; padding: 26px 32px; min-width: 0; max-width: 1480px; }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 22px; flex-wrap: wrap; }
+    h1 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; }
+    h2 { margin: 0 0 14px; font-family: var(--font-display); font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+    .subtitle { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
     .card {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 18px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+      padding: 20px; margin-bottom: 18px; box-shadow: var(--shadow-sm);
     }
     .grid { display: grid; gap: 14px; }
-    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-    .grid-5 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
-    .kpi-val { font-size: 21px; font-weight: 800; margin: 6px 0 4px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .grid-5 { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); }
+
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px 18px; box-shadow: var(--shadow-sm); transition: box-shadow 0.15s, border-color 0.15s;
+    }
+    .kpi-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-strong); }
+    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-family: var(--font-display); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
     .kpi-sub { font-size: 12px; color: var(--muted); }
     .up { color: var(--ok); font-weight: 600; }
     .down { color: var(--danger); font-weight: 600; }
+
     .btn {
-      display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 7px;
-      border: 1px solid transparent; font-size: 12.5px; font-weight: 600; cursor: pointer;
-      background: var(--primary); color: #fff; font-family: inherit;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 14px; border-radius: var(--radius-sm);
+      border: 1px solid transparent; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; font-family: inherit; background: var(--primary); color: #fff; white-space: nowrap;
     }
-    .btn-secondary { background: #fff; color: var(--text); border-color: var(--border); }
-    .btn-secondary:hover { background: #f8fafc; }
-    .btn-accent { background: var(--accent); color: #fff; }
-    .btn-disabled { background: #e2e8f0; color: #64748b; cursor: not-allowed; }
-    .table-wrap { overflow-x: auto; }
+    .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+    .btn-secondary:hover { background: var(--surface-subtle); }
+    .btn-disabled { background: var(--surface-subtle); color: var(--muted); border-color: var(--border); cursor: not-allowed; }
+
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; padding: 0 4px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { background: #f8fafc; color: #334155; font-weight: 700; font-size: 12px; white-space: nowrap; }
-    tr:hover td { background: #f8fafc; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th {
+      background: #f8fafc; color: var(--text-secondary); font-weight: 600; font-size: 11.5px;
+      text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; border-top: 1px solid var(--border);
+    }
+    tbody tr:hover td { background: #f8fafc; }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-    .b-draft { background: #e2e8f0; color: #334155; }
-    .b-sent { background: #dbeafe; color: #1d4ed8; }
-    .b-po { background: #fef3c7; color: #b45309; }
-    .b-paid { background: #d1fae5; color: #047857; }
-    .b-unpaid { background: #fee2e2; color: #b91c1c; }
-    .bar-track { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; min-width: 80px; }
+
+    .badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+    .b-draft { background: var(--surface-subtle); color: #334155; border-color: var(--border); }
+    .b-sent { background: var(--info-soft); color: var(--info); border-color: var(--info-border); }
+    .b-po { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+    .b-paid { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }
+    .b-unpaid { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+
+    .bar-track { height: 7px; background: var(--surface-subtle); border-radius: 99px; overflow: hidden; min-width: 72px; }
     .bar-fill { height: 100%; background: var(--primary); border-radius: 99px; }
-    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-    .tab { padding: 6px 12px; border-radius: 7px; background: #fff; border: 1px solid var(--border); cursor: pointer; font-size: 12px; font-weight: 600; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab { padding: 7px 13px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); font-family: inherit; }
+    .tab:hover { background: var(--surface-subtle); color: var(--text); }
     .tab.active { background: var(--sidebar); color: #fff; border-color: var(--sidebar); }
-    input, select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; font-family: inherit; background: #fff; }
+    input, select { padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13.5px; font-family: inherit; background: var(--surface); color: var(--text); }
+    input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12); }
     .muted { color: var(--muted); }
-    .modal-bg {
-      position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none;
-      align-items: center; justify-content: center; padding: 18px; z-index: 50;
-    }
+
+    .modal-bg { position: fixed; inset: 0; background: rgba(11, 17, 32, 0.6); backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
     .modal-bg.open { display: flex; }
-    .modal {
-      background: #fff; border-radius: 12px; max-width: 880px; width: 100%; max-height: 90vh;
-      overflow-y: auto; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35);
+    .modal { background: #fff; border-radius: 14px; max-width: 900px; width: 100%; max-height: 92vh; overflow-y: auto; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+    .print-sheet { border: 1px solid var(--border-strong); padding: 26px 28px; background: #fff; margin-top: 14px; border-radius: 6px; overflow-x: auto; }
+    .kop { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+    .doc-badge { font-family: var(--font-display); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; padding: 5px 10px; border: 1.5px solid #0f172a; border-radius: 4px; white-space: nowrap; }
+    .a4-meta { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 14px; font-size: 12.5px; }
+    .a4-summary { width: 310px; margin-left: auto; margin-top: 12px; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; }
+    .a4-summary table { margin: 0; }
+    .a4-summary td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; }
+    .a4-summary tr:last-child td { border-bottom: none; }
+    .a4-summary .grand td { background: #0f172a; color: #fff; font-weight: 700; font-size: 13.5px; }
+    .a4-signs { display: flex; justify-content: space-between; margin-top: 26px; font-size: 12.5px; }
+    .a4-sign-box { width: 42%; text-align: center; }
+
+    @media print {
+      @page { size: A4 portrait; margin: 14mm 15mm; }
+      body { background: #fff !important; }
+      .demo-bar, .mobile-bar, .sidebar, .sidebar-backdrop, .main, .modal-toolbar { display: none !important; }
+      .modal-bg { position: static !important; display: block !important; background: none !important; padding: 0 !important; }
+      .modal { max-width: none !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
+      .print-sheet { border: none !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; }
     }
-    .print-sheet { border: 1px solid #cbd5e1; padding: 22px; background: #fff; margin-top: 12px; }
-    .kop { border-bottom: 3px double #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
-    @media (max-width: 860px) {
-      .layout { flex-direction: column; }
-      .sidebar { width: 100%; }
-      .main { padding: 14px; }
+
+    @media (max-width: 960px) {
+      .mobile-bar { display: flex; }
+      .sidebar { position: fixed; left: 0; top: 0; bottom: 0; transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-backdrop.open { display: block; }
+      .main { padding: 18px 16px; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .grid-5, .grid-3 { grid-template-columns: 1fr; }
+      .topbar { flex-direction: column; align-items: stretch; }
+      input, select { font-size: 16px; }
     }
   </style>
 </head>
 <body>
-<div class="demo-banner">
-  <span>MODE DEMO (READ-ONLY) — Selvy Sales &amp; Order Management System • Fitur Tambah / Ubah / Hapus (CRUD) Dinonaktifkan</span>
+<div class="demo-bar">
+  <span>MODE DEMO (READ-ONLY) • Tampilan Pratinjau Selvy • Fitur Tambah, Ubah &amp; Hapus (CRUD) Dinonaktifkan</span>
   <span>CV. Krisna Karya Mandiri</span>
 </div>
+
+<header class="mobile-bar">
+  <div style="display:flex;align-items:center;gap:10px;">
+    <button type="button" class="menu-btn" onclick="toggleSidebar()" aria-label="Buka Menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <div>
+      <div style="font-family:var(--font-display);font-weight:800;font-size:15px;line-height:1.1;">SELVY DEMO</div>
+      <div style="font-size:11px;color:var(--muted);">CV. KRISNA KARYA MANDIRI</div>
+    </div>
+  </div>
+  <span class="badge b-draft">Read-Only</span>
+</header>
+
+<div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar()"></div>
+
 <div class="layout">
-  <aside class="sidebar">
+  <aside class="sidebar" id="appSidebar">
     <div class="brand">
-      <div class="brand-title">SELVY</div>
-      <div class="brand-sub" id="companySub">CV. KRISNA KARYA MANDIRI</div>
+      <div class="brand-mark">S</div>
+      <div style="min-width:0;">
+        <div class="brand-title">SELVY</div>
+        <div class="brand-sub">CV. KRISNA KARYA MANDIRI</div>
+      </div>
     </div>
     <nav class="nav">
-      <button class="active" onclick="nav('dashboard', this)">Dashboard Overview</button>
-      <button onclick="nav('orders', this)">Prospek &amp; Order</button>
-      <button onclick="nav('customers', this)">Master Customer</button>
-      <button onclick="nav('products', this)">Master Barang</button>
-      <button onclick="nav('reports', this)">Laporan Penjualan</button>
+      <button class="active" onclick="nav('dashboard', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Dashboard Overview</span>
+      </button>
+      <button onclick="nav('orders', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>Prospek &amp; Order</span>
+      </button>
+      <button onclick="nav('customers', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Master Customer</span>
+      </button>
+      <button onclick="nav('products', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <span>Master Barang</span>
+      </button>
+      <button onclick="nav('reports', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Laporan Penjualan</span>
+      </button>
     </nav>
     <div class="sidebar-foot">
-      <div><strong>Viewer Demo</strong> (READ-ONLY)</div>
-      <div style="margin-top:6px;font-size:11px;">Engine Produksi: Rust + Axum + SQLite WAL</div>
+      <div style="color:#f8fafc;font-weight:600;">Viewer Demo (Read-Only)</div>
+      <div style="margin-top:4px;font-size:11px;">Engine Produksi: Rust + Axum + SQLite WAL</div>
     </div>
   </aside>
   <main class="main" id="app"></main>
@@ -149,6 +281,18 @@ let orderSearch = '';
 let custSearch = '';
 let prodSearch = '';
 let reportMode = 'po';
+
+function toggleSidebar() {
+  document.getElementById('appSidebar').classList.toggle('open');
+  document.getElementById('sidebarBackdrop').classList.toggle('open');
+}
+function closeSidebarMobile() {
+  document.getElementById('appSidebar').classList.remove('open');
+  document.getElementById('sidebarBackdrop').classList.remove('open');
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeSidebarMobile(); closeModal(); }
+});
 
 function idr(n) {
   const neg = n < 0;
@@ -183,6 +327,7 @@ function nav(page, btn) {
   currentPage = page;
   document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
+  closeSidebarMobile();
   render();
 }
 
@@ -229,7 +374,6 @@ function renderDashboard() {
   const annCogs = monthly.reduce((a,x)=>a+x.cogs,0);
   const annProf = monthly.reduce((a,x)=>a+x.prof,0);
 
-  // Top 10 Products & Customers
   const prodMap = {}, custMap = {};
   poOrders.filter(o => (o.invoice_date || o.order_date).startsWith(String(selYear))).forEach(o => {
     if (!custMap[o.customer_name]) custMap[o.customer_name] = { name: o.customer_name, tx: 0, spend: 0 };
@@ -244,34 +388,59 @@ function renderDashboard() {
   const topProds = Object.values(prodMap).sort((a,b)=>b.rev-a.rev).slice(0,10);
   const topCusts = Object.values(custMap).sort((a,b)=>b.spend-a.spend).slice(0,10);
 
+  const svgBars = monthly.map((m, i) => {
+    const x = 28 + i * 66;
+    const hRev = m.rev > 0 ? Math.max(2, Math.round((m.rev * 125) / maxRev)) : 0;
+    const hProf = m.prof > 0 ? Math.max(2, Math.round((m.prof * 125) / maxRev)) : 0;
+    return `<g>
+      <rect x="${x}" y="${150-hRev}" width="22" height="${hRev}" rx="4" fill="#0f766e"><title>${m.lbl} Penjualan: ${idr(m.rev)}</title></rect>
+      <rect x="${x+25}" y="${150-hProf}" width="16" height="${hProf}" rx="4" fill="#0284c7"><title>${m.lbl} Profit: ${idr(m.prof)}</title></rect>
+      <text x="${x+18}" y="170" text-anchor="middle" font-size="11" fill="#64748b" font-family="Inter, sans-serif">${m.lbl}</text>
+    </g>`;
+  }).join('');
+
   return `
     <div class="topbar">
       <div>
         <h1>Dashboard Overview</h1>
-        <div class="muted" style="font-size:12px;">Periode Bulan ${selMonth}/${selYear} • Data Demo KKM (Read-Only)</div>
+        <div class="subtitle">Periode Bulan ${selMonth}/${selYear} • Mode Demo Read-Only</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <select onchange="selMonth=Number(this.value);render()">
+        <select onchange="selMonth=Number(this.value);render()" aria-label="Bulan">
           ${MONTHS.map((m,i)=>`<option value="${i+1}" ${i+1===selMonth?'selected':''}>${m}</option>`).join('')}
         </select>
-        <input type="number" value="${selYear}" style="width:88px;" onchange="selYear=Number(this.value);render()">
-        <button class="btn btn-disabled" title="Dinonaktifkan pada mode demo">🔒 + Penawaran Baru</button>
+        <input type="number" value="${selYear}" style="width:86px;" onchange="selYear=Number(this.value);render()" aria-label="Tahun">
+        <button class="btn btn-disabled" title="Dinonaktifkan pada mode demo">Read-Only</button>
       </div>
     </div>
 
     <div class="grid grid-5" style="margin-bottom:18px;">
-      <div class="card" style="margin:0;"><div class="kpi-label">Penjualan Bulan Ini</div><div class="kpi-val">${idr(curRev)}</div><div class="kpi-sub">M-1: ${idr(prevRev)} ${growth(curRev, prevRev)}</div></div>
-      <div class="card" style="margin:0;"><div class="kpi-label">Transaksi PO</div><div class="kpi-val">${mSales.length}</div><div class="kpi-sub">M-1: ${pSales.length}</div></div>
-      <div class="card" style="margin:0;"><div class="kpi-label">Prospek Masuk</div><div class="kpi-val">${curProsp}</div><div class="kpi-sub">M-1: ${prevProsp}</div></div>
-      <div class="card" style="margin:0;"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">M-1: ${idr(prevProfit)}</div></div>
-      <div class="card" style="margin:0;"><div class="kpi-label">Total Piutang (AR)</div><div class="kpi-val" style="color:var(--danger);">${idr(totalUnpaid)}</div><div class="kpi-sub">Belum Lunas</div></div>
+      <div class="kpi-card"><div class="kpi-label">Penjualan Bulan Ini</div><div class="kpi-val">${idr(curRev)}</div><div class="kpi-sub">M-1: ${idr(prevRev)} ${growth(curRev, prevRev)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Transaksi PO</div><div class="kpi-val">${mSales.length}</div><div class="kpi-sub">Bulan lalu: ${pSales.length} PO</div></div>
+      <div class="kpi-card"><div class="kpi-label">Prospek Masuk</div><div class="kpi-val">${curProsp}</div><div class="kpi-sub">Bulan lalu: ${prevProsp}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">M-1: ${idr(prevProfit)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Piutang Belum Lunas</div><div class="kpi-val" style="color:var(--danger);">${idr(totalUnpaid)}</div><div class="kpi-sub">Seluruh invoice aktif</div></div>
     </div>
 
     <div class="card">
-      <h2>Performa Penjualan 12 Bulan — ${selYear}</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+        <h2 style="margin:0;">Performa Penjualan 12 Bulan — ${selYear}</h2>
+        <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);">
+          <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--primary);display:inline-block;"></span>Penjualan</span>
+          <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284c7;display:inline-block;"></span>Profit</span>
+        </div>
+      </div>
+      <div style="overflow-x:auto;margin-bottom:16px;">
+        <svg viewBox="0 0 840 190" style="width:100%;min-width:540px;height:auto;display:block;">
+          <line x1="20" y1="150" x2="820" y2="150" stroke="#e2e8f0" stroke-width="1"/>
+          <line x1="20" y1="90" x2="820" y2="90" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="4 4"/>
+          <line x1="20" y1="30" x2="820" y2="30" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="4 4"/>
+          ${svgBars}
+        </svg>
+      </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Bulan</th><th class="num">PO</th><th class="num">Penjualan</th><th>Visual</th><th class="num">HPP (COGS)</th><th class="num">Profit</th><th class="num">Margin</th><th class="num">Belum Bayar</th></tr></thead>
+          <thead><tr><th>Bulan</th><th class="num">PO</th><th class="num">Penjualan</th><th>Porsi</th><th class="num">HPP (COGS)</th><th class="num">Profit</th><th class="num">Margin</th><th class="num">Belum Bayar</th></tr></thead>
           <tbody>
             ${monthly.map(m=>`<tr>
               <td><strong>${m.lbl}</strong></td>
@@ -297,12 +466,12 @@ function renderDashboard() {
       <div class="card">
         <h2>Top 10 Barang (${selYear})</h2>
         <div class="table-wrap"><table><thead><tr><th>#</th><th>Nama Barang</th><th class="num">Qty</th><th class="num">Total</th></tr></thead>
-        <tbody>${topProds.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num"><strong>${idr(p.rev)}</strong></td></tr>`).join('')}</tbody></table></div>
+        <tbody>${topProds.map((p,i)=>`<tr><td class="muted">${i+1}</td><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num"><strong>${idr(p.rev)}</strong></td></tr>`).join('')}</tbody></table></div>
       </div>
       <div class="card">
         <h2>Top 10 Customer (${selYear})</h2>
         <div class="table-wrap"><table><thead><tr><th>#</th><th>Customer</th><th class="num">PO</th><th class="num">Total Spend</th></tr></thead>
-        <tbody>${topCusts.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c.name)}</td><td class="num">${c.tx}</td><td class="num"><strong>${idr(c.spend)}</strong></td></tr>`).join('')}</tbody></table></div>
+        <tbody>${topCusts.map((c,i)=>`<tr><td class="muted">${i+1}</td><td>${esc(c.name)}</td><td class="num">${c.tx}</td><td class="num"><strong>${idr(c.spend)}</strong></td></tr>`).join('')}</tbody></table></div>
       </div>
     </div>
   `;
@@ -321,8 +490,11 @@ function renderOrders() {
 
   return `
     <div class="topbar">
-      <h1>Pipeline Prospek &amp; Order (${rows.length})</h1>
-      <button class="btn btn-disabled" title="Mode Demo Read-Only">🔒 CRUD Dinonaktifkan</button>
+      <div>
+        <h1>Pipeline Prospek &amp; Order (${rows.length})</h1>
+        <div class="subtitle">Klik "Lihat &amp; Print" untuk membuka pratinjau dokumen Penawaran, Surat Jalan, atau Invoice.</div>
+      </div>
+      <button class="btn btn-disabled">CRUD Dinonaktifkan</button>
     </div>
     <div class="tabs">
       ${[['ALL','Semua'],['PROSPECT','Prospek (Belum PO)'],['PO','Sudah PO'],['UNPAID','Belum Bayar'],['PAID','Lunas']].map(([k,l])=>
@@ -330,7 +502,7 @@ function renderOrders() {
       ).join('')}
     </div>
     <div class="card">
-      <div style="margin-bottom:12px;">
+      <div style="margin-bottom:14px;">
         <input type="text" style="width:100%;" value="${esc(orderSearch)}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." oninput="orderSearch=this.value;render()">
       </div>
       <div class="table-wrap">
@@ -338,10 +510,10 @@ function renderOrders() {
           <thead><tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>No PO</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th>Aksi</th></tr></thead>
           <tbody>
             ${rows.map(o=>`<tr>
-              <td>${o.order_date}</td>
-              <td><div><strong>${esc(o.quotation_no)}</strong></div>${o.invoice_no?`<div class="muted" style="font-size:11px;">${esc(o.invoice_no)}</div>`:''}</td>
-              <td>${esc(o.customer_name)} <span class="muted" style="font-size:11px;">(${o.items.length} item)</span></td>
-              <td>${esc(o.po_number)}</td>
+              <td style="white-space:nowrap;">${o.order_date}</td>
+              <td><div class="mono"><strong>${esc(o.quotation_no)}</strong></div>${o.invoice_no?`<div class="mono muted" style="font-size:11px;">${esc(o.invoice_no)}</div>`:''}</td>
+              <td><div>${esc(o.customer_name)}</div><div class="muted" style="font-size:11.5px;">${o.items.length} item</div></td>
+              <td class="mono">${esc(o.po_number)}</td>
               <td>${statusBadge(o.status)}</td>
               <td>${payBadge(o.payment_status)}</td>
               <td class="num"><strong>${idr(o.grand_total)}</strong></td>
@@ -358,12 +530,12 @@ function renderCustomers() {
   const q = custSearch.trim().toLowerCase();
   const rows = D.customers.filter(c => !q || `${c.code} ${c.name} ${c.city} ${c.pic_name}`.toLowerCase().includes(q));
   return `
-    <div class="topbar"><h1>Master Customer (${rows.length})</h1><button class="btn btn-disabled">🔒 Read-Only Demo</button></div>
+    <div class="topbar"><div><h1>Master Customer (${rows.length})</h1><div class="subtitle">Direktori pelanggan &amp; PIC (Read-Only Demo)</div></div><button class="btn btn-disabled">Read-Only Demo</button></div>
     <div class="card">
-      <input type="text" style="width:100%;margin-bottom:12px;" value="${esc(custSearch)}" placeholder="Cari kode ID, nama customer, kota, atau PIC..." oninput="custSearch=this.value;render()">
+      <input type="text" style="width:100%;margin-bottom:14px;" value="${esc(custSearch)}" placeholder="Cari kode ID, nama customer, kota, atau PIC..." oninput="custSearch=this.value;render()">
       <div class="table-wrap"><table>
         <thead><tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th></tr></thead>
-        <tbody>${rows.map(c=>`<tr><td><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td>${esc(c.pic_phone||c.phone)}</td></tr>`).join('')}</tbody>
+        <tbody>${rows.map(c=>`<tr><td class="mono"><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11.5px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td>${esc(c.pic_phone||c.phone)}</td></tr>`).join('')}</tbody>
       </table></div>
     </div>
   `;
@@ -373,12 +545,12 @@ function renderProducts() {
   const q = prodSearch.trim().toLowerCase();
   const rows = D.products.filter(p => !q || `${p.sku} ${p.name} ${p.unit_code}`.toLowerCase().includes(q)).slice(0, 150);
   return `
-    <div class="topbar"><h1>Master Barang &amp; Jasa (${D.products.length})</h1><button class="btn btn-disabled">🔒 Read-Only Demo</button></div>
+    <div class="topbar"><div><h1>Master Barang &amp; Jasa (${D.products.length})</h1><div class="subtitle">Katalog produk, satuan, harga jual, dan HPP (Read-Only Demo)</div></div><button class="btn btn-disabled">Read-Only Demo</button></div>
     <div class="card">
-      <input type="text" style="width:100%;margin-bottom:12px;" value="${esc(prodSearch)}" placeholder="Cari nama barang, SKU, atau unit (tampil maks 150)..." oninput="prodSearch=this.value;render()">
+      <input type="text" style="width:100%;margin-bottom:14px;" value="${esc(prodSearch)}" placeholder="Cari nama barang, SKU, atau unit (tampil maks 150)..." oninput="prodSearch=this.value;render()">
       <div class="table-wrap"><table>
         <thead><tr><th>SKU</th><th>Nama Barang</th><th>Unit</th><th class="num">Harga Jual</th><th class="num">HPP</th><th class="num">Profit</th></tr></thead>
-        <tbody>${rows.map(p=>`<tr><td><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(p.sell_price)}</strong></td><td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(p.sell_price-p.buy_price)}</td></tr>`).join('')}</tbody>
+        <tbody>${rows.map(p=>`<tr><td class="mono"><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(p.sell_price)}</strong></td><td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(p.sell_price-p.buy_price)}</td></tr>`).join('')}</tbody>
       </table></div>
     </div>
   `;
@@ -393,20 +565,20 @@ function renderReports() {
   const tot = rows.reduce((a,x)=>a+x.grand_total, 0);
   const ar = rows.reduce((a,x)=>a+x.remaining_amount, 0);
   return `
-    <div class="topbar"><h1>Laporan Penjualan &amp; Piutang</h1></div>
+    <div class="topbar"><div><h1>Laporan Penjualan &amp; Piutang</h1><div class="subtitle">Rekapitulasi transaksi terfilter (Read-Only Demo)</div></div></div>
     <div class="tabs">
       ${[['po','Sudah PO (Sales)'],['unpaid','Piutang Belum Bayar'],['all','Semua Prospek']].map(([k,l])=>
         `<button class="tab ${reportMode===k?'active':''}" onclick="reportMode='${k}';render()">${l}</button>`
       ).join('')}
     </div>
-    <div class="grid grid-5" style="margin-bottom:16px;">
-      <div class="card" style="margin:0;"><div class="kpi-label">Jumlah Order</div><div class="kpi-val">${rows.length}</div></div>
-      <div class="card" style="margin:0;"><div class="kpi-label">Total Nilai</div><div class="kpi-val">${idr(tot)}</div></div>
-      <div class="card" style="margin:0;"><div class="kpi-label">Sisa Tagihan</div><div class="kpi-val" style="color:var(--danger);">${idr(ar)}</div></div>
+    <div class="grid grid-3" style="margin-bottom:16px;">
+      <div class="kpi-card"><div class="kpi-label">Jumlah Order</div><div class="kpi-val">${rows.length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Total Nilai</div><div class="kpi-val">${idr(tot)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Sisa Tagihan</div><div class="kpi-val" style="color:var(--danger);">${idr(ar)}</div></div>
     </div>
     <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th class="num">Sisa</th></tr></thead>
-      <tbody>${rows.map(o=>`<tr><td>${o.order_date}</td><td><a href="javascript:void(0)" onclick="openOrder('${o.id}')"><strong>${esc(o.invoice_no||o.quotation_no)}</strong></a></td><td>${esc(o.customer_name)}</td><td>${statusBadge(o.status)}</td><td>${payBadge(o.payment_status)}</td><td class="num">${idr(o.grand_total)}</td><td class="num">${idr(o.remaining_amount)}</td></tr>`).join('')}</tbody>
+      <tbody>${rows.map(o=>`<tr><td style="white-space:nowrap;">${o.order_date}</td><td class="mono"><a href="javascript:void(0)" onclick="openOrder('${o.id}')" style="color:var(--accent);text-decoration:none;"><strong>${esc(o.invoice_no||o.quotation_no)}</strong></a></td><td>${esc(o.customer_name)}</td><td>${statusBadge(o.status)}</td><td>${payBadge(o.payment_status)}</td><td class="num">${idr(o.grand_total)}</td><td class="num">${idr(o.remaining_amount)}</td></tr>`).join('')}</tbody>
     </table></div></div>
   `;
 }
@@ -415,55 +587,92 @@ function openOrder(id, docKind = 'QUOTATION') {
   const o = D.orders.find(x => x.id === id);
   if (!o) return;
   const c = D.company;
-  const title = docKind === 'DELIVERY' ? 'TANDA TERIMA BARANG / SURAT JALAN' : docKind === 'INVOICE' ? 'INVOICE' : 'SURAT PENAWARAN';
+  const badgeTitle = docKind === 'DELIVERY' ? 'SURAT JALAN' : docKind === 'INVOICE' ? 'INVOICE' : 'PENAWARAN';
   const docNo = docKind === 'DELIVERY' ? (o.do_no || '-') : docKind === 'INVOICE' ? (o.invoice_no || '-') : o.quotation_no;
+  const intro = docKind === 'DELIVERY'
+    ? `Dengan hormat, surat pengantar ini sebagai tanda terima pengiriman barang berdasarkan PO nomor <strong class="mono">${esc(o.po_number)}</strong> sebagai berikut:`
+    : docKind === 'INVOICE'
+    ? `Dengan hormat, bersama ini kami kirimkan tagihan berdasarkan PO nomor <strong class="mono">${esc(o.po_number)}</strong> dengan rincian sebagai berikut:`
+    : `Dengan hormat, melalui surat ini kami dari <strong>${esc(c.company_name)}</strong> bermaksud memberikan penawaran harga barang/jasa sebagai berikut:`;
 
   document.getElementById('modalBody').innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <div>
-        <strong>Preview Dokumen A4 (Read-Only)</strong>
-      </div>
+    <div class="modal-toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong style="font-family:var(--font-display);">Preview Dokumen A4 (Read-Only)</strong>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn ${docKind==='QUOTATION'?'':'btn-secondary'}" onclick="openOrder('${id}','QUOTATION')">Penawaran</button>
         ${hasPo(o)?`
           <button class="btn ${docKind==='DELIVERY'?'':'btn-secondary'}" onclick="openOrder('${id}','DELIVERY')">Surat Jalan / DO</button>
           <button class="btn ${docKind==='INVOICE'?'':'btn-secondary'}" onclick="openOrder('${id}','INVOICE')">Invoice</button>
         `:''}
+        <button class="btn" style="background:#0f172a;" onclick="window.print()">Cetak / Save PDF (A4)</button>
         <button class="btn btn-secondary" onclick="closeModal()">Tutup</button>
       </div>
     </div>
     <div class="print-sheet">
       <div class="kop">
-        <div style="font-size:18px;font-weight:800;">${esc(c.company_name)}</div>
-        <div style="font-size:11px;color:#475569;">${esc(c.business_desc)} • ${esc(c.address)} • Telp: ${esc(c.phone)}</div>
-      </div>
-      <div style="text-align:center;font-weight:800;font-size:15px;text-decoration:underline;margin:10px 0;">${title}</div>
-      <div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:12.5px;">
         <div>
-          <div><strong>No Dokumen:</strong> ${esc(docNo)}</div>
-          ${o.po_number?`<div><strong>No PO:</strong> ${esc(o.po_number)}</div>`:''}
+          <div style="font-family:var(--font-display);font-size:18px;font-weight:800;">${esc(c.company_name)}</div>
+          <div style="font-size:11px;color:#475569;">${esc(c.business_desc)}</div>
+          <div style="font-size:11px;color:#475569;">${esc(c.address)} • Telp: ${esc(c.phone)} • Email: ${esc(c.email)}</div>
         </div>
-        <div>${esc(c.city)}, ${o.invoice_date || o.order_date}</div>
+        <div class="doc-badge">${badgeTitle}</div>
       </div>
-      <div style="margin-bottom:10px;font-size:12.5px;">
-        Kepada Yth: <strong>${esc(o.customer_name)}</strong><br>
-        Di - ${esc(o.customer_city || 'Tempat')}
+
+      <div class="a4-meta">
+        <div>
+          <div style="font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:3px;">Kepada Yth:</div>
+          <div style="font-weight:700;font-size:13.5px;">${esc(o.customer_name)}</div>
+          ${o.customer_address?`<div style="font-size:12px;color:#475569;">${esc(o.customer_address)}</div>`:''}
+          <div style="font-size:12px;">Di - ${esc(o.customer_city || 'Tempat')}</div>
+        </div>
+        <div>
+          <div><strong>Tanggal:</strong> ${esc(c.city)}, ${o.invoice_date || o.order_date}</div>
+          <div><strong>No Dokumen:</strong> <span class="mono">${esc(docNo)}</span></div>
+          ${o.po_number?`<div><strong>No PO:</strong> <span class="mono">${esc(o.po_number)}</span></div>`:''}
+        </div>
       </div>
-      <table>
-        <thead><tr><th>No</th><th>Nama Barang</th><th class="num">Qty</th><th>Unit</th>${docKind==='DELIVERY'?'':'<th class="num">Harga</th><th class="num">Total</th>'}</tr></thead>
+
+      <p style="margin:0 0 10px;font-size:12.5px;">${intro}</p>
+
+      <div class="table-wrap">
+      <table style="border:1px solid #cbd5e1;">
+        <thead><tr><th style="background:#0f172a;color:#fff;width:38px;text-align:center;">No</th><th style="background:#0f172a;color:#fff;">Nama Barang</th><th class="num" style="background:#0f172a;color:#fff;width:60px;">Qty</th><th style="background:#0f172a;color:#fff;width:65px;">Unit</th>${docKind==='DELIVERY'?'':'<th class="num" style="background:#0f172a;color:#fff;">Harga</th><th class="num" style="background:#0f172a;color:#fff;">Total</th>'}</tr></thead>
         <tbody>
           ${o.items.map(it=>`<tr>
-            <td>${it.no}</td><td>${esc(it.name)}</td><td class="num">${it.qty}</td><td>${esc(it.unit)}</td>
-            ${docKind==='DELIVERY'?'':`<td class="num">${idr(it.price)}</td><td class="num">${idr(it.total)}</td>`}
+            <td style="text-align:center;border:1px solid #cbd5e1;">${it.no}</td>
+            <td style="border:1px solid #cbd5e1;">${esc(it.name)}</td>
+            <td class="num" style="border:1px solid #cbd5e1;">${it.qty}</td>
+            <td style="border:1px solid #cbd5e1;">${esc(it.unit)}</td>
+            ${docKind==='DELIVERY'?'':`<td class="num" style="border:1px solid #cbd5e1;">${idr(it.price)}</td><td class="num" style="border:1px solid #cbd5e1;"><strong>${idr(it.total)}</strong></td>`}
           </tr>`).join('')}
         </tbody>
       </table>
-      ${docKind!=='DELIVERY'?`<div style="text-align:right;margin-top:10px;font-size:14px;"><strong>TOTAL: ${idr(o.grand_total)}</strong></div>`:''}
-      ${docKind==='INVOICE'?`<div style="margin-top:12px;padding:8px 10px;background:#f8fafc;border:1px solid #cbd5e1;font-size:12px;">
-        <strong>Transfer ke:</strong><br>
-        ${D.banks.map(b=>`${esc(b.bank_name)} — ${esc(b.account_number)} a/n ${esc(b.account_holder)}`).join('<br>')}
+      </div>
+
+      ${docKind!=='DELIVERY'?`<div class="a4-summary"><table>
+        ${o.tax_amount>0?`<tr><td>Subtotal</td><td class="num">${idr(o.subtotal_amount)}</td></tr><tr><td>PPN</td><td class="num">${idr(o.tax_amount)}</td></tr>`:''}
+        <tr class="grand"><td>${docKind==='QUOTATION'?'TOTAL PENAWARAN':'TOTAL TAGIHAN'}</td><td class="num">${idr(o.grand_total)}</td></tr>
+        ${o.dp_amount>0?`<tr><td>Ketentuan DP</td><td class="num">${idr(o.dp_amount)}</td></tr>`:''}
+      </table></div>`:''}
+
+      ${docKind==='INVOICE'?`<div style="margin-top:14px;padding:10px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #0f766e;border-radius:6px;font-size:12px;">
+        <div style="font-weight:700;margin-bottom:3px;">Pembayaran dapat ditransfer ke rekening berikut:</div>
+        ${D.banks.map(b=>`<div><strong>${esc(b.bank_name)}</strong> — No. Rek: <span class="mono"><strong>${esc(b.account_number)}</strong></span> a/n ${esc(b.account_holder)}</div>`).join('')}
       </div>`:''}
-      <div style="margin-top:22px;font-size:12.5px;">Hormat kami,<br><br><br><strong>${esc(c.signatory_name)}</strong></div>
+
+      <div class="a4-signs">
+        <div class="a4-sign-box">
+          <div>${docKind==='DELIVERY'?'Hormat Kami / Pengirim,':'Hormat kami,'}</div>
+          <div style="height:58px;"></div>
+          <div><strong>${esc(c.signatory_name)}</strong></div>
+          <div style="font-size:11px;color:#64748b;">${esc(c.company_name)}</div>
+        </div>
+        ${docKind==='DELIVERY'?`<div class="a4-sign-box">
+          <div>Penerima Barang,</div>
+          <div style="height:58px;"></div>
+          <div>(................................................)</div>
+        </div>`:''}
+      </div>
     </div>
   `;
   document.getElementById('modalBg').classList.add('open');
