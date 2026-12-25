@@ -1,0 +1,9 @@
+# Letakkan isi ini di file .htaccess pada folder public_html (atau subdomain)
+# untuk meneruskan trafik HTTPS domain ke Selvy yang berjalan di 127.0.0.1:8080.
+# (Memerlukan mod_proxy & mod_proxy_http aktif di Apache/LiteSpeed hosting)
+
+RewriteEngine On
+RewriteRule ^$ http://127.0.0.1:8080/ [P,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ http://127.0.0.1:8080/$1 [P,L]
