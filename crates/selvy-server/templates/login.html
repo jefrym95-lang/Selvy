@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="{{ theme_palette }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,62 +8,37 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
   <style>
+    :root { --primary: #0369a1; --primary-hover: #075985; --sidebar: #0f172a; }
+    html[data-theme="cobalt-navy"] { --primary: #0369a1; --primary-hover: #075985; --sidebar: #0f172a; }
+    html[data-theme="marine-teal"] { --primary: #0f766e; --primary-hover: #0d625b; --sidebar: #0b1120; }
+    html[data-theme="emerald-exec"] { --primary: #047857; --primary-hover: #065f46; --sidebar: #111827; }
+    html[data-theme="amber-industrial"] { --primary: #b45309; --primary-hover: #92400e; --sidebar: #18181b; }
+    html[data-theme="crimson-steel"] { --primary: #be123c; --primary-hover: #9f1239; --sidebar: #0f172a; }
+    html[data-theme="slate-mono"] { --primary: #334155; --primary-hover: #1e293b; --sidebar: #09090b; }
+    {% if theme_palette == "custom" && !theme_custom_primary.is_empty() %}
+    html[data-theme="custom"] { --primary: {{ theme_custom_primary }}; --primary-hover: {{ theme_custom_primary }}; }
+    {% endif %}
     *, *::before, *::after { box-sizing: border-box; }
-    body {
-      margin: 0; font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-      background: #f8fafc; color: #0f172a; min-height: 100vh; display: flex;
-    }
+    body { margin: 0; font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #020617; min-height: 100vh; display: flex; }
     .split { display: flex; width: 100%; min-height: 100vh; }
-    .panel-left {
-      flex: 1.1; background: #0b1120; color: #f8fafc; padding: 48px 56px;
-      display: flex; flex-direction: column; justify-content: space-between;
-      border-right: 1px solid #1e293b;
-    }
+    .panel-left { flex: 1.1; background: var(--sidebar); color: #f8fafc; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid #1e293b; }
     .brand-row { display: flex; align-items: center; gap: 12px; }
-    .mark {
-      width: 38px; height: 38px; border-radius: 10px; background: #0f766e;
-      display: flex; align-items: center; justify-content: center;
-      font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 18px; color: #fff;
-    }
-    .hero-title {
-      font-family: "Plus Jakarta Sans", sans-serif; font-size: 34px; font-weight: 800;
-      letter-spacing: -0.03em; line-height: 1.15; margin: 0 0 14px; max-width: 440px;
-    }
+    .mark { width: 38px; height: 38px; border-radius: 10px; background: var(--primary); display: flex; align-items: center; justify-content: center; font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 18px; color: #fff; }
+    .hero-title { font-family: "Plus Jakarta Sans", sans-serif; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; margin: 0 0 14px; max-width: 440px; text-wrap: balance; }
     .hero-desc { color: #94a3b8; font-size: 15px; line-height: 1.6; max-width: 420px; margin: 0 0 28px; }
     .feature-list { display: grid; gap: 12px; max-width: 420px; }
-    .feature-item {
-      display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; color: #cbd5e1;
-      padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid #1e293b;
-    }
-    .panel-right {
-      flex: 1; display: flex; align-items: center; justify-content: center; padding: 28px;
-    }
-    .login-card {
-      width: 100%; max-width: 390px; background: #fff; border: 1px solid #e2e8f0;
-      border-radius: 14px; padding: 32px; box-shadow: 0 4px 20px rgba(15,23,42,0.05);
-    }
+    .feature-item { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; color: #cbd5e1; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid #1e293b; }
+    .panel-right { flex: 1; display: flex; align-items: center; justify-content: center; padding: 28px; }
+    .login-card { width: 100%; max-width: 390px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; box-shadow: 0 4px 20px rgba(15,23,42,0.06); }
     h1 { font-family: "Plus Jakarta Sans", sans-serif; font-size: 22px; font-weight: 800; margin: 0 0 6px; letter-spacing: -0.02em; }
     .sub { color: #64748b; font-size: 13px; margin: 0 0 24px; }
     label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px; }
-    input {
-      width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px;
-      margin-bottom: 16px; font-size: 14px; font-family: inherit;
-    }
-    input:focus { outline: none; border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15,118,110,0.12); }
-    button {
-      width: 100%; padding: 11px; border: none; border-radius: 8px; background: #0f766e;
-      color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit;
-    }
-    button:hover { background: #0d625b; }
-    .err {
-      background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c;
-      padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 16px;
-    }
-    @media (max-width: 860px) {
-      .panel-left { display: none; }
-      .panel-right { padding: 16px; }
-      input { font-size: 16px; }
-    }
+    input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 16px; font-size: 14px; font-family: inherit; }
+    input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(3,105,161,0.14); }
+    button { width: 100%; min-height: 44px; padding: 11px; border: none; border-radius: 8px; background: var(--primary); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    button:hover { background: var(--primary-hover); }
+    .err { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
+    @media (max-width: 860px) { .panel-left { display: none; } .panel-right { padding: 16px; } input { font-size: 16px; } }
   </style>
 </head>
 <body>
@@ -78,9 +53,9 @@
       </div>
       <div>
         <h2 class="hero-title">Kendali Penuh Pipeline Penawaran hingga Pelunasan.</h2>
-        <p class="hero-desc">Sistem manajemen order B2B berbasis Rust &amp; SQL untuk memantau prospek, PO, surat jalan, invoice, serta profit secara real-time.</p>
+        <p class="hero-desc">Sistem manajemen order B2B berbasis Rust &amp; SQL untuk memantau prospek, harga khusus per customer, PO, surat jalan, invoice, dan profit secara real-time.</p>
         <div class="feature-list">
-          <div class="feature-item">✓ Penomoran atomik otomatis (KKM / INV / DO) bebas duplikasi</div>
+          <div class="feature-item">✓ Harga khusus per customer dengan fallback otomatis harga termahal</div>
           <div class="feature-item">✓ Cetak PDF Surat Penawaran, Surat Jalan &amp; Invoice multi-halaman</div>
           <div class="feature-item">✓ Kalkulasi HPP, PPN &amp; DP presisi + Backup Mirror Google Sheet</div>
         </div>

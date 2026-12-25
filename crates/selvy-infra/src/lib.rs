@@ -17,5 +17,7 @@ pub use gsheets_sync::{
 pub use importer::{ImportSummary, KkmExportPayload, import_kkm_payload};
 pub use pdf::{generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf};
 pub use repo_dashboard::DashboardRepo;
-pub use repo_master::{AuditRepo, CustomerRepo, ProductRepo, SettingsRepo, SyncLogRepo};
+pub use repo_master::{
+    AuditRepo, CustomerPriceRepo, CustomerRepo, ProductRepo, SettingsRepo, SyncLogRepo,
+};
 pub use repo_orders::{OrderFilter, OrderRepo};

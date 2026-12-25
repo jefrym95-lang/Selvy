@@ -13,8 +13,109 @@
 {% endmatch %}
 
 <div class="card">
+  <h2>Tema Warna Global (Color Palette)</h2>
+  <div class="muted" style="font-size:12.5px;margin-bottom:14px;">
+    Pilih palet warna utama untuk seluruh halaman Selvy (Dashboard, Order, Customer, Master Barang, hingga layar Login). Semua palet dioptimalkan agar kontras tetap nyaman dibaca.
+  </div>
+
+  <div class="swatch-grid">
+    <form method="post" action="/settings/theme">
+      <input type="hidden" name="theme_palette" value="cobalt-navy">
+      <button type="submit" class="swatch-btn {% if company.theme_palette == "cobalt-navy" %}active{% endif %}">
+        <div class="swatch-dots">
+          <span class="swatch-dot" style="background:#0f172a;"></span>
+          <span class="swatch-dot" style="background:#0369a1;"></span>
+          <span class="swatch-dot" style="background:#e0f2fe;"></span>
+        </div>
+        <div class="swatch-name">Cobalt Navy</div>
+        <div class="swatch-desc">B2B Executive (Default)</div>
+      </button>
+    </form>
+
+    <form method="post" action="/settings/theme">
+      <input type="hidden" name="theme_palette" value="marine-teal">
+      <button type="submit" class="swatch-btn {% if company.theme_palette == "marine-teal" %}active{% endif %}">
+        <div class="swatch-dots">
+          <span class="swatch-dot" style="background:#134e4a;"></span>
+          <span class="swatch-dot" style="background:#0f766e;"></span>
+          <span class="swatch-dot" style="background:#ccfbf1;"></span>
+        </div>
+        <div class="swatch-name">Marine Teal</div>
+        <div class="swatch-desc">Segar &amp; Operasional</div>
+      </button>
+    </form>
+
+    <form method="post" action="/settings/theme">
+      <input type="hidden" name="theme_palette" value="emerald-exec">
+      <button type="submit" class="swatch-btn {% if company.theme_palette == "emerald-exec" %}active{% endif %}">
+        <div class="swatch-dots">
+          <span class="swatch-dot" style="background:#064e3b;"></span>
+          <span class="swatch-dot" style="background:#047857;"></span>
+          <span class="swatch-dot" style="background:#d1fae5;"></span>
+        </div>
+        <div class="swatch-name">Emerald Executive</div>
+        <div class="swatch-desc">Keuangan &amp; Pertumbuhan</div>
+      </button>
+    </form>
+
+    <form method="post" action="/settings/theme">
+      <input type="hidden" name="theme_palette" value="amber-industrial">
+      <button type="submit" class="swatch-btn {% if company.theme_palette == "amber-industrial" %}active{% endif %}">
+        <div class="swatch-dots">
+          <span class="swatch-dot" style="background:#292524;"></span>
+          <span class="swatch-dot" style="background:#b45309;"></span>
+          <span class="swatch-dot" style="background:#fef3c7;"></span>
+        </div>
+        <div class="swatch-name">Amber Industrial</div>
+        <div class="swatch-desc">Supply Chain &amp; Alat Berat</div>
+      </button>
+    </form>
+
+    <form method="post" action="/settings/theme">
+      <input type="hidden" name="theme_palette" value="crimson-steel">
+      <button type="submit" class="swatch-btn {% if company.theme_palette == "crimson-steel" %}active{% endif %}">
+        <div class="swatch-dots">
+          <span class="swatch-dot" style="background:#1f2937;"></span>
+          <span class="swatch-dot" style="background:#be123c;"></span>
+          <span class="swatch-dot" style="background:#ffe4e6;"></span>
+        </div>
+        <div class="swatch-name">Crimson Steel</div>
+        <div class="swatch-desc">Tegas &amp; Kontras Tinggi</div>
+      </button>
+    </form>
+
+    <form method="post" action="/settings/theme">
+      <input type="hidden" name="theme_palette" value="slate-mono">
+      <button type="submit" class="swatch-btn {% if company.theme_palette == "slate-mono" %}active{% endif %}">
+        <div class="swatch-dots">
+          <span class="swatch-dot" style="background:#09090b;"></span>
+          <span class="swatch-dot" style="background:#334155;"></span>
+          <span class="swatch-dot" style="background:#f1f5f9;"></span>
+        </div>
+        <div class="swatch-name">Slate Mono</div>
+        <div class="swatch-desc">Minimalis Monokrom</div>
+      </button>
+    </form>
+  </div>
+
+  <form method="post" action="/settings/theme" style="margin-top:14px;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
+    <input type="hidden" name="theme_palette" value="custom">
+    <div style="min-width:200px;">
+      <label>Atau Pilih Warna Kustom Sendiri (Hex)</label>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <input type="color" name="theme_custom_primary" value="{% if !company.theme_custom_primary.is_empty() %}{{ company.theme_custom_primary }}{% else %}#0369a1{% endif %}" style="width:54px;height:44px;padding:4px;cursor:pointer;">
+        <span class="muted" style="font-size:12px;">Warna tombol, tab aktif &amp; grafik</span>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-secondary btn-sm">Terapkan Warna Kustom</button>
+  </form>
+</div>
+
+<div class="card">
   <h2>Profil Perusahaan, Default PPN/DP &amp; Konfigurasi Backup Pihak Ke-3</h2>
   <form method="post" action="/settings">
+    <input type="hidden" name="theme_palette" value="{{ company.theme_palette }}">
+    <input type="hidden" name="theme_custom_primary" value="{{ company.theme_custom_primary }}">
     <div class="form-row">
       <div><label>Nama Perusahaan</label><input type="text" name="company_name" value="{{ company.company_name }}" required></div>
       <div><label>Kota</label><input type="text" name="city" value="{{ company.city }}" required></div>
@@ -52,7 +153,7 @@
       </div>
     </div>
     <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
-      <input type="checkbox" id="syncEn" name="gsheets_sync_enabled" value="1" {% if company.gsheets_sync_enabled %}checked{% endif %} style="width:auto;">
+      <input type="checkbox" id="syncEn" name="gsheets_sync_enabled" value="1" {% if company.gsheets_sync_enabled %}checked{% endif %} style="width:auto;min-height:auto;">
       <label for="syncEn" style="margin:0;">Aktifkan Sinkronisasi Otomatis ke Google Sheet Backup di Background (membutuhkan env <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> di hosting)</label>
     </div>
     <button type="submit" class="btn">Simpan Pengaturan</button>

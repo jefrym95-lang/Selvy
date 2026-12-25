@@ -14,8 +14,8 @@ use selvy_domain::{
     format_date_id, parse_percent_to_bps,
 };
 use selvy_infra::{
-    AuditRepo, AuthRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo, ProductRepo,
-    SettingsRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
+    AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo,
+    ProductRepo, SettingsRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
     generate_invoice_pdf, generate_quotation_pdf, sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
@@ -94,13 +94,18 @@ pub async fn prometheus_metrics(State(state): State<AppState>) -> impl IntoRespo
 // ==================== AUTH ====================
 
 pub async fn login_page(State(state): State<AppState>) -> impl IntoResponse {
-    let company_name = SettingsRepo::get_company(&state.pool)
-        .await
-        .map(|s| s.company_name)
-        .unwrap_or_else(|_| "CV. KRISNA KARYA MANDIRI".to_string());
+    let company = SettingsRepo::get_company(&state.pool).await.ok();
     HtmlTemplate(LoginTemplate {
         error: None,
-        company_name,
+        company_name: company
+            .as_ref()
+            .map(|s| s.company_name.clone())
+            .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+        theme_palette: company
+            .as_ref()
+            .map(|s| s.theme_palette.clone())
+            .unwrap_or_else(|| "cobalt-navy".to_string()),
+        theme_custom_primary: company.map(|s| s.theme_custom_primary).unwrap_or_default(),
     })
 }
 
@@ -140,13 +145,18 @@ pub async fn login_submit(
             }
         },
         _ => {
-            let company_name = SettingsRepo::get_company(&state.pool)
-                .await
-                .map(|s| s.company_name)
-                .unwrap_or_else(|_| "CV. KRISNA KARYA MANDIRI".to_string());
+            let company = SettingsRepo::get_company(&state.pool).await.ok();
             HtmlTemplate(LoginTemplate {
                 error: Some("Username atau password salah.".to_string()),
-                company_name,
+                company_name: company
+                    .as_ref()
+                    .map(|s| s.company_name.clone())
+                    .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+                theme_palette: company
+                    .as_ref()
+                    .map(|s| s.theme_palette.clone())
+                    .unwrap_or_else(|| "cobalt-navy".to_string()),
+                theme_custom_primary: company.map(|s| s.theme_custom_primary).unwrap_or_default(),
             })
             .into_response()
         }
@@ -251,7 +261,7 @@ pub async fn order_new_page(AuthUser(user): AuthUser, State(state): State<AppSta
     let customers = CustomerRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
-    let products = ProductRepo::list(&state.pool, None, 2000)
+    let products = CustomerPriceRepo::effective_catalog_for_customer(&state.pool, None)
         .await
         .unwrap_or_default();
     let products_json = serde_json::to_string(&products).unwrap_or_else(|_| "[]".to_string());
@@ -277,6 +287,7 @@ pub struct CreateOrderForm {
     pub dp_percent: Option<String>,
     pub explicit_dp_amount: Option<String>,
     pub notes: Option<String>,
+    pub save_custom_prices: Option<String>,
     pub items_json: String,
 }
 
@@ -310,6 +321,9 @@ pub async fn order_create_submit(
                 .into_response();
         }
     };
+    let save_custom = form.save_custom_prices.is_some();
+    let customer_id_copy = form.customer_id.clone();
+
     let tax_rate_bps = form
         .tax_percent
         .as_deref()
@@ -326,6 +340,16 @@ pub async fn order_create_submit(
         .map(|s| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>())
         .and_then(|s| s.parse::<i64>().ok())
         .filter(|&v| v > 0);
+
+    let items_to_save: Vec<(String, i64)> = raw_items
+        .iter()
+        .filter_map(|r| {
+            r.product_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(|pid| (pid.to_string(), r.unit_price))
+        })
+        .collect();
 
     let input = CreateOrderInput {
         customer_id: form.customer_id,
@@ -349,11 +373,25 @@ pub async fn order_create_submit(
     };
 
     match OrderRepo::create_order(&state.pool, input, Some(&user.id), &user.full_name).await {
-        Ok(detail) => Redirect::to(&format!(
-            "/orders/{}?flash=Order+penawaran+berhasil+dibuat",
-            detail.order.id
-        ))
-        .into_response(),
+        Ok(detail) => {
+            if save_custom {
+                for (pid, price) in items_to_save {
+                    let _ = CustomerPriceRepo::upsert(
+                        &state.pool,
+                        &customer_id_copy,
+                        &pid,
+                        price,
+                        "Disimpan otomatis dari penawaran",
+                    )
+                    .await;
+                }
+            }
+            Redirect::to(&format!(
+                "/orders/{}?flash=Order+penawaran+berhasil+dibuat",
+                detail.order.id
+            ))
+            .into_response()
+        }
         Err(e) => (StatusCode::BAD_REQUEST, format!("Gagal membuat order: {e}")).into_response(),
     }
 }
@@ -743,15 +781,78 @@ pub async fn customers_page(
     let customers = CustomerRepo::list(&state.pool, q.q.as_deref())
         .await
         .unwrap_or_default();
+    let customer_prices = CustomerPriceRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default();
+    let products = ProductRepo::list(&state.pool, None, 2000)
+        .await
+        .unwrap_or_default();
     HtmlTemplate(CustomersTemplate {
         active_nav: "customers",
         user,
         company,
         customers,
+        customer_prices,
+        products,
         search_query: q.q.unwrap_or_default(),
         flash: q.flash,
     })
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct CustomerPriceForm {
+    pub customer_id: String,
+    pub product_id: String,
+    pub custom_price: i64,
+    pub notes: Option<String>,
+}
+
+pub async fn customer_price_save(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<CustomerPriceForm>,
+) -> Response {
+    if !user.role.can_manage_orders() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match CustomerPriceRepo::upsert(
+        &state.pool,
+        &f.customer_id,
+        &f.product_id,
+        f.custom_price,
+        f.notes.as_deref().unwrap_or(""),
+    )
+    .await
+    {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "CUSTOMER_PRICE",
+                &f.customer_id,
+                "UPSERT_CUSTOMER_PRICE",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "product_id": f.product_id, "custom_price": f.custom_price }),
+            )
+            .await;
+            Redirect::to("/customers?flash=Harga+khusus+customer+berhasil+disimpan").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/customers?flash=Error:+{e}")).into_response(),
+    }
+}
+
+pub async fn customer_price_delete(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.role.can_manage_orders() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    let _ = CustomerPriceRepo::delete(&state.pool, &id).await;
+    Redirect::to("/customers?flash=Harga+khusus+dihapus+(kembali+ke+harga+default+termahal)")
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1060,6 +1161,8 @@ pub struct CompanySettingsForm {
     pub gsheets_backup_spreadsheet_id: String,
     pub gsheets_sync_enabled: Option<String>,
     pub gsheets_sync_interval_secs: i64,
+    pub theme_palette: Option<String>,
+    pub theme_custom_primary: Option<String>,
 }
 
 pub async fn settings_update(
@@ -1087,6 +1190,12 @@ pub async fn settings_update(
     current.gsheets_backup_spreadsheet_id = f.gsheets_backup_spreadsheet_id;
     current.gsheets_sync_enabled = f.gsheets_sync_enabled.is_some();
     current.gsheets_sync_interval_secs = f.gsheets_sync_interval_secs.max(60);
+    if let Some(pal) = f.theme_palette {
+        current.theme_palette = pal;
+    }
+    if let Some(hex) = f.theme_custom_primary {
+        current.theme_custom_primary = hex;
+    }
 
     let _ = SettingsRepo::update_company(&state.pool, &current).await;
     let _ = AuditRepo::log(
@@ -1099,13 +1208,46 @@ pub async fn settings_update(
         serde_json::json!({
             "default_tax_rate_bps": current.default_tax_rate_bps,
             "default_dp_percent_bps": current.default_dp_percent_bps,
+            "theme_palette": current.theme_palette,
             "gsheets_sync_enabled": current.gsheets_sync_enabled,
         }),
     )
     .await;
 
-    Redirect::to("/settings?flash=Pengaturan+perusahaan,+PPN/DP+%26+Backup+Google+Sheet+tersimpan")
+    Redirect::to("/settings?flash=Pengaturan+perusahaan,+tema+warna,+PPN/DP+%26+Backup+tersimpan")
         .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct ThemeForm {
+    pub theme_palette: String,
+    pub theme_custom_primary: Option<String>,
+    pub redirect_to: Option<String>,
+}
+
+pub async fn settings_update_theme(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<ThemeForm>,
+) -> Response {
+    if !user.role.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya OWNER yang dapat mengubah tema global",
+        )
+            .into_response();
+    }
+    let _ = SettingsRepo::update_theme_palette(
+        &state.pool,
+        &f.theme_palette,
+        f.theme_custom_primary.as_deref().unwrap_or(""),
+    )
+    .await;
+    let target = f
+        .redirect_to
+        .filter(|s| s.starts_with('/'))
+        .unwrap_or_else(|| "/settings?flash=Tema+warna+global+berhasil+diubah".to_string());
+    Redirect::to(&target).into_response()
 }
 
 #[derive(Deserialize)]
@@ -1249,4 +1391,16 @@ pub async fn api_trigger_sync(
         Ok(log) => (StatusCode::OK, Json(log)).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+}
+
+pub async fn api_customer_catalog(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Path(customer_id): Path<String>,
+) -> impl IntoResponse {
+    let catalog =
+        CustomerPriceRepo::effective_catalog_for_customer(&state.pool, Some(&customer_id))
+            .await
+            .unwrap_or_default();
+    Json(catalog)
 }

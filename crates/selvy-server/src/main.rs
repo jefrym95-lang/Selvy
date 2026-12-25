@@ -55,10 +55,15 @@ pub fn build_router(state: AppState) -> Router {
             "/orders/{id}/print/{kind}",
             get(handlers::order_print_preview),
         )
-        // Master Data
+        // Master Data & Per-Customer Pricing
         .route(
             "/customers",
             get(handlers::customers_page).post(handlers::customer_save),
+        )
+        .route("/customers/prices", post(handlers::customer_price_save))
+        .route(
+            "/customers/prices/{id}/delete",
+            post(handlers::customer_price_delete),
         )
         .route(
             "/products",
@@ -67,11 +72,12 @@ pub fn build_router(state: AppState) -> Router {
         // Reports & Export
         .route("/reports", get(handlers::reports_page))
         .route("/reports/export.xlsx", get(handlers::reports_export_xlsx))
-        // Settings & Backup Google Sheet Sync
+        // Settings, Global Theme & Backup Google Sheet Sync
         .route(
             "/settings",
             get(handlers::settings_page).post(handlers::settings_update),
         )
+        .route("/settings/theme", post(handlers::settings_update_theme))
         .route("/settings/banks", post(handlers::settings_add_bank))
         .route("/settings/users", post(handlers::settings_create_user))
         .route(
@@ -82,6 +88,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/dashboard", get(handlers::api_dashboard))
         .route("/api/v1/orders", get(handlers::api_orders))
         .route("/api/v1/products", get(handlers::api_products))
+        .route(
+            "/api/v1/customers/{id}/catalog",
+            get(handlers::api_customer_catalog),
+        )
         .route("/api/v1/sync/gsheets", post(handlers::api_trigger_sync))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())

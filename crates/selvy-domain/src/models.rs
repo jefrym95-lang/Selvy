@@ -31,7 +31,37 @@ pub struct CompanySettings {
     pub gsheets_backup_spreadsheet_id: String,
     pub gsheets_sync_enabled: bool,
     pub gsheets_sync_interval_secs: i64,
+    pub theme_palette: String,
+    pub theme_custom_primary: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomerProductPrice {
+    pub id: String,
+    pub customer_id: String,
+    pub customer_code: String,
+    pub customer_name: String,
+    pub product_id: String,
+    pub product_sku: String,
+    pub product_name: String,
+    pub unit_code: String,
+    pub default_highest_price: i64,
+    pub custom_price: i64,
+    pub notes: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EffectiveProductPrice {
+    pub product_id: String,
+    pub sku: String,
+    pub name: String,
+    pub unit_code: String,
+    pub buy_price: i64,
+    pub default_highest_price: i64,
+    pub effective_price: i64,
+    pub is_custom_price: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

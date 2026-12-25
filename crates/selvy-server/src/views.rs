@@ -4,8 +4,8 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 use selvy_domain::{
-    AuditLog, BankAccount, CompanySettings, Customer, DashboardOverview, Order, OrderDetail,
-    Product, SyncLog, Unit, User, format_bps_percent, format_idr,
+    AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
+    Order, OrderDetail, Product, SyncLog, Unit, User, format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -71,6 +71,8 @@ pub mod filters {
 pub struct LoginTemplate {
     pub error: Option<String>,
     pub company_name: String,
+    pub theme_palette: String,
+    pub theme_custom_primary: String,
 }
 
 #[derive(Template)]
@@ -133,6 +135,8 @@ pub struct CustomersTemplate {
     pub user: User,
     pub company: CompanySettings,
     pub customers: Vec<Customer>,
+    pub customer_prices: Vec<CustomerProductPrice>,
+    pub products: Vec<Product>,
     pub search_query: String,
     pub flash: Option<String>,
 }

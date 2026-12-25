@@ -32,6 +32,46 @@
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
+<div class="guide-box" id="quickGuideBox">
+  <div class="guide-head">
+    <div>
+      <div class="guide-title">Panduan Cepat Pengguna Baru — Alur Kerja Selvy</div>
+      <div class="muted" style="font-size:12px;">Ikuti 4 langkah ringkas ini untuk memulai operasional harian tanpa bingung.</div>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="dismissGuide()">Sembunyikan</button>
+  </div>
+  <div class="guide-steps">
+    <a class="guide-step" href="/customers">
+      <div class="guide-num">1</div>
+      <div>
+        <strong>Atur Customer &amp; Harga Khusus</strong>
+        <span>Tiap customer bisa punya harga sendiri. Jika belum diatur, otomatis pakai harga tertinggi.</span>
+      </div>
+    </a>
+    <a class="guide-step" href="/orders/new">
+      <div class="guide-num">2</div>
+      <div>
+        <strong>Buat Penawaran (SO)</strong>
+        <span>Pilih customer, harga otomatis menyesuaikan, atur PPN/DP, lalu simpan penawaran.</span>
+      </div>
+    </a>
+    <a class="guide-step" href="/orders">
+      <div class="guide-num">3</div>
+      <div>
+        <strong>Terima PO &amp; Cetak A4</strong>
+        <span>Input nomor PO untuk menerbitkan Surat Jalan (DO) &amp; Invoice PDF/Cetak A4 otomatis.</span>
+      </div>
+    </a>
+    <a class="guide-step" href="/settings">
+      <div class="guide-num">4</div>
+      <div>
+        <strong>Personalisasi Warna &amp; Backup</strong>
+        <span>Ganti tema warna global, default PPN/DP, rekening bank, serta backup Google Sheet.</span>
+      </div>
+    </a>
+  </div>
+</div>
+
 <div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">
     <div class="kpi-label">Penjualan Bulan Ini</div>
@@ -75,7 +115,7 @@
     <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);">
       <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--primary);display:inline-block;"></span>Penjualan</span>
       {% if can_view_profit %}
-      <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284c7;display:inline-block;"></span>Profit</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--ok);display:inline-block;"></span>Profit</span>
       {% endif %}
     </div>
   </div>
@@ -91,11 +131,11 @@
         {% let h_rev = (m.revenue * 125) / max_monthly_rev %}
         {% let h_prof = (m.profit * 125) / max_monthly_rev %}
         <g>
-          <rect x="{{ x }}" y="{{ 150 - h_rev }}" width="22" height="{% if h_rev < 2 && m.revenue > 0 %}2{% else %}{{ h_rev }}{% endif %}" rx="4" fill="#0f766e">
+          <rect x="{{ x }}" y="{{ 150 - h_rev }}" width="22" height="{% if h_rev < 2 && m.revenue > 0 %}2{% else %}{{ h_rev }}{% endif %}" rx="4" style="fill:var(--primary);">
             <title>{{ m.label }} Penjualan: {{ m.revenue|idr }}</title>
           </rect>
           {% if can_view_profit %}
-          <rect x="{{ x + 25 }}" y="{{ 150 - h_prof }}" width="16" height="{% if h_prof < 2 && m.profit > 0 %}2{% else %}{{ h_prof }}{% endif %}" rx="4" fill="#0284c7">
+          <rect x="{{ x + 25 }}" y="{{ 150 - h_prof }}" width="16" height="{% if h_prof < 2 && m.profit > 0 %}2{% else %}{{ h_prof }}{% endif %}" rx="4" style="fill:var(--ok);">
             <title>{{ m.label }} Profit: {{ m.profit|idr }}</title>
           </rect>
           {% endif %}

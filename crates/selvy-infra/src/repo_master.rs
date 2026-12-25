@@ -1,6 +1,9 @@
 use anyhow::Context;
 use chrono::Utc;
-use selvy_domain::{AuditLog, BankAccount, CompanySettings, Customer, Product, SyncLog, Unit};
+use selvy_domain::{
+    AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, EffectiveProductPrice,
+    Product, SyncLog, Unit, resolve_customer_product_price,
+};
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
@@ -14,6 +17,7 @@ impl SettingsRepo {
                     quotation_prefix, invoice_prefix, do_prefix,
                     default_tax_rate_bps, default_dp_percent_bps,
                     gsheets_backup_spreadsheet_id, gsheets_sync_enabled, gsheets_sync_interval_secs,
+                    theme_palette, theme_custom_primary,
                     updated_at
              FROM company_settings WHERE id = 1",
         )
@@ -38,6 +42,8 @@ impl SettingsRepo {
             gsheets_backup_spreadsheet_id: r.get("gsheets_backup_spreadsheet_id"),
             gsheets_sync_enabled: r.get::<i64, _>("gsheets_sync_enabled") != 0,
             gsheets_sync_interval_secs: r.get("gsheets_sync_interval_secs"),
+            theme_palette: r.get("theme_palette"),
+            theme_custom_primary: r.get("theme_custom_primary"),
             updated_at: r.get("updated_at"),
         })
     }
@@ -47,6 +53,8 @@ impl SettingsRepo {
         s: &CompanySettings,
     ) -> anyhow::Result<CompanySettings> {
         let now = Utc::now().to_rfc3339();
+        let palette = sanitize_palette(&s.theme_palette);
+        let custom_hex = sanitize_hex_color(&s.theme_custom_primary);
         sqlx::query(
             "UPDATE company_settings SET
                 company_name = ?, business_desc = ?, address = ?, city = ?, phone = ?, email = ?,
@@ -54,6 +62,7 @@ impl SettingsRepo {
                 quotation_prefix = ?, invoice_prefix = ?, do_prefix = ?,
                 default_tax_rate_bps = ?, default_dp_percent_bps = ?,
                 gsheets_backup_spreadsheet_id = ?, gsheets_sync_enabled = ?, gsheets_sync_interval_secs = ?,
+                theme_palette = ?, theme_custom_primary = ?,
                 updated_at = ?
              WHERE id = 1",
         )
@@ -73,6 +82,25 @@ impl SettingsRepo {
         .bind(s.gsheets_backup_spreadsheet_id.trim())
         .bind(if s.gsheets_sync_enabled { 1 } else { 0 })
         .bind(s.gsheets_sync_interval_secs.max(60))
+        .bind(&palette)
+        .bind(&custom_hex)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+        Self::get_company(pool).await
+    }
+
+    pub async fn update_theme_palette(
+        pool: &SqlitePool,
+        palette: &str,
+        custom_primary: &str,
+    ) -> anyhow::Result<CompanySettings> {
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE company_settings SET theme_palette = ?, theme_custom_primary = ?, updated_at = ? WHERE id = 1",
+        )
+        .bind(sanitize_palette(palette))
+        .bind(sanitize_hex_color(custom_primary))
         .bind(&now)
         .execute(pool)
         .await?;
@@ -629,6 +657,155 @@ impl SyncLogRepo {
                 duration_ms: r.get("duration_ms"),
                 error_message: r.get("error_message"),
                 synced_at: r.get("synced_at"),
+            })
+            .collect())
+    }
+}
+
+fn sanitize_palette(raw: &str) -> String {
+    match raw.trim().to_lowercase().as_str() {
+        "cobalt-navy" | "marine-teal" | "emerald-exec" | "amber-industrial" | "crimson-steel"
+        | "slate-mono" | "custom" => raw.trim().to_lowercase(),
+        _ => "cobalt-navy".to_string(),
+    }
+}
+
+fn sanitize_hex_color(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        s.to_lowercase()
+    } else {
+        String::new()
+    }
+}
+
+/// Manages per-customer product price overrides while guaranteeing default fallback
+/// to the highest selling price across master & overrides.
+pub struct CustomerPriceRepo;
+
+impl CustomerPriceRepo {
+    pub async fn list(
+        pool: &SqlitePool,
+        customer_id: Option<&str>,
+    ) -> anyhow::Result<Vec<CustomerProductPrice>> {
+        let sql_base = "SELECT cpp.id, cpp.customer_id, c.code AS customer_code, c.name AS customer_name,
+                               cpp.product_id, p.sku AS product_sku, p.name AS product_name, p.unit_code,
+                               MAX(p.sell_price, COALESCE((SELECT MAX(c2.custom_price) FROM customer_product_prices c2 WHERE c2.product_id = p.id), 0)) AS default_highest_price,
+                               cpp.custom_price, cpp.notes, cpp.updated_at
+                        FROM customer_product_prices cpp
+                        JOIN customers c ON c.id = cpp.customer_id
+                        JOIN products p ON p.id = cpp.product_id";
+
+        let rows = if let Some(cid) = customer_id.filter(|s| !s.trim().is_empty()) {
+            sqlx::query(&format!(
+                "{sql_base} WHERE cpp.customer_id = ? ORDER BY p.name ASC"
+            ))
+            .bind(cid.trim())
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query(&format!(
+                "{sql_base} ORDER BY c.name ASC, p.name ASC LIMIT 500"
+            ))
+            .fetch_all(pool)
+            .await?
+        };
+
+        Ok(rows
+            .into_iter()
+            .map(|r| CustomerProductPrice {
+                id: r.get("id"),
+                customer_id: r.get("customer_id"),
+                customer_code: r.get("customer_code"),
+                customer_name: r.get("customer_name"),
+                product_id: r.get("product_id"),
+                product_sku: r.get("product_sku"),
+                product_name: r.get("product_name"),
+                unit_code: r.get("unit_code"),
+                default_highest_price: r.get("default_highest_price"),
+                custom_price: r.get("custom_price"),
+                notes: r.get("notes"),
+                updated_at: r.get("updated_at"),
+            })
+            .collect())
+    }
+
+    pub async fn upsert(
+        pool: &SqlitePool,
+        customer_id: &str,
+        product_id: &str,
+        custom_price: i64,
+        notes: &str,
+    ) -> anyhow::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO customer_product_prices (id, customer_id, product_id, custom_price, notes, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(customer_id, product_id) DO UPDATE SET
+                custom_price = excluded.custom_price,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at",
+        )
+        .bind(&id)
+        .bind(customer_id.trim())
+        .bind(product_id.trim())
+        .bind(custom_price.max(0))
+        .bind(notes.trim())
+        .bind(&now)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM customer_product_prices WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Returns the complete active product catalog with effective prices for a specific customer.
+    /// Any product without a customer-specific price automatically uses the HIGHEST known price.
+    pub async fn effective_catalog_for_customer(
+        pool: &SqlitePool,
+        customer_id: Option<&str>,
+    ) -> anyhow::Result<Vec<EffectiveProductPrice>> {
+        let cid = customer_id.unwrap_or("").trim();
+        let rows = sqlx::query(
+            "SELECT p.id AS product_id, p.sku, p.name, p.unit_code, p.buy_price, p.sell_price,
+                    COALESCE((SELECT MAX(c_all.custom_price) FROM customer_product_prices c_all WHERE c_all.product_id = p.id), 0) AS max_custom_price,
+                    COALESCE((SELECT MAX(oi.unit_price_snapshot) FROM order_items oi WHERE oi.product_id = p.id), 0) AS max_hist_price,
+                    (SELECT c_one.custom_price FROM customer_product_prices c_one WHERE c_one.product_id = p.id AND c_one.customer_id = ? LIMIT 1) AS cust_price
+             FROM products p
+             WHERE p.is_active = 1
+             ORDER BY p.name ASC",
+        )
+        .bind(cid)
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let sell_price: i64 = r.get("sell_price");
+                let max_custom: i64 = r.get("max_custom_price");
+                let max_hist: i64 = r.get("max_hist_price");
+                let highest = sell_price.max(max_custom).max(max_hist);
+                let cust_price: Option<i64> = r.get("cust_price");
+                let (effective_price, is_custom_price) =
+                    resolve_customer_product_price(sell_price, highest, cust_price);
+                EffectiveProductPrice {
+                    product_id: r.get("product_id"),
+                    sku: r.get("sku"),
+                    name: r.get("name"),
+                    unit_code: r.get("unit_code"),
+                    buy_price: r.get("buy_price"),
+                    default_highest_price: highest,
+                    effective_price,
+                    is_custom_price,
+                }
             })
             .collect())
     }

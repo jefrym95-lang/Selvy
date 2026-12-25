@@ -2,7 +2,10 @@
 {% block title %}Buat Penawaran Baru — Selvy{% endblock %}
 {% block content %}
 <div class="topbar">
-  <h1>Buat Pesanan / Penawaran Baru</h1>
+  <div>
+    <h1>Buat Pesanan / Penawaran Baru</h1>
+    <div class="subtitle">Pilih customer terlebih dahulu — harga barang otomatis menyesuaikan harga khusus customer (atau harga default termahal).</div>
+  </div>
   <a href="/orders" class="btn btn-secondary">← Kembali ke Daftar Order</a>
 </div>
 
@@ -12,7 +15,7 @@
     <div class="form-row">
       <div>
         <label>Customer *</label>
-        <select name="customer_id" required>
+        <select name="customer_id" id="customerSelect" required onchange="onCustomerChange(this.value)">
           <option value="">-- Pilih Customer --</option>
           {% for c in customers %}
           <option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>
@@ -36,15 +39,23 @@
         <input type="number" min="0" name="explicit_dp_amount" id="explicitDp" value="0" oninput="recalc()">
       </div>
     </div>
-    <div>
-      <label>Catatan Order</label>
-      <input type="text" name="notes" placeholder="Catatan tambahan (opsional)...">
+    <div class="form-row" style="margin-bottom:0;">
+      <div>
+        <label>Catatan Order</label>
+        <input type="text" name="notes" placeholder="Catatan tambahan (opsional)...">
+      </div>
+    </div>
+    <div id="pricingBanner" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12.5px;color:var(--muted);">
+      Standar harga aktif: <strong>Default Harga Tertinggi (Termahal)</strong>. Pilih customer untuk memuat daftar harga khususnya secara otomatis.
     </div>
   </div>
 
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-      <h2 style="margin:0;">2. Daftar Barang / Jasa (Tanpa Batas Baris)</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div>
+        <h2 style="margin:0;">2. Daftar Barang / Jasa (Tanpa Batas Baris)</h2>
+        <div class="muted" style="font-size:12px;margin-top:2px;">Harga jual dapat diubah langsung per baris sesuai negosiasi customer.</div>
+      </div>
       <button type="button" class="btn btn-accent btn-sm" onclick="addRow()">+ Tambah Baris Item</button>
     </div>
 
@@ -58,7 +69,7 @@
             <th>Nama Barang (ketik untuk cari dari Master)</th>
             <th style="width:85px;">Qty</th>
             <th style="width:95px;">Unit</th>
-            <th style="width:140px;">Harga Jual (Rp)</th>
+            <th style="width:170px;">Harga Jual (Rp)</th>
             <th style="width:140px;">Harga Beli / HPP</th>
             <th class="num" style="width:140px;">Subtotal</th>
             <th style="width:50px;"></th>
@@ -68,6 +79,13 @@
       </table>
     </div>
 
+    <div style="margin-top:14px;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
+      <input type="checkbox" id="saveCustomPrices" name="save_custom_prices" value="1" style="width:auto;min-height:auto;">
+      <label for="saveCustomPrices" style="margin:0;font-weight:600;color:var(--text);cursor:pointer;">
+        Simpan harga jual barang di atas sebagai <strong>Harga Khusus Customer</strong> ini untuk transaksi berikutnya
+      </label>
+    </div>
+
     <div style="max-width:360px;margin-left:auto;margin-top:16px;font-size:13px;">
       <div style="display:flex;justify-content:space-between;padding:4px 0;">
         <span>Subtotal:</span><strong id="lblSubtotal">Rp0</strong>
@@ -75,7 +93,7 @@
       <div style="display:flex;justify-content:space-between;padding:4px 0;">
         <span>PPN:</span><strong id="lblTax">Rp0</strong>
       </div>
-      <div style="display:flex;justify-content:space-between;padding:6px 0;border-top:2px solid #0f172a;font-size:15px;">
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-top:2px solid var(--text);font-size:15px;">
         <span>Grand Total:</span><strong id="lblGrand">Rp0</strong>
       </div>
       <div style="display:flex;justify-content:space-between;padding:4px 0;color:var(--primary);">
@@ -84,7 +102,7 @@
     </div>
 
     <input type="hidden" name="items_json" id="itemsJson">
-    <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;">
+    <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
       <a href="/orders" class="btn btn-secondary">Batal</a>
       <button type="submit" class="btn">Simpan Penawaran</button>
     </div>
@@ -92,18 +110,69 @@
 </form>
 
 <script>
-const PRODUCTS = {{ products_json|safe }};
-const PROD_BY_NAME = {};
+let CATALOG = {{ products_json|safe }};
+let PROD_BY_NAME = {};
 const dl = document.getElementById('productList');
-PRODUCTS.forEach(p => {
-  PROD_BY_NAME[p.name.toLowerCase()] = p;
-  const opt = document.createElement('option');
-  opt.value = p.name;
-  dl.appendChild(opt);
-});
+
+function rebuildCatalogIndex(list) {
+  CATALOG = list || [];
+  PROD_BY_NAME = {};
+  dl.innerHTML = '';
+  CATALOG.forEach(p => {
+    PROD_BY_NAME[p.name.toLowerCase()] = p;
+    const opt = document.createElement('option');
+    opt.value = p.name;
+    dl.appendChild(opt);
+  });
+}
+rebuildCatalogIndex(CATALOG);
 
 function fmtIdr(n) {
   return 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
+}
+
+async function onCustomerChange(customerId) {
+  const banner = document.getElementById('pricingBanner');
+  if (!customerId) {
+    banner.innerHTML = 'Standar harga aktif: <strong>Default Harga Tertinggi (Termahal)</strong>. Pilih customer untuk memuat harga khususnya.';
+    return;
+  }
+  banner.innerHTML = 'Memuat katalog harga khusus customer...';
+  try {
+    const res = await fetch('/api/v1/customers/' + encodeURIComponent(customerId) + '/catalog');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const list = await res.json();
+    rebuildCatalogIndex(list);
+    const customCount = list.filter(p => p.is_custom_price).length;
+    banner.innerHTML = customCount > 0
+      ? `Katalog customer dimuat: <strong style="color:var(--primary);">${customCount} produk menggunakan Harga Khusus Customer</strong>, sisanya otomatis menggunakan <strong>Harga Default Termahal</strong>.`
+      : `Customer ini belum memiliki harga khusus — seluruh barang otomatis menggunakan <strong>Harga Default Tertinggi (Termahal)</strong>. Anda dapat mengubah harga langsung di tabel dan mencentang opsi simpan di bawah.`;
+
+    // Refresh prices on already filled rows
+    document.querySelectorAll('#itemsBody tr').forEach(tr => {
+      const nameVal = tr.querySelector('.f-name').value.trim().toLowerCase();
+      const p = PROD_BY_NAME[nameVal];
+      if (p) applyProductToRow(tr, p);
+    });
+    recalc();
+  } catch (err) {
+    banner.innerHTML = 'Gagal memuat katalog khusus customer — menggunakan harga default termahal.';
+  }
+}
+
+function applyProductToRow(tr, p) {
+  tr.querySelector('.f-pid').value = p.product_id || '';
+  tr.querySelector('.f-unit').value = p.unit_code || 'PCS';
+  tr.querySelector('.f-price').value = p.effective_price || 0;
+  tr.querySelector('.f-cost').value = p.buy_price || 0;
+  const tag = tr.querySelector('.f-price-tag');
+  if (tag) {
+    if (p.is_custom_price) {
+      tag.innerHTML = `<span class="badge b-sent" style="margin-top:4px;">Harga Khusus</span> <span class="muted" style="font-size:10.5px;">Def: ${fmtIdr(p.default_highest_price)}</span>`;
+    } else {
+      tag.innerHTML = `<span class="badge b-draft" style="margin-top:4px;">Default Termahal</span>`;
+    }
+  }
 }
 
 function addRow(prefill) {
@@ -118,7 +187,10 @@ function addRow(prefill) {
     </td>
     <td><input type="number" step="0.01" min="0.01" class="f-qty" value="1" oninput="recalc()"></td>
     <td><input type="text" class="f-unit" value="PCS"></td>
-    <td><input type="number" min="0" class="f-price" value="0" oninput="recalc()"></td>
+    <td>
+      <input type="number" min="0" class="f-price" value="0" oninput="recalc()">
+      <div class="f-price-tag"></div>
+    </td>
     <td><input type="number" min="0" class="f-cost" value="0" oninput="recalc()"></td>
     <td class="num f-total">Rp0</td>
     <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this)">×</button></td>
@@ -139,10 +211,7 @@ function onProductPick(inp) {
   const tr = inp.closest('tr');
   const p = PROD_BY_NAME[inp.value.trim().toLowerCase()];
   if (p) {
-    tr.querySelector('.f-pid').value = p.id;
-    tr.querySelector('.f-unit').value = p.unit_code;
-    tr.querySelector('.f-price').value = p.sell_price;
-    tr.querySelector('.f-cost').value = p.buy_price;
+    applyProductToRow(tr, p);
     recalc();
   }
 }

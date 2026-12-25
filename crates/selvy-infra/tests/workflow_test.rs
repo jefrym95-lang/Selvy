@@ -214,3 +214,89 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     assert_eq!(snap.customers_count, 1);
     assert_eq!(snap.products_count, 1);
 }
+
+#[tokio::test]
+async fn test_customer_pricing_defaults_to_highest_and_theme_palette() {
+    let pool = create_pool("sqlite::memory:").await.expect("create pool");
+
+    // Verify default global theme palette & update persistence
+    let s0 = SettingsRepo::get_company(&pool).await.unwrap();
+    assert_eq!(s0.theme_palette, "cobalt-navy");
+    let s1 = SettingsRepo::update_theme_palette(&pool, "emerald-exec", "#047857")
+        .await
+        .unwrap();
+    assert_eq!(s1.theme_palette, "emerald-exec");
+    assert_eq!(s1.theme_custom_primary, "#047857");
+
+    // Create 2 customers + 1 product (base sell_price = 5_000_000)
+    let cust_a = CustomerRepo::upsert(
+        &pool,
+        None,
+        Some("ID101"),
+        "PT Customer A",
+        "",
+        "",
+        "Samarinda",
+        "",
+        "",
+        "",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let cust_b = CustomerRepo::upsert(
+        &pool,
+        None,
+        Some("ID102"),
+        "PT Customer B",
+        "",
+        "",
+        "Samarinda",
+        "",
+        "",
+        "",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        Some("PRD-PRICE-1"),
+        "Oli Industri X",
+        "DRUM",
+        5_000_000,
+        4_200_000,
+    )
+    .await
+    .unwrap();
+
+    // Give Customer A a higher special price (6_200_000)
+    selvy_infra::CustomerPriceRepo::upsert(&pool, &cust_a.id, &prod.id, 6_200_000, "Kontrak A")
+        .await
+        .unwrap();
+
+    // Customer B has NO custom price -> must default to the HIGHEST price (6_200_000)!
+    let cat_b =
+        selvy_infra::CustomerPriceRepo::effective_catalog_for_customer(&pool, Some(&cust_b.id))
+            .await
+            .unwrap();
+    assert_eq!(cat_b.len(), 1);
+    assert_eq!(cat_b[0].default_highest_price, 6_200_000);
+    assert_eq!(cat_b[0].effective_price, 6_200_000);
+    assert!(!cat_b[0].is_custom_price);
+
+    // Now set Customer B's custom negotiated price (5_400_000)
+    selvy_infra::CustomerPriceRepo::upsert(&pool, &cust_b.id, &prod.id, 5_400_000, "Diskon B")
+        .await
+        .unwrap();
+    let cat_b2 =
+        selvy_infra::CustomerPriceRepo::effective_catalog_for_customer(&pool, Some(&cust_b.id))
+            .await
+            .unwrap();
+    assert_eq!(cat_b2[0].effective_price, 5_400_000);
+    assert!(cat_b2[0].is_custom_price);
+    assert_eq!(cat_b2[0].default_highest_price, 6_200_000);
+}

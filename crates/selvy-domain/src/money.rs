@@ -127,6 +127,20 @@ pub fn parse_percent_to_bps(input: &str) -> i32 {
     (val * 100.0).round().clamp(0.0, 10_000.0) as i32
 }
 
+/// Resolves the selling price for a customer-product pair.
+/// - If the customer has an explicit custom price, returns `(custom_price, true)`.
+/// - Otherwise defaults to the highest price (`max(base_sell_price, highest_known_price)`), returning `(highest, false)`.
+pub fn resolve_customer_product_price(
+    base_sell_price: i64,
+    highest_known_price: i64,
+    customer_custom_price: Option<i64>,
+) -> (i64, bool) {
+    match customer_custom_price {
+        Some(p) if p >= 0 => (p, true),
+        _ => (base_sell_price.max(highest_known_price).max(0), false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +167,24 @@ mod tests {
     fn test_explicit_dp_overrides_percent() {
         let fin = compute_order_financials(10_000_000, 8_000_000, 0, 3000, Some(2_500_000));
         assert_eq!(fin.dp_amount, 2_500_000);
+    }
+
+    #[test]
+    fn test_resolve_customer_product_price_defaults_to_highest() {
+        // Without customer override -> always pick highest price
+        assert_eq!(
+            resolve_customer_product_price(5_000_000, 6_200_000, None),
+            (6_200_000, false)
+        );
+        assert_eq!(
+            resolve_customer_product_price(6_500_000, 6_200_000, None),
+            (6_500_000, false)
+        );
+        // With customer override -> use customer's negotiated price
+        assert_eq!(
+            resolve_customer_product_price(6_500_000, 6_200_000, Some(5_800_000)),
+            (5_800_000, true)
+        );
     }
 
     #[test]
