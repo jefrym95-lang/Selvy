@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Selvy Demo (Read-Only) — CV. Krisna Karya Mandiri</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --sidebar: #0f172a;
+      --sidebar-hover: #1e293b;
+      --primary: #0f766e;
+      --accent: #0284c7;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #dc2626;
+      --ok: #059669;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45;
+    }
+    .demo-banner {
+      background: #fef3c7; border-bottom: 1px solid #fde68a; color: #92400e;
+      padding: 8px 20px; font-size: 12.5px; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .layout { display: flex; min-height: calc(100vh - 37px); }
+    .sidebar {
+      width: 240px; background: var(--sidebar); color: #e2e8f0;
+      display: flex; flex-direction: column; flex-shrink: 0; padding: 18px 14px;
+    }
+    .brand { padding: 4px 10px 16px; border-bottom: 1px solid #1e293b; margin-bottom: 14px; }
+    .brand-title { font-size: 18px; font-weight: 800; letter-spacing: .4px; color: #fff; }
+    .brand-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .nav button {
+      width: 100%; text-align: left; background: none; border: none; cursor: pointer;
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px;
+      color: #cbd5e1; font-weight: 500; margin-bottom: 4px; font-size: 14px; font-family: inherit;
+    }
+    .nav button:hover { background: var(--sidebar-hover); color: #fff; }
+    .nav button.active { background: var(--primary); color: #fff; font-weight: 600; }
+    .sidebar-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid #1e293b; font-size: 12px; color: #94a3b8; }
+    .main { flex: 1; padding: 22px 26px; min-width: 0; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 22px; font-weight: 700; }
+    h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+    }
+    .grid { display: grid; gap: 14px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    .grid-5 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+    .kpi-val { font-size: 21px; font-weight: 800; margin: 6px 0 4px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .up { color: var(--ok); font-weight: 600; }
+    .down { color: var(--danger); font-weight: 600; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 7px;
+      border: 1px solid transparent; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      background: var(--primary); color: #fff; font-family: inherit;
+    }
+    .btn-secondary { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { background: #f8fafc; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-disabled { background: #e2e8f0; color: #64748b; cursor: not-allowed; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; color: #334155; font-weight: 700; font-size: 12px; white-space: nowrap; }
+    tr:hover td { background: #f8fafc; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .b-draft { background: #e2e8f0; color: #334155; }
+    .b-sent { background: #dbeafe; color: #1d4ed8; }
+    .b-po { background: #fef3c7; color: #b45309; }
+    .b-paid { background: #d1fae5; color: #047857; }
+    .b-unpaid { background: #fee2e2; color: #b91c1c; }
+    .bar-track { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; min-width: 80px; }
+    .bar-fill { height: 100%; background: var(--primary); border-radius: 99px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab { padding: 6px 12px; border-radius: 7px; background: #fff; border: 1px solid var(--border); cursor: pointer; font-size: 12px; font-weight: 600; }
+    .tab.active { background: var(--sidebar); color: #fff; border-color: var(--sidebar); }
+    input, select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; font-family: inherit; background: #fff; }
+    .muted { color: var(--muted); }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none;
+      align-items: center; justify-content: center; padding: 18px; z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 12px; max-width: 880px; width: 100%; max-height: 90vh;
+      overflow-y: auto; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35);
+    }
+    .print-sheet { border: 1px solid #cbd5e1; padding: 22px; background: #fff; margin-top: 12px; }
+    .kop { border-bottom: 3px double #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+    @media (max-width: 860px) {
+      .layout { flex-direction: column; }
+      .sidebar { width: 100%; }
+      .main { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+<div class="demo-banner">
+  <span>MODE DEMO (READ-ONLY) — Selvy Sales &amp; Order Management System • Fitur Tambah / Ubah / Hapus (CRUD) Dinonaktifkan</span>
+  <span>CV. Krisna Karya Mandiri</span>
+</div>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-title">SELVY</div>
+      <div class="brand-sub" id="companySub">CV. KRISNA KARYA MANDIRI</div>
+    </div>
+    <nav class="nav">
+      <button class="active" onclick="nav('dashboard', this)">Dashboard Overview</button>
+      <button onclick="nav('orders', this)">Prospek &amp; Order</button>
+      <button onclick="nav('customers', this)">Master Customer</button>
+      <button onclick="nav('products', this)">Master Barang</button>
+      <button onclick="nav('reports', this)">Laporan Penjualan</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div><strong>Viewer Demo</strong> (READ-ONLY)</div>
+      <div style="margin-top:6px;font-size:11px;">Engine Produksi: Rust + Axum + SQLite WAL</div>
+    </div>
+  </aside>
+  <main class="main" id="app"></main>
+</div>
+
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modalBody"></div>
+</div>
+
+<script src="./demo-data.js"></script>
+<script>
+const D = window.SELVY_DEMO;
+const MONTHS = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+let currentPage = 'dashboard';
+let selYear = 2026;
+let selMonth = 8;
+let orderFilter = 'ALL';
+let orderSearch = '';
+let custSearch = '';
+let prodSearch = '';
+let reportMode = 'po';
+
+function idr(n) {
+  const neg = n < 0;
+  const s = Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
+  return (neg ? '-Rp' : 'Rp') + s;
+}
+function pct(n) { return (n || 0).toFixed(1) + '%'; }
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function hasPo(o) { return ['PO_RECEIVED','DELIVERING','DELIVERED','PAID'].includes(o.status); }
+function statusBadge(s) {
+  const map = {
+    DRAFT: ['Draft Prospek', 'b-draft'],
+    QUOTATION_SENT: ['Penawaran Terkirim', 'b-sent'],
+    PO_RECEIVED: ['PO Diterima', 'b-po'],
+    DELIVERING: ['Pengiriman', 'b-po'],
+    DELIVERED: ['Diterima', 'b-po'],
+    PAID: ['Selesai / Lunas', 'b-paid'],
+    CANCELLED: ['Batal', 'b-unpaid']
+  };
+  const [lbl, cls] = map[s] || [s, 'b-draft'];
+  return `<span class="badge ${cls}">${lbl}</span>`;
+}
+function payBadge(p) {
+  if (p === 'PAID') return '<span class="badge b-paid">TERBAYAR</span>';
+  if (p === 'PARTIAL') return '<span class="badge b-po">DP / SEBAGIAN</span>';
+  return '<span class="badge b-unpaid">BELUM BAYAR</span>';
+}
+
+function nav(page, btn) {
+  currentPage = page;
+  document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  render();
+}
+
+function render() {
+  const el = document.getElementById('app');
+  if (currentPage === 'dashboard') el.innerHTML = renderDashboard();
+  else if (currentPage === 'orders') el.innerHTML = renderOrders();
+  else if (currentPage === 'customers') el.innerHTML = renderCustomers();
+  else if (currentPage === 'products') el.innerHTML = renderProducts();
+  else if (currentPage === 'reports') el.innerHTML = renderReports();
+}
+
+function renderDashboard() {
+  const curYM = `${selYear}-${String(selMonth).padStart(2,'0')}`;
+  const prevY = selMonth === 1 ? selYear - 1 : selYear;
+  const prevM = selMonth === 1 ? 12 : selMonth - 1;
+  const prevYM = `${prevY}-${String(prevM).padStart(2,'0')}`;
+
+  const poOrders = D.orders.filter(hasPo);
+  const mSales = poOrders.filter(o => (o.invoice_date || o.order_date).startsWith(curYM));
+  const pSales = poOrders.filter(o => (o.invoice_date || o.order_date).startsWith(prevYM));
+  const sum = (arr, k) => arr.reduce((a, x) => a + (x[k] || 0), 0);
+
+  const curRev = sum(mSales, 'grand_total'), prevRev = sum(pSales, 'grand_total');
+  const curProfit = sum(mSales, 'total_profit'), prevProfit = sum(pSales, 'total_profit');
+  const curProsp = D.orders.filter(o => o.order_date.startsWith(curYM)).length;
+  const prevProsp = D.orders.filter(o => o.order_date.startsWith(prevYM)).length;
+  const totalUnpaid = sum(poOrders.filter(o => o.payment_status !== 'PAID'), 'remaining_amount');
+
+  const growth = (c, p) => p === 0 ? '' : `<span class="${c>=p?'up':'down'}">(${pct(((c-p)/p)*100)})</span>`;
+
+  const monthly = MONTHS.map((lbl, idx) => {
+    const ym = `${selYear}-${String(idx+1).padStart(2,'0')}`;
+    const rows = poOrders.filter(o => (o.invoice_date || o.order_date).startsWith(ym));
+    const rev = sum(rows, 'grand_total');
+    const cogs = sum(rows, 'total_cogs');
+    const prof = sum(rows, 'total_profit');
+    const ar = sum(rows.filter(o => o.payment_status !== 'PAID'), 'remaining_amount');
+    return { lbl: `${lbl}-${String(selYear).slice(2)}`, tx: rows.length, rev, cogs, prof, margin: rev>0?(prof/rev)*100:0, ar };
+  });
+  const maxRev = Math.max(1, ...monthly.map(m => m.rev));
+  const annTx = monthly.reduce((a,x)=>a+x.tx,0);
+  const annRev = monthly.reduce((a,x)=>a+x.rev,0);
+  const annCogs = monthly.reduce((a,x)=>a+x.cogs,0);
+  const annProf = monthly.reduce((a,x)=>a+x.prof,0);
+
+  // Top 10 Products & Customers
+  const prodMap = {}, custMap = {};
+  poOrders.filter(o => (o.invoice_date || o.order_date).startsWith(String(selYear))).forEach(o => {
+    if (!custMap[o.customer_name]) custMap[o.customer_name] = { name: o.customer_name, tx: 0, spend: 0 };
+    custMap[o.customer_name].tx += 1;
+    custMap[o.customer_name].spend += o.grand_total;
+    o.items.forEach(it => {
+      if (!prodMap[it.name]) prodMap[it.name] = { name: it.name, qty: 0, rev: 0 };
+      prodMap[it.name].qty += it.qty;
+      prodMap[it.name].rev += it.total;
+    });
+  });
+  const topProds = Object.values(prodMap).sort((a,b)=>b.rev-a.rev).slice(0,10);
+  const topCusts = Object.values(custMap).sort((a,b)=>b.spend-a.spend).slice(0,10);
+
+  return `
+    <div class="topbar">
+      <div>
+        <h1>Dashboard Overview</h1>
+        <div class="muted" style="font-size:12px;">Periode Bulan ${selMonth}/${selYear} • Data Demo KKM (Read-Only)</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <select onchange="selMonth=Number(this.value);render()">
+          ${MONTHS.map((m,i)=>`<option value="${i+1}" ${i+1===selMonth?'selected':''}>${m}</option>`).join('')}
+        </select>
+        <input type="number" value="${selYear}" style="width:88px;" onchange="selYear=Number(this.value);render()">
+        <button class="btn btn-disabled" title="Dinonaktifkan pada mode demo">🔒 + Penawaran Baru</button>
+      </div>
+    </div>
+
+    <div class="grid grid-5" style="margin-bottom:18px;">
+      <div class="card" style="margin:0;"><div class="kpi-label">Penjualan Bulan Ini</div><div class="kpi-val">${idr(curRev)}</div><div class="kpi-sub">M-1: ${idr(prevRev)} ${growth(curRev, prevRev)}</div></div>
+      <div class="card" style="margin:0;"><div class="kpi-label">Transaksi PO</div><div class="kpi-val">${mSales.length}</div><div class="kpi-sub">M-1: ${pSales.length}</div></div>
+      <div class="card" style="margin:0;"><div class="kpi-label">Prospek Masuk</div><div class="kpi-val">${curProsp}</div><div class="kpi-sub">M-1: ${prevProsp}</div></div>
+      <div class="card" style="margin:0;"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">M-1: ${idr(prevProfit)}</div></div>
+      <div class="card" style="margin:0;"><div class="kpi-label">Total Piutang (AR)</div><div class="kpi-val" style="color:var(--danger);">${idr(totalUnpaid)}</div><div class="kpi-sub">Belum Lunas</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Performa Penjualan 12 Bulan — ${selYear}</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Bulan</th><th class="num">PO</th><th class="num">Penjualan</th><th>Visual</th><th class="num">HPP (COGS)</th><th class="num">Profit</th><th class="num">Margin</th><th class="num">Belum Bayar</th></tr></thead>
+          <tbody>
+            ${monthly.map(m=>`<tr>
+              <td><strong>${m.lbl}</strong></td>
+              <td class="num">${m.tx}</td>
+              <td class="num">${idr(m.rev)}</td>
+              <td><div class="bar-track"><div class="bar-fill" style="width:${Math.round(m.rev*100/maxRev)}%;"></div></div></td>
+              <td class="num">${idr(m.cogs)}</td>
+              <td class="num" style="color:var(--ok);">${idr(m.prof)}</td>
+              <td class="num">${pct(m.margin)}</td>
+              <td class="num" style="${m.ar>0?'color:var(--danger);font-weight:700;':''}">${idr(m.ar)}</td>
+            </tr>`).join('')}
+          </tbody>
+          <tfoot><tr style="background:#f8fafc;font-weight:800;">
+            <td>TOTAL ${selYear}</td><td class="num">${annTx}</td><td class="num">${idr(annRev)}</td><td></td>
+            <td class="num">${idr(annCogs)}</td><td class="num" style="color:var(--ok);">${idr(annProf)}</td>
+            <td class="num">${pct(annRev>0?(annProf/annRev)*100:0)}</td><td class="num" style="color:var(--danger);">${idr(totalUnpaid)}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h2>Top 10 Barang (${selYear})</h2>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Nama Barang</th><th class="num">Qty</th><th class="num">Total</th></tr></thead>
+        <tbody>${topProds.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num"><strong>${idr(p.rev)}</strong></td></tr>`).join('')}</tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Top 10 Customer (${selYear})</h2>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Customer</th><th class="num">PO</th><th class="num">Total Spend</th></tr></thead>
+        <tbody>${topCusts.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c.name)}</td><td class="num">${c.tx}</td><td class="num"><strong>${idr(c.spend)}</strong></td></tr>`).join('')}</tbody></table></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderOrders() {
+  const q = orderSearch.trim().toLowerCase();
+  const rows = D.orders.filter(o => {
+    if (orderFilter === 'PROSPECT' && hasPo(o)) return false;
+    if (orderFilter === 'PO' && !hasPo(o)) return false;
+    if (orderFilter === 'UNPAID' && (!hasPo(o) || o.payment_status === 'PAID')) return false;
+    if (orderFilter === 'PAID' && o.payment_status !== 'PAID') return false;
+    if (q && !`${o.quotation_no} ${o.invoice_no||''} ${o.po_number} ${o.customer_name}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  return `
+    <div class="topbar">
+      <h1>Pipeline Prospek &amp; Order (${rows.length})</h1>
+      <button class="btn btn-disabled" title="Mode Demo Read-Only">🔒 CRUD Dinonaktifkan</button>
+    </div>
+    <div class="tabs">
+      ${[['ALL','Semua'],['PROSPECT','Prospek (Belum PO)'],['PO','Sudah PO'],['UNPAID','Belum Bayar'],['PAID','Lunas']].map(([k,l])=>
+        `<button class="tab ${orderFilter===k?'active':''}" onclick="orderFilter='${k}';render()">${l}</button>`
+      ).join('')}
+    </div>
+    <div class="card">
+      <div style="margin-bottom:12px;">
+        <input type="text" style="width:100%;" value="${esc(orderSearch)}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." oninput="orderSearch=this.value;render()">
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>No PO</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th>Aksi</th></tr></thead>
+          <tbody>
+            ${rows.map(o=>`<tr>
+              <td>${o.order_date}</td>
+              <td><div><strong>${esc(o.quotation_no)}</strong></div>${o.invoice_no?`<div class="muted" style="font-size:11px;">${esc(o.invoice_no)}</div>`:''}</td>
+              <td>${esc(o.customer_name)} <span class="muted" style="font-size:11px;">(${o.items.length} item)</span></td>
+              <td>${esc(o.po_number)}</td>
+              <td>${statusBadge(o.status)}</td>
+              <td>${payBadge(o.payment_status)}</td>
+              <td class="num"><strong>${idr(o.grand_total)}</strong></td>
+              <td><button class="btn btn-secondary" onclick="openOrder('${o.id}')">Lihat &amp; Print</button></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderCustomers() {
+  const q = custSearch.trim().toLowerCase();
+  const rows = D.customers.filter(c => !q || `${c.code} ${c.name} ${c.city} ${c.pic_name}`.toLowerCase().includes(q));
+  return `
+    <div class="topbar"><h1>Master Customer (${rows.length})</h1><button class="btn btn-disabled">🔒 Read-Only Demo</button></div>
+    <div class="card">
+      <input type="text" style="width:100%;margin-bottom:12px;" value="${esc(custSearch)}" placeholder="Cari kode ID, nama customer, kota, atau PIC..." oninput="custSearch=this.value;render()">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th></tr></thead>
+        <tbody>${rows.map(c=>`<tr><td><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td>${esc(c.pic_phone||c.phone)}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>
+  `;
+}
+
+function renderProducts() {
+  const q = prodSearch.trim().toLowerCase();
+  const rows = D.products.filter(p => !q || `${p.sku} ${p.name} ${p.unit_code}`.toLowerCase().includes(q)).slice(0, 150);
+  return `
+    <div class="topbar"><h1>Master Barang &amp; Jasa (${D.products.length})</h1><button class="btn btn-disabled">🔒 Read-Only Demo</button></div>
+    <div class="card">
+      <input type="text" style="width:100%;margin-bottom:12px;" value="${esc(prodSearch)}" placeholder="Cari nama barang, SKU, atau unit (tampil maks 150)..." oninput="prodSearch=this.value;render()">
+      <div class="table-wrap"><table>
+        <thead><tr><th>SKU</th><th>Nama Barang</th><th>Unit</th><th class="num">Harga Jual</th><th class="num">HPP</th><th class="num">Profit</th></tr></thead>
+        <tbody>${rows.map(p=>`<tr><td><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(p.sell_price)}</strong></td><td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(p.sell_price-p.buy_price)}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>
+  `;
+}
+
+function renderReports() {
+  const rows = D.orders.filter(o => {
+    if (reportMode === 'po') return hasPo(o);
+    if (reportMode === 'unpaid') return hasPo(o) && o.payment_status !== 'PAID';
+    return true;
+  });
+  const tot = rows.reduce((a,x)=>a+x.grand_total, 0);
+  const ar = rows.reduce((a,x)=>a+x.remaining_amount, 0);
+  return `
+    <div class="topbar"><h1>Laporan Penjualan &amp; Piutang</h1></div>
+    <div class="tabs">
+      ${[['po','Sudah PO (Sales)'],['unpaid','Piutang Belum Bayar'],['all','Semua Prospek']].map(([k,l])=>
+        `<button class="tab ${reportMode===k?'active':''}" onclick="reportMode='${k}';render()">${l}</button>`
+      ).join('')}
+    </div>
+    <div class="grid grid-5" style="margin-bottom:16px;">
+      <div class="card" style="margin:0;"><div class="kpi-label">Jumlah Order</div><div class="kpi-val">${rows.length}</div></div>
+      <div class="card" style="margin:0;"><div class="kpi-label">Total Nilai</div><div class="kpi-val">${idr(tot)}</div></div>
+      <div class="card" style="margin:0;"><div class="kpi-label">Sisa Tagihan</div><div class="kpi-val" style="color:var(--danger);">${idr(ar)}</div></div>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th class="num">Sisa</th></tr></thead>
+      <tbody>${rows.map(o=>`<tr><td>${o.order_date}</td><td><a href="javascript:void(0)" onclick="openOrder('${o.id}')"><strong>${esc(o.invoice_no||o.quotation_no)}</strong></a></td><td>${esc(o.customer_name)}</td><td>${statusBadge(o.status)}</td><td>${payBadge(o.payment_status)}</td><td class="num">${idr(o.grand_total)}</td><td class="num">${idr(o.remaining_amount)}</td></tr>`).join('')}</tbody>
+    </table></div></div>
+  `;
+}
+
+function openOrder(id, docKind = 'QUOTATION') {
+  const o = D.orders.find(x => x.id === id);
+  if (!o) return;
+  const c = D.company;
+  const title = docKind === 'DELIVERY' ? 'TANDA TERIMA BARANG / SURAT JALAN' : docKind === 'INVOICE' ? 'INVOICE' : 'SURAT PENAWARAN';
+  const docNo = docKind === 'DELIVERY' ? (o.do_no || '-') : docKind === 'INVOICE' ? (o.invoice_no || '-') : o.quotation_no;
+
+  document.getElementById('modalBody').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div>
+        <strong>Preview Dokumen A4 (Read-Only)</strong>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn ${docKind==='QUOTATION'?'':'btn-secondary'}" onclick="openOrder('${id}','QUOTATION')">Penawaran</button>
+        ${hasPo(o)?`
+          <button class="btn ${docKind==='DELIVERY'?'':'btn-secondary'}" onclick="openOrder('${id}','DELIVERY')">Surat Jalan / DO</button>
+          <button class="btn ${docKind==='INVOICE'?'':'btn-secondary'}" onclick="openOrder('${id}','INVOICE')">Invoice</button>
+        `:''}
+        <button class="btn btn-secondary" onclick="closeModal()">Tutup</button>
+      </div>
+    </div>
+    <div class="print-sheet">
+      <div class="kop">
+        <div style="font-size:18px;font-weight:800;">${esc(c.company_name)}</div>
+        <div style="font-size:11px;color:#475569;">${esc(c.business_desc)} • ${esc(c.address)} • Telp: ${esc(c.phone)}</div>
+      </div>
+      <div style="text-align:center;font-weight:800;font-size:15px;text-decoration:underline;margin:10px 0;">${title}</div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:12.5px;">
+        <div>
+          <div><strong>No Dokumen:</strong> ${esc(docNo)}</div>
+          ${o.po_number?`<div><strong>No PO:</strong> ${esc(o.po_number)}</div>`:''}
+        </div>
+        <div>${esc(c.city)}, ${o.invoice_date || o.order_date}</div>
+      </div>
+      <div style="margin-bottom:10px;font-size:12.5px;">
+        Kepada Yth: <strong>${esc(o.customer_name)}</strong><br>
+        Di - ${esc(o.customer_city || 'Tempat')}
+      </div>
+      <table>
+        <thead><tr><th>No</th><th>Nama Barang</th><th class="num">Qty</th><th>Unit</th>${docKind==='DELIVERY'?'':'<th class="num">Harga</th><th class="num">Total</th>'}</tr></thead>
+        <tbody>
+          ${o.items.map(it=>`<tr>
+            <td>${it.no}</td><td>${esc(it.name)}</td><td class="num">${it.qty}</td><td>${esc(it.unit)}</td>
+            ${docKind==='DELIVERY'?'':`<td class="num">${idr(it.price)}</td><td class="num">${idr(it.total)}</td>`}
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      ${docKind!=='DELIVERY'?`<div style="text-align:right;margin-top:10px;font-size:14px;"><strong>TOTAL: ${idr(o.grand_total)}</strong></div>`:''}
+      ${docKind==='INVOICE'?`<div style="margin-top:12px;padding:8px 10px;background:#f8fafc;border:1px solid #cbd5e1;font-size:12px;">
+        <strong>Transfer ke:</strong><br>
+        ${D.banks.map(b=>`${esc(b.bank_name)} — ${esc(b.account_number)} a/n ${esc(b.account_holder)}`).join('<br>')}
+      </div>`:''}
+      <div style="margin-top:22px;font-size:12.5px;">Hormat kami,<br><br><br><strong>${esc(c.signatory_name)}</strong></div>
+    </div>
+  `;
+  document.getElementById('modalBg').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('modalBg').classList.remove('open');
+}
+
+render();
+</script>
+</body>
+</html>
