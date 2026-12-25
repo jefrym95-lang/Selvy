@@ -3,14 +3,91 @@ use serde::{Deserialize, Serialize};
 use crate::{OrderStatus, PaymentStatus, PaymentType, UserRole};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleDefinition {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub is_system: bool,
+    pub permissions: Vec<String>,
+    pub updated_at: String,
+}
+
+impl RoleDefinition {
+    pub fn has_perm(&self, perm: &str) -> bool {
+        self.code == "OWNER" || self.permissions.iter().any(|p| p == perm)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
     pub id: String,
     pub username: String,
     pub full_name: String,
     pub email: String,
     pub role: UserRole,
+    pub role_code: String,
+    pub role_name: String,
+    pub permissions: Vec<String>,
     pub is_active: bool,
     pub created_at: String,
+}
+
+impl User {
+    pub fn has_perm(&self, perm: &str) -> bool {
+        self.role_code == "OWNER" || self.permissions.iter().any(|p| p == perm)
+    }
+
+    pub fn can_view_cost_and_profit(&self) -> bool {
+        self.has_perm("profit.view")
+    }
+
+    pub fn can_manage_settings(&self) -> bool {
+        self.has_perm("settings.manage")
+    }
+
+    pub fn can_manage_users(&self) -> bool {
+        self.has_perm("users.manage")
+    }
+
+    pub fn can_access_settings_panel(&self) -> bool {
+        self.can_manage_settings() || self.can_manage_users()
+    }
+
+    pub fn can_record_payment(&self) -> bool {
+        self.has_perm("payments.record")
+    }
+
+    pub fn can_manage_orders(&self) -> bool {
+        self.has_perm("orders.create")
+    }
+
+    pub fn can_approve_po(&self) -> bool {
+        self.has_perm("orders.approve_po")
+    }
+
+    pub fn can_manage_delivery(&self) -> bool {
+        self.has_perm("delivery.manage")
+    }
+
+    pub fn can_manage_customers(&self) -> bool {
+        self.has_perm("customers.manage")
+    }
+
+    pub fn can_manage_pricing(&self) -> bool {
+        self.has_perm("pricing.manage")
+    }
+
+    pub fn can_manage_products(&self) -> bool {
+        self.has_perm("products.manage")
+    }
+
+    pub fn can_view_reports(&self) -> bool {
+        self.has_perm("reports.view")
+    }
+
+    pub fn can_export_reports(&self) -> bool {
+        self.has_perm("reports.export")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +98,8 @@ pub struct CompanySettings {
     pub city: String,
     pub phone: String,
     pub email: String,
+    pub tax_id: String,
+    pub website: String,
     pub signatory_name: String,
     pub signatory_title: String,
     pub quotation_prefix: String,
@@ -28,6 +107,20 @@ pub struct CompanySettings {
     pub do_prefix: String,
     pub default_tax_rate_bps: i32,
     pub default_dp_percent_bps: i32,
+    pub currency_symbol: String,
+    pub payment_terms_days: i32,
+    pub default_price_policy: String,
+    pub quotation_validity_days: i32,
+    pub quotation_notes: String,
+    pub invoice_notes: String,
+    pub delivery_notes_default: String,
+    pub print_show_letterhead: bool,
+    pub print_show_bank_on_invoice: bool,
+    pub print_show_signatory: bool,
+    pub print_paper_size: String,
+    pub ui_density: String,
+    pub default_unit_code: String,
+    pub enable_quick_guide: bool,
     pub gsheets_backup_spreadsheet_id: String,
     pub gsheets_sync_enabled: bool,
     pub gsheets_sync_interval_secs: i64,

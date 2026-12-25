@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Dashboard Overview — Selvy{% endblock %}
+{% block title %}Dashboard Overview — {{ company.company_name }}{% endblock %}
 {% block content %}
 <div class="topbar">
   <div>
-    <h1>Dashboard Overview</h1>
+    <h1>Halo, {{ user.full_name }}</h1>
     <div class="subtitle">
-      Periode Bulan {{ overview.month }}/{{ overview.year }} •
+      Dashboard Periode Bulan {{ overview.month }}/{{ overview.year }} •
       {% match overview.last_sync %}
         {% when Some with (s) %}
           Backup Sheet: <strong>{{ s.status }}</strong> ({{ s.synced_at }})
@@ -24,7 +24,9 @@
       <input type="number" name="year" value="{{ overview.year }}" style="width:86px;" aria-label="Tahun">
       <button type="submit" class="btn btn-secondary">Terapkan</button>
     </form>
+    {% if user.can_manage_orders() %}
     <a href="/orders/new" class="btn">+ Penawaran Baru</a>
+    {% endif %}
   </div>
 </div>
 
@@ -32,11 +34,12 @@
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
+{% if company.enable_quick_guide %}
 <div class="guide-box" id="quickGuideBox">
   <div class="guide-head">
     <div>
-      <div class="guide-title">Panduan Cepat Pengguna Baru — Alur Kerja Selvy</div>
-      <div class="muted" style="font-size:12px;">Ikuti 4 langkah ringkas ini untuk memulai operasional harian tanpa bingung.</div>
+      <div class="guide-title">Panduan Cepat Pengguna Baru — Alur Kerja Operasional</div>
+      <div class="muted" style="font-size:12px;">Ikuti 4 langkah ringkas ini atau buka <a href="/docs"><strong>Dokumentasi &amp; Tutorial Lengkap</strong></a>.</div>
     </div>
     <button type="button" class="btn btn-secondary btn-sm" onclick="dismissGuide()">Sembunyikan</button>
   </div>
@@ -62,15 +65,16 @@
         <span>Input nomor PO untuk menerbitkan Surat Jalan (DO) &amp; Invoice PDF/Cetak A4 otomatis.</span>
       </div>
     </a>
-    <a class="guide-step" href="/settings">
+    <a class="guide-step" href="/docs">
       <div class="guide-num">4</div>
       <div>
-        <strong>Personalisasi Warna &amp; Backup</strong>
-        <span>Ganti tema warna global, default PPN/DP, rekening bank, serta backup Google Sheet.</span>
+        <strong>Baca Tutorial &amp; Role Akses</strong>
+        <span>Pelajari semua fitur, pengaturan tema warna, dan pembagian hak akses tim di menu Tutorial.</span>
       </div>
     </a>
   </div>
 </div>
+{% endif %}
 
 <div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">

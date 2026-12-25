@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Masuk — Selvy {{ company_name }}</title>
+  <title>Masuk — {{ company_name }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
@@ -23,7 +23,7 @@
     .split { display: flex; width: 100%; min-height: 100vh; }
     .panel-left { flex: 1.1; background: var(--sidebar); color: #f8fafc; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid #1e293b; }
     .brand-row { display: flex; align-items: center; gap: 12px; }
-    .mark { width: 38px; height: 38px; border-radius: 10px; background: var(--primary); display: flex; align-items: center; justify-content: center; font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 18px; color: #fff; }
+    .mark { width: 38px; height: 38px; border-radius: 10px; background: var(--primary); display: flex; align-items: center; justify-content: center; font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 18px; color: #fff; flex-shrink: 0; }
     .hero-title { font-family: "Plus Jakarta Sans", sans-serif; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; margin: 0 0 14px; max-width: 440px; text-wrap: balance; }
     .hero-desc { color: #94a3b8; font-size: 15px; line-height: 1.6; max-width: 420px; margin: 0 0 28px; }
     .feature-list { display: grid; gap: 12px; max-width: 420px; }
@@ -45,26 +45,26 @@
   <div class="split">
     <section class="panel-left">
       <div class="brand-row">
-        <div class="mark">S</div>
+        <div class="mark">{{ company_name.chars().next().unwrap_or('K') }}</div>
         <div>
-          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:17px;">SELVY</div>
-          <div style="font-size:12px;color:#94a3b8;">{{ company_name }}</div>
+          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:17px;">{{ company_name }}</div>
+          <div style="font-size:12px;color:#94a3b8;">Sistem Operasional Penjualan &amp; Keuangan</div>
         </div>
       </div>
       <div>
         <h2 class="hero-title">Kendali Penuh Pipeline Penawaran hingga Pelunasan.</h2>
-        <p class="hero-desc">Sistem manajemen order B2B berbasis Rust &amp; SQL untuk memantau prospek, harga khusus per customer, PO, surat jalan, invoice, dan profit secara real-time.</p>
+        <p class="hero-desc">Sistem manajemen order B2B untuk memantau prospek, harga khusus per customer, PO, surat jalan, invoice, dan profit secara real-time.</p>
         <div class="feature-list">
           <div class="feature-item">✓ Harga khusus per customer dengan fallback otomatis harga termahal</div>
-          <div class="feature-item">✓ Cetak PDF Surat Penawaran, Surat Jalan &amp; Invoice multi-halaman</div>
-          <div class="feature-item">✓ Kalkulasi HPP, PPN &amp; DP presisi + Backup Mirror Google Sheet</div>
+          <div class="feature-item">✓ Cetak A4 &amp; PDF Surat Penawaran, Surat Jalan &amp; Invoice multi-halaman</div>
+          <div class="feature-item">✓ Role &amp; Hak Akses Granular + Backup Mirror Google Sheet</div>
         </div>
       </div>
-      <div style="font-size:12px;color:#64748b;">{{ company_name }} • Samarinda</div>
+      <div style="font-size:12px;color:#64748b;">{{ company_name }}</div>
     </section>
     <section class="panel-right">
       <div class="login-card">
-        <h1>Masuk ke Selvy</h1>
+        <h1>Masuk ke Akun Anda</h1>
         <p class="sub">{{ company_name }}</p>
         {% match error %}
           {% when Some with (msg) %}<div class="err">{{ msg }}</div>{% when None %}

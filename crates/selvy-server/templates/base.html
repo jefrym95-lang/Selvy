@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="{{ company.theme_palette }}">
+<html lang="id" data-theme="{{ company.theme_palette }}" data-density="{{ company.ui_density }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Selvy — {{ company.company_name }}{% endblock %}</title>
+  <title>{% block title %}{{ company.company_name }}{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -54,6 +54,9 @@
     {% if company.theme_palette == "custom" && !company.theme_custom_primary.is_empty() %}
     html[data-theme="custom"] { --primary: {{ company.theme_custom_primary }}; --primary-hover: {{ company.theme_custom_primary }}; }
     {% endif %}
+    html[data-density="compact"] .card { padding: 14px 16px; margin-bottom: 12px; }
+    html[data-density="compact"] th, html[data-density="compact"] td { padding: 6px 9px; font-size: 12.5px; }
+    html[data-density="compact"] .kpi-card { padding: 12px 14px; }
 
     *, *::before, *::after { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
@@ -288,6 +291,37 @@
     .swatch-name { font-weight: 700; font-size: 13px; color: var(--text); }
     .swatch-desc { font-size: 11.5px; color: var(--muted); }
 
+    .settings-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; align-items: start; }
+    .settings-nav {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 8px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 76px;
+    }
+    .settings-nav a {
+      display: flex; align-items: center; min-height: 40px; padding: 8px 12px;
+      border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 13px;
+      font-weight: 600; text-decoration: none; transition: background 0.15s, color 0.15s;
+    }
+    .settings-nav a:hover { background: var(--surface-subtle); color: var(--text); text-decoration: none; }
+    .settings-nav a.active { background: var(--primary); color: #fff; }
+    .settings-panel { min-width: 0; max-width: 100%; }
+
+    .perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; margin-top: 8px; }
+    .perm-check {
+      display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; margin: 0;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .perm-check:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .perm-check input { width: auto; min-height: auto; margin-top: 3px; }
+
+    .docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+    .doc-step-card {
+      display: flex; align-items: flex-start; gap: 12px; padding: 14px;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
+    }
+    .doc-step-card strong { display: block; font-size: 13.5px; color: var(--text); margin-bottom: 4px; }
+    .doc-step-card p { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
     .tab {
       min-height: 36px; display: inline-flex; align-items: center;
@@ -311,6 +345,9 @@
       .main { padding: 16px 14px; }
       .grid-2 { grid-template-columns: 1fr; }
       .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .settings-shell { grid-template-columns: 1fr; }
+      .settings-nav { position: static; flex-direction: row; overflow-x: auto; white-space: nowrap; }
+      .settings-nav a { flex-shrink: 0; }
       .hide-sm { display: none; }
     }
     @media (max-width: 560px) {
@@ -329,9 +366,9 @@
 <div class="layout">
   <aside class="sidebar" id="appSidebar" aria-label="Navigasi Utama">
     <div class="brand">
-      <div class="brand-mark">S</div>
+      <div class="brand-mark">{{ user.full_name.chars().next().unwrap_or('A') }}</div>
       <div style="min-width:0;">
-        <div class="brand-title">SELVY</div>
+        <div class="brand-title" title="{{ user.full_name }}">{{ user.full_name }}</div>
         <div class="brand-sub" title="{{ company.company_name }}">{{ company.company_name }}</div>
       </div>
     </div>
@@ -352,14 +389,20 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
         <span>Master Barang</span>
       </a>
+      {% if user.can_view_reports() %}
       <a href="/reports" class="{% if active_nav == "reports" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         <span>Laporan &amp; Export</span>
       </a>
-      {% if user.role.can_manage_settings() %}
+      {% endif %}
+      <a href="/docs" class="{% if active_nav == "docs" %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>Dokumentasi &amp; Tutorial</span>
+      </a>
+      {% if user.can_access_settings_panel() %}
       <a href="/settings" class="{% if active_nav == "settings" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>Pengaturan &amp; Tema</span>
+        <span>Pengaturan &amp; Hak Akses</span>
       </a>
       {% endif %}
     </nav>
@@ -369,7 +412,7 @@
         <div class="user-avatar">{{ user.full_name.chars().next().unwrap_or('A') }}</div>
         <div style="min-width:0;">
           <div style="color:#f8fafc;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ user.full_name }}</div>
-          <div style="font-size:11px;color:#94a3b8;">{{ user.role.as_str() }}</div>
+          <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ user.role_name }}</div>
         </div>
       </div>
       {% if !company.gsheets_backup_spreadsheet_id.is_empty() %}
@@ -385,7 +428,7 @@
   </aside>
 
   <div class="content-col">
-    <!-- Persistent Global Top Bar with Quick Settings Button on EVERY page -->
+    <!-- Persistent Global Top Bar with Quick Docs & Settings Buttons on EVERY page -->
     <header class="global-header">
       <div style="display:flex;align-items:center;gap:10px;min-width:0;">
         <button type="button" class="menu-btn" onclick="toggleSidebar()" aria-label="Buka Menu Navigasi">
@@ -393,13 +436,19 @@
         </button>
         <div style="min-width:0;">
           <div style="font-family:var(--font-display);font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ company.company_name }}</div>
-          <div class="hide-sm" style="font-size:11.5px;color:var(--muted);">Sistem Manajemen Penawaran, PO, Pengiriman &amp; Invoice</div>
+          <div class="hide-sm" style="font-size:11.5px;color:var(--muted);">{{ user.full_name }} • {{ user.role_name }}</div>
         </div>
       </div>
       <div class="header-actions">
+        {% if user.can_manage_orders() %}
         <a href="/orders/new" class="btn btn-sm">+ Penawaran</a>
-        {% if user.role.can_manage_settings() %}
-        <a href="/settings" class="btn btn-secondary btn-sm" aria-label="Pengaturan Global dan Warna Tema" title="Pengaturan Global, Warna Tema, PPN/DP &amp; Backup">
+        {% endif %}
+        <a href="/docs" class="btn btn-secondary btn-sm" aria-label="Dokumentasi dan Tutorial" title="Dokumentasi &amp; Tutorial Penggunaan">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span class="hide-sm">Tutorial</span>
+        </a>
+        {% if user.can_access_settings_panel() %}
+        <a href="/settings" class="btn btn-secondary btn-sm" aria-label="Pengaturan Global dan Hak Akses" title="Pengaturan Global, Warna Tema, Cetak, Role &amp; Backup">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span class="hide-sm">Pengaturan</span>
         </a>

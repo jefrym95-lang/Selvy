@@ -8,7 +8,7 @@ pub mod repo_dashboard;
 pub mod repo_master;
 pub mod repo_orders;
 
-pub use auth::AuthRepo;
+pub use auth::{AuthRepo, RoleRepo};
 pub use db::{backup_database, create_pool};
 pub use export_xlsx::export_orders_xlsx;
 pub use gsheets_sync::{

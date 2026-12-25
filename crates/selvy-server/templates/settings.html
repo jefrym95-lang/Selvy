@@ -1,254 +1,601 @@
 {% extends "base.html" %}
-{% block title %}Pengaturan &amp; Backup Google Sheet — Selvy{% endblock %}
+{% block title %}Pengaturan Sistem &amp; Hak Akses — {{ company.company_name }}{% endblock %}
 {% block content %}
 <div class="topbar">
-  <h1>Pengaturan Perusahaan, PPN/DP &amp; Google Sheet Backup</h1>
-  <form method="post" action="/settings/sync-sheets">
-    <button type="submit" class="btn btn-accent">↻ Sync ke Google Sheet Backup Sekarang</button>
-  </form>
+  <div>
+    <h1>Pengaturan Global &amp; Hak Akses (RBAC)</h1>
+    <div class="subtitle">Kelola profil bisnis, penjualan &amp; PPN/DP, cetak A4/PDF, tema tampilan, rekening bank, satuan, role permission, user, dan backup Google Sheet.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a href="/docs" class="btn btn-secondary btn-sm">Buka Tutorial Pengaturan</a>
+    {% if user.can_manage_settings() %}
+    <form method="post" action="/settings/sync-sheets" style="margin:0;">
+      <button type="submit" class="btn btn-accent btn-sm">↻ Sync Google Sheet Sekarang</button>
+    </form>
+    {% endif %}
+  </div>
 </div>
 
 {% match flash %}
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
-<div class="card">
-  <h2>Tema Warna Global (Color Palette)</h2>
-  <div class="muted" style="font-size:12.5px;margin-bottom:14px;">
-    Pilih palet warna utama untuk seluruh halaman Selvy (Dashboard, Order, Customer, Master Barang, hingga layar Login). Semua palet dioptimalkan agar kontras tetap nyaman dibaca.
-  </div>
+<div class="settings-shell">
+  <nav class="settings-nav" aria-label="Kategori Pengaturan">
+    {% if user.can_manage_settings() %}
+    <a href="/settings?tab=business" class="{% if active_tab == "business" %}active{% endif %}">Profil Bisnis &amp; Kop</a>
+    <a href="/settings?tab=sales" class="{% if active_tab == "sales" %}active{% endif %}">Penjualan, Harga &amp; PPN/DP</a>
+    <a href="/settings?tab=print" class="{% if active_tab == "print" %}active{% endif %}">Cetak A4 &amp; PDF</a>
+    <a href="/settings?tab=appearance" class="{% if active_tab == "appearance" %}active{% endif %}">Tampilan &amp; Tema Warna</a>
+    <a href="/settings?tab=banks" class="{% if active_tab == "banks" %}active{% endif %}">Rekening Bank</a>
+    <a href="/settings?tab=units" class="{% if active_tab == "units" %}active{% endif %}">Satuan Barang (Unit)</a>
+    {% endif %}
+    {% if user.can_manage_users() %}
+    <a href="/settings?tab=roles" class="{% if active_tab == "roles" %}active{% endif %}">Role &amp; Hak Akses ({{ roles.len() }})</a>
+    <a href="/settings?tab=users" class="{% if active_tab == "users" %}active{% endif %}">Manajemen User ({{ users.len() }})</a>
+    {% endif %}
+    {% if user.can_manage_settings() %}
+    <a href="/settings?tab=backup" class="{% if active_tab == "backup" %}active{% endif %}">Backup Google Sheet &amp; Audit</a>
+    {% endif %}
+  </nav>
 
-  <div class="swatch-grid">
-    <form method="post" action="/settings/theme">
-      <input type="hidden" name="theme_palette" value="cobalt-navy">
-      <button type="submit" class="swatch-btn {% if company.theme_palette == "cobalt-navy" %}active{% endif %}">
-        <div class="swatch-dots">
-          <span class="swatch-dot" style="background:#0f172a;"></span>
-          <span class="swatch-dot" style="background:#0369a1;"></span>
-          <span class="swatch-dot" style="background:#e0f2fe;"></span>
+  <div class="settings-panel">
+    {% if active_tab == "business" %}
+    <div class="card">
+      <h2>Profil Bisnis, Kop Surat &amp; Penanda Tangan</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Informasi ini tampil otomatis pada Kop Surat Penawaran (SO), Surat Jalan (DO), dan Invoice cetak A4 / PDF.</div>
+      <form method="post" action="/settings">
+        <input type="hidden" name="section" value="business">
+        <div class="form-row">
+          <div><label>Nama Perusahaan *</label><input type="text" name="company_name" value="{{ company.company_name }}" required></div>
+          <div><label>Kota *</label><input type="text" name="city" value="{{ company.city }}" required></div>
+          <div><label>Telepon / WhatsApp</label><input type="text" name="phone" value="{{ company.phone }}"></div>
+          <div><label>Email Bisnis</label><input type="email" name="email" value="{{ company.email }}"></div>
         </div>
-        <div class="swatch-name">Cobalt Navy</div>
-        <div class="swatch-desc">B2B Executive (Default)</div>
-      </button>
-    </form>
-
-    <form method="post" action="/settings/theme">
-      <input type="hidden" name="theme_palette" value="marine-teal">
-      <button type="submit" class="swatch-btn {% if company.theme_palette == "marine-teal" %}active{% endif %}">
-        <div class="swatch-dots">
-          <span class="swatch-dot" style="background:#134e4a;"></span>
-          <span class="swatch-dot" style="background:#0f766e;"></span>
-          <span class="swatch-dot" style="background:#ccfbf1;"></span>
+        <div class="form-row">
+          <div><label>Deskripsi Usaha (Sub-Judul Kop)</label><input type="text" name="business_desc" value="{{ company.business_desc }}"></div>
+          <div><label>Alamat Lengkap</label><input type="text" name="address" value="{{ company.address }}"></div>
         </div>
-        <div class="swatch-name">Marine Teal</div>
-        <div class="swatch-desc">Segar &amp; Operasional</div>
-      </button>
-    </form>
-
-    <form method="post" action="/settings/theme">
-      <input type="hidden" name="theme_palette" value="emerald-exec">
-      <button type="submit" class="swatch-btn {% if company.theme_palette == "emerald-exec" %}active{% endif %}">
-        <div class="swatch-dots">
-          <span class="swatch-dot" style="background:#064e3b;"></span>
-          <span class="swatch-dot" style="background:#047857;"></span>
-          <span class="swatch-dot" style="background:#d1fae5;"></span>
+        <div class="form-row">
+          <div><label>NPWP / Tax ID (Opsional)</label><input type="text" name="tax_id" value="{{ company.tax_id }}" placeholder="Contoh: 01.234.567.8-722.000"></div>
+          <div><label>Website / Katalog Online</label><input type="text" name="website" value="{{ company.website }}" placeholder="https://perusahaan.co.id"></div>
+          <div><label>Nama Penanda Tangan</label><input type="text" name="signatory_name" value="{{ company.signatory_name }}"></div>
+          <div><label>Jabatan Penanda Tangan</label><input type="text" name="signatory_title" value="{{ company.signatory_title }}"></div>
         </div>
-        <div class="swatch-name">Emerald Executive</div>
-        <div class="swatch-desc">Keuangan &amp; Pertumbuhan</div>
-      </button>
-    </form>
+        <button type="submit" class="btn">Simpan Profil Bisnis</button>
+      </form>
+    </div>
 
-    <form method="post" action="/settings/theme">
-      <input type="hidden" name="theme_palette" value="amber-industrial">
-      <button type="submit" class="swatch-btn {% if company.theme_palette == "amber-industrial" %}active{% endif %}">
-        <div class="swatch-dots">
-          <span class="swatch-dot" style="background:#292524;"></span>
-          <span class="swatch-dot" style="background:#b45309;"></span>
-          <span class="swatch-dot" style="background:#fef3c7;"></span>
+    {% else if active_tab == "sales" %}
+    <div class="card">
+      <h2>Pengaturan Penjualan, Kebijakan Harga, PPN/DP &amp; Penomoran</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Atur nilai default untuk setiap penawaran baru, standar harga per customer, jatuh tempo pembayaran, serta prefix penomoran otomatis.</div>
+      <form method="post" action="/settings">
+        <input type="hidden" name="section" value="sales">
+        <div class="form-row">
+          <div>
+            <label>Default PPN (%) — Saat ini {{ default_tax_pct }}%</label>
+            <input type="number" step="0.1" min="0" max="100" name="default_tax_percent" value="{{ default_tax_pct }}">
+          </div>
+          <div>
+            <label>Default DP (%) — Saat ini {{ default_dp_pct }}%</label>
+            <input type="number" step="0.1" min="0" max="100" name="default_dp_percent" value="{{ default_dp_pct }}">
+          </div>
+          <div>
+            <label>Jatuh Tempo Pembayaran (Hari / NET)</label>
+            <input type="number" min="0" max="365" name="payment_terms_days" value="{{ company.payment_terms_days }}">
+          </div>
+          <div>
+            <label>Masa Berlaku Penawaran (Hari)</label>
+            <input type="number" min="1" max="365" name="quotation_validity_days" value="{{ company.quotation_validity_days }}">
+          </div>
         </div>
-        <div class="swatch-name">Amber Industrial</div>
-        <div class="swatch-desc">Supply Chain &amp; Alat Berat</div>
-      </button>
-    </form>
 
-    <form method="post" action="/settings/theme">
-      <input type="hidden" name="theme_palette" value="crimson-steel">
-      <button type="submit" class="swatch-btn {% if company.theme_palette == "crimson-steel" %}active{% endif %}">
-        <div class="swatch-dots">
-          <span class="swatch-dot" style="background:#1f2937;"></span>
-          <span class="swatch-dot" style="background:#be123c;"></span>
-          <span class="swatch-dot" style="background:#ffe4e6;"></span>
+        <div class="form-row">
+          <div>
+            <label>Kebijakan Harga Default (Tanpa Harga Khusus Customer)</label>
+            <select name="default_price_policy">
+              <option value="HIGHEST" {% if company.default_price_policy == "HIGHEST" %}selected{% endif %}>Harga Tertinggi / Termahal (Direkomendasikan)</option>
+              <option value="CATALOG" {% if company.default_price_policy == "CATALOG" %}selected{% endif %}>Harga Jual Master Katalog</option>
+            </select>
+          </div>
+          <div>
+            <label>Simbol Mata Uang</label>
+            <input type="text" name="currency_symbol" value="{{ company.currency_symbol }}" placeholder="Rp">
+          </div>
+          <div>
+            <label>Satuan Barang Default</label>
+            <select name="default_unit_code">
+              {% for u in units %}
+              <option value="{{ u.code }}" {% if u.code == company.default_unit_code %}selected{% endif %}>{{ u.code }} — {{ u.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
-        <div class="swatch-name">Crimson Steel</div>
-        <div class="swatch-desc">Tegas &amp; Kontras Tinggi</div>
-      </button>
-    </form>
 
-    <form method="post" action="/settings/theme">
-      <input type="hidden" name="theme_palette" value="slate-mono">
-      <button type="submit" class="swatch-btn {% if company.theme_palette == "slate-mono" %}active{% endif %}">
-        <div class="swatch-dots">
-          <span class="swatch-dot" style="background:#09090b;"></span>
-          <span class="swatch-dot" style="background:#334155;"></span>
-          <span class="swatch-dot" style="background:#f1f5f9;"></span>
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+        <h3>Format Prefix Penomoran Otomatis (Atomik Anti-Duplikat)</h3>
+        <div class="form-row">
+          <div>
+            <label>Prefix Penawaran (SO)</label>
+            <input type="text" name="quotation_prefix" value="{{ company.quotation_prefix }}" required>
+            <div class="helper">Contoh: <code>001/{{ company.quotation_prefix }}/XII/2026</code></div>
+          </div>
+          <div>
+            <label>Prefix Invoice</label>
+            <input type="text" name="invoice_prefix" value="{{ company.invoice_prefix }}" required>
+            <div class="helper">Contoh: <code>001/{{ company.invoice_prefix }}/XII/2026</code></div>
+          </div>
+          <div>
+            <label>Prefix Surat Jalan (DO)</label>
+            <input type="text" name="do_prefix" value="{{ company.do_prefix }}" required>
+            <div class="helper">Contoh: <code>001/{{ company.do_prefix }}/XII/2026</code></div>
+          </div>
         </div>
-        <div class="swatch-name">Slate Mono</div>
-        <div class="swatch-desc">Minimalis Monokrom</div>
-      </button>
-    </form>
-  </div>
+        <button type="submit" class="btn">Simpan Pengaturan Penjualan</button>
+      </form>
+    </div>
 
-  <form method="post" action="/settings/theme" style="margin-top:14px;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
-    <input type="hidden" name="theme_palette" value="custom">
-    <div style="min-width:200px;">
-      <label>Atau Pilih Warna Kustom Sendiri (Hex)</label>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <input type="color" name="theme_custom_primary" value="{% if !company.theme_custom_primary.is_empty() %}{{ company.theme_custom_primary }}{% else %}#0369a1{% endif %}" style="width:54px;height:44px;padding:4px;cursor:pointer;">
-        <span class="muted" style="font-size:12px;">Warna tombol, tab aktif &amp; grafik</span>
+    {% else if active_tab == "print" %}
+    <div class="card">
+      <h2>Pengaturan Cetak A4, Layout PDF &amp; Catatan Kaki Dokumen</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Sesuaikan tata letak cetak Surat Penawaran, Surat Jalan (DO), dan Invoice agar langsung rapi saat dicetak ke printer atau PDF.</div>
+      <form method="post" action="/settings">
+        <input type="hidden" name="section" value="print">
+        <div class="form-row">
+          <div>
+            <label>Ukuran Kertas Standar</label>
+            <select name="print_paper_size">
+              <option value="A4" {% if company.print_paper_size == "A4" %}selected{% endif %}>A4 Portrait (210 × 297 mm — Standar Indonesia)</option>
+              <option value="LETTER" {% if company.print_paper_size == "LETTER" %}selected{% endif %}>Letter (8.5 × 11 in)</option>
+              <option value="HALF_A4" {% if company.print_paper_size == "HALF_A4" %}selected{% endif %}>Setengah A4 / Continuous Form</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:grid;gap:10px;margin:14px 0;padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
+            <input type="checkbox" name="print_show_letterhead" value="1" {% if company.print_show_letterhead %}checked{% endif %} style="width:auto;min-height:auto;">
+            <span>Tampilkan Kop Surat Perusahaan di bagian atas dokumen (matikan jika mencetak di kertas kop berlogo)</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
+            <input type="checkbox" name="print_show_bank_on_invoice" value="1" {% if company.print_show_bank_on_invoice %}checked{% endif %} style="width:auto;min-height:auto;">
+            <span>Tampilkan kotak Rekening Bank Pembayaran pada Invoice</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
+            <input type="checkbox" name="print_show_signatory" value="1" {% if company.print_show_signatory %}checked{% endif %} style="width:auto;min-height:auto;">
+            <span>Tampilkan area Tanda Tangan &amp; Jabatan pada cetakan dokumen</span>
+          </label>
+        </div>
+
+        <div style="margin-bottom:12px;">
+          <label>Syarat &amp; Catatan Default Penawaran (SO)</label>
+          <textarea name="quotation_notes" rows="2">{{ company.quotation_notes }}</textarea>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label>Catatan Default Invoice</label>
+          <textarea name="invoice_notes" rows="2">{{ company.invoice_notes }}</textarea>
+        </div>
+        <div style="margin-bottom:14px;">
+          <label>Catatan Default Surat Jalan (DO)</label>
+          <textarea name="delivery_notes_default" rows="2">{{ company.delivery_notes_default }}</textarea>
+        </div>
+        <button type="submit" class="btn">Simpan Pengaturan Cetak</button>
+      </form>
+    </div>
+
+    {% else if active_tab == "appearance" %}
+    <div class="card">
+      <h2>Tema Warna Global (Color Palette)</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">
+        Pilih palet warna utama untuk seluruh halaman aplikasi (Dashboard, Order, Customer, Master Barang, Dokumentasi, hingga layar Login).
+      </div>
+
+      <div class="swatch-grid">
+        <form method="post" action="/settings/theme">
+          <input type="hidden" name="theme_palette" value="cobalt-navy">
+          <button type="submit" class="swatch-btn {% if company.theme_palette == "cobalt-navy" %}active{% endif %}">
+            <div class="swatch-dots">
+              <span class="swatch-dot" style="background:#0f172a;"></span>
+              <span class="swatch-dot" style="background:#0369a1;"></span>
+              <span class="swatch-dot" style="background:#e0f2fe;"></span>
+            </div>
+            <div class="swatch-name">Cobalt Navy</div>
+            <div class="swatch-desc">B2B Executive (Default)</div>
+          </button>
+        </form>
+
+        <form method="post" action="/settings/theme">
+          <input type="hidden" name="theme_palette" value="marine-teal">
+          <button type="submit" class="swatch-btn {% if company.theme_palette == "marine-teal" %}active{% endif %}">
+            <div class="swatch-dots">
+              <span class="swatch-dot" style="background:#134e4a;"></span>
+              <span class="swatch-dot" style="background:#0f766e;"></span>
+              <span class="swatch-dot" style="background:#ccfbf1;"></span>
+            </div>
+            <div class="swatch-name">Marine Teal</div>
+            <div class="swatch-desc">Segar &amp; Operasional</div>
+          </button>
+        </form>
+
+        <form method="post" action="/settings/theme">
+          <input type="hidden" name="theme_palette" value="emerald-exec">
+          <button type="submit" class="swatch-btn {% if company.theme_palette == "emerald-exec" %}active{% endif %}">
+            <div class="swatch-dots">
+              <span class="swatch-dot" style="background:#064e3b;"></span>
+              <span class="swatch-dot" style="background:#047857;"></span>
+              <span class="swatch-dot" style="background:#d1fae5;"></span>
+            </div>
+            <div class="swatch-name">Emerald Executive</div>
+            <div class="swatch-desc">Keuangan &amp; Pertumbuhan</div>
+          </button>
+        </form>
+
+        <form method="post" action="/settings/theme">
+          <input type="hidden" name="theme_palette" value="amber-industrial">
+          <button type="submit" class="swatch-btn {% if company.theme_palette == "amber-industrial" %}active{% endif %}">
+            <div class="swatch-dots">
+              <span class="swatch-dot" style="background:#292524;"></span>
+              <span class="swatch-dot" style="background:#b45309;"></span>
+              <span class="swatch-dot" style="background:#fef3c7;"></span>
+            </div>
+            <div class="swatch-name">Amber Industrial</div>
+            <div class="swatch-desc">Supply Chain &amp; Alat Berat</div>
+          </button>
+        </form>
+
+        <form method="post" action="/settings/theme">
+          <input type="hidden" name="theme_palette" value="crimson-steel">
+          <button type="submit" class="swatch-btn {% if company.theme_palette == "crimson-steel" %}active{% endif %}">
+            <div class="swatch-dots">
+              <span class="swatch-dot" style="background:#1f2937;"></span>
+              <span class="swatch-dot" style="background:#be123c;"></span>
+              <span class="swatch-dot" style="background:#ffe4e6;"></span>
+            </div>
+            <div class="swatch-name">Crimson Steel</div>
+            <div class="swatch-desc">Tegas &amp; Kontras Tinggi</div>
+          </button>
+        </form>
+
+        <form method="post" action="/settings/theme">
+          <input type="hidden" name="theme_palette" value="slate-mono">
+          <button type="submit" class="swatch-btn {% if company.theme_palette == "slate-mono" %}active{% endif %}">
+            <div class="swatch-dots">
+              <span class="swatch-dot" style="background:#09090b;"></span>
+              <span class="swatch-dot" style="background:#334155;"></span>
+              <span class="swatch-dot" style="background:#f1f5f9;"></span>
+            </div>
+            <div class="swatch-name">Slate Mono</div>
+            <div class="swatch-desc">Minimalis Monokrom</div>
+          </button>
+        </form>
+      </div>
+
+      <form method="post" action="/settings/theme" style="margin-top:14px;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
+        <input type="hidden" name="theme_palette" value="custom">
+        <div style="min-width:200px;">
+          <label>Atau Pilih Warna Kustom Sendiri (Hex)</label>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input type="color" name="theme_custom_primary" value="{% if !company.theme_custom_primary.is_empty() %}{{ company.theme_custom_primary }}{% else %}#0369a1{% endif %}" style="width:54px;height:44px;padding:4px;cursor:pointer;">
+            <span class="muted" style="font-size:12px;">Warna tombol, tab aktif &amp; grafik</span>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm">Terapkan Warna Kustom</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Kepadatan Tampilan &amp; Panduan Pengguna Baru</h2>
+      <form method="post" action="/settings">
+        <input type="hidden" name="section" value="appearance">
+        <div class="form-row">
+          <div>
+            <label>Kepadatan Tabel &amp; Kartu (UI Density)</label>
+            <select name="ui_density">
+              <option value="comfortable" {% if company.ui_density != "compact" %}selected{% endif %}>Nyaman / Comfortable (Standar)</option>
+              <option value="compact" {% if company.ui_density == "compact" %}selected{% endif %}>Ringkas / Compact (Muat lebih banyak baris data)</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="enGuide" name="enable_quick_guide" value="1" {% if company.enable_quick_guide %}checked{% endif %} style="width:auto;min-height:auto;">
+          <label for="enGuide" style="margin:0;cursor:pointer;color:var(--text);">Tampilkan strip Panduan Cepat 4 Langkah di Dashboard untuk pengguna baru</label>
+        </div>
+        <button type="submit" class="btn">Simpan Preferensi Tampilan</button>
+      </form>
+    </div>
+
+    {% else if active_tab == "banks" %}
+    <div class="card">
+      <h2>Rekening Bank Pembayaran (Tampil di Invoice)</h2>
+      <div class="table-wrap" style="margin-bottom:16px;">
+        <table>
+          <thead><tr><th>Bank</th><th>No Rekening</th><th>Atas Nama</th><th>Aksi</th></tr></thead>
+          <tbody>
+            {% for b in banks %}
+            <tr>
+              <td><strong>{{ b.bank_name }}</strong></td>
+              <td class="mono">{{ b.account_number }}</td>
+              <td>{{ b.account_holder }}</td>
+              <td>
+                <form method="post" action="/settings/banks/{{ b.id }}/delete" style="margin:0;">
+                  <button type="submit" class="btn btn-secondary btn-sm">Nonaktifkan</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <h3>Tambah Rekening Bank Baru</h3>
+      <form method="post" action="/settings/banks">
+        <div class="form-row">
+          <div><label>Nama Bank *</label><input type="text" name="bank_name" required placeholder="Bank Mandiri / BCA / BRI"></div>
+          <div><label>No Rekening *</label><input type="text" name="account_number" required placeholder="148-00-1234567-8"></div>
+          <div><label>Atas Nama *</label><input type="text" name="account_holder" required placeholder="CV. Krisna Karya Mandiri"></div>
+        </div>
+        <button type="submit" class="btn btn-sm">+ Tambah Rekening</button>
+      </form>
+    </div>
+
+    {% else if active_tab == "units" %}
+    <div class="card">
+      <h2>Master Satuan Barang (Units)</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Kelola daftar satuan (PCS, DRUM, PAIL, LITER, SET, BOX, dll.) yang dipakai pada katalog barang dan penawaran.</div>
+      <form method="post" action="/settings/units" style="margin-bottom:16px;">
+        <div class="form-row">
+          <div><label>Kode Satuan *</label><input type="text" name="code" required placeholder="PAIL"></div>
+          <div><label>Nama / Keterangan</label><input type="text" name="name" placeholder="Pail (20 Liter)"></div>
+        </div>
+        <button type="submit" class="btn btn-sm">+ Simpan Satuan</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kode</th><th>Nama Satuan</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for u in units %}
+            <tr>
+              <td class="mono"><strong>{{ u.code }}</strong></td>
+              <td>{{ u.name }}</td>
+              <td><span class="badge b-paid">Aktif</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
     </div>
-    <button type="submit" class="btn btn-secondary btn-sm">Terapkan Warna Kustom</button>
-  </form>
-</div>
 
-<div class="card">
-  <h2>Profil Perusahaan, Default PPN/DP &amp; Konfigurasi Backup Pihak Ke-3</h2>
-  <form method="post" action="/settings">
-    <input type="hidden" name="theme_palette" value="{{ company.theme_palette }}">
-    <input type="hidden" name="theme_custom_primary" value="{{ company.theme_custom_primary }}">
-    <div class="form-row">
-      <div><label>Nama Perusahaan</label><input type="text" name="company_name" value="{{ company.company_name }}" required></div>
-      <div><label>Kota</label><input type="text" name="city" value="{{ company.city }}" required></div>
-      <div><label>Telepon / WA</label><input type="text" name="phone" value="{{ company.phone }}"></div>
-      <div><label>Email</label><input type="email" name="email" value="{{ company.email }}"></div>
-    </div>
-    <div class="form-row">
-      <div><label>Deskripsi Usaha (Kop Penawaran)</label><input type="text" name="business_desc" value="{{ company.business_desc }}"></div>
-      <div><label>Alamat</label><input type="text" name="address" value="{{ company.address }}"></div>
-    </div>
-    <div class="form-row">
-      <div><label>Nama Penanda Tangan</label><input type="text" name="signatory_name" value="{{ company.signatory_name }}"></div>
-      <div><label>Jabatan</label><input type="text" name="signatory_title" value="{{ company.signatory_title }}"></div>
-      <div><label>Prefix Penawaran</label><input type="text" name="quotation_prefix" value="{{ company.quotation_prefix }}"></div>
-      <div><label>Prefix Invoice</label><input type="text" name="invoice_prefix" value="{{ company.invoice_prefix }}"></div>
-      <div><label>Prefix Surat Jalan</label><input type="text" name="do_prefix" value="{{ company.do_prefix }}"></div>
-    </div>
-    <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
-    <div class="form-row">
-      <div>
-        <label>Default PPN (%) — Saat ini {{ default_tax_pct }}%</label>
-        <input type="number" step="0.1" min="0" max="100" name="default_tax_percent" value="{{ default_tax_pct }}">
+    {% else if active_tab == "roles" %}
+    <div class="card">
+      <h2>Daftar Role &amp; Matriks Hak Akses (Granular RBAC)</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">
+        Seperti Ultimate POS, setiap role memiliki hak akses terperinci per modul. Klik <strong>Edit Akses</strong> untuk menyesuaikan izin role atau buat role kustom baru di bawah.
       </div>
-      <div>
-        <label>Default DP (%) — Saat ini {{ default_dp_pct }}%</label>
-        <input type="number" step="0.1" min="0" max="100" name="default_dp_percent" value="{{ default_dp_pct }}">
+      <div class="table-wrap" style="margin-bottom:18px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Kode Role</th>
+              <th>Nama &amp; Deskripsi</th>
+              <th>Tipe</th>
+              <th class="num">Izin Aktif</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in roles %}
+            <tr>
+              <td class="mono"><strong>{{ r.code }}</strong></td>
+              <td>
+                <div><strong>{{ r.name }}</strong></div>
+                <div class="muted" style="font-size:11.5px;">{{ r.description }}</div>
+              </td>
+              <td>{% if r.is_system %}<span class="badge b-draft">Bawaan</span>{% else %}<span class="badge b-sent">Kustom</span>{% endif %}</td>
+              <td class="num"><strong>{{ r.permissions.len() }}</strong> / {{ all_permissions.len() }}</td>
+              <td style="white-space:nowrap;">
+                <button type="button" class="btn btn-secondary btn-sm"
+                  data-code="{{ r.code }}"
+                  data-name="{{ r.name }}"
+                  data-desc="{{ r.description }}"
+                  data-perms="{% for p in r.permissions %}{{ p }},{% endfor %}"
+                  onclick="loadRoleIntoForm(this)">Edit Akses</button>
+                {% if !r.is_system %}
+                <form method="post" action="/settings/roles/{{ r.code }}/delete" style="display:inline;margin:0;">
+                  <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
-      <div>
-        <label>Google Sheet Backup ID (Read-Only Mirror)</label>
-        <input type="text" name="gsheets_backup_spreadsheet_id" value="{{ company.gsheets_backup_spreadsheet_id }}">
-      </div>
-      <div>
-        <label>Interval Sync Otomatis (detik, min 60)</label>
-        <input type="number" min="60" name="gsheets_sync_interval_secs" value="{{ company.gsheets_sync_interval_secs }}">
-      </div>
-    </div>
-    <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
-      <input type="checkbox" id="syncEn" name="gsheets_sync_enabled" value="1" {% if company.gsheets_sync_enabled %}checked{% endif %} style="width:auto;min-height:auto;">
-      <label for="syncEn" style="margin:0;">Aktifkan Sinkronisasi Otomatis ke Google Sheet Backup di Background (membutuhkan env <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> di hosting)</label>
-    </div>
-    <button type="submit" class="btn">Simpan Pengaturan</button>
-  </form>
-</div>
 
-<div class="grid grid-2">
-  <div class="card">
-    <h2>Rekening Bank (Tampil di Invoice)</h2>
-    <table style="margin-bottom:14px;">
-      <thead><tr><th>Bank</th><th>No Rekening</th><th>Atas Nama</th></tr></thead>
-      <tbody>
-        {% for b in banks %}
-        <tr><td><strong>{{ b.bank_name }}</strong></td><td>{{ b.account_number }}</td><td>{{ b.account_holder }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <form method="post" action="/settings/banks">
-      <div class="form-row">
-        <div><label>Nama Bank</label><input type="text" name="bank_name" required placeholder="Bank BRI"></div>
-        <div><label>No Rekening</label><input type="text" name="account_number" required></div>
-        <div><label>Atas Nama</label><input type="text" name="account_holder" required></div>
-      </div>
-      <button type="submit" class="btn btn-secondary btn-sm">+ Tambah Rekening</button>
-    </form>
-  </div>
-
-  <div class="card">
-    <h2>Manajemen User &amp; Role (RBAC)</h2>
-    <table style="margin-bottom:14px;">
-      <thead><tr><th>Username</th><th>Nama</th><th>Role</th></tr></thead>
-      <tbody>
-        {% for u in users %}
-        <tr><td><strong>{{ u.username }}</strong></td><td>{{ u.full_name }}</td><td><span class="badge b-sent">{{ u.role.as_str() }}</span></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <form method="post" action="/settings/users">
-      <div class="form-row">
-        <div><label>Username</label><input type="text" name="username" required></div>
-        <div><label>Nama Lengkap</label><input type="text" name="full_name" required></div>
-        <div><label>Password</label><input type="password" name="password" required></div>
-        <div>
-          <label>Role</label>
-          <select name="role">
-            <option value="SALES">SALES</option>
-            <option value="FINANCE">FINANCE</option>
-            <option value="WAREHOUSE">WAREHOUSE</option>
-            <option value="OWNER">OWNER</option>
-          </select>
+      <hr style="border:none;border-top:1px solid var(--border);margin:18px 0;">
+      <h3 id="roleFormTitle">Buat Role Baru atau Ubah Hak Akses Role</h3>
+      <form method="post" action="/settings/roles" id="roleForm">
+        <div class="form-row">
+          <div>
+            <label>Kode Role * (Huruf besar, tanpa spasi)</label>
+            <input type="text" name="code" id="rfCode" required placeholder="Contoh: KASIR_CABANG">
+          </div>
+          <div>
+            <label>Nama Tampilan Role *</label>
+            <input type="text" name="name" id="rfName" required placeholder="Contoh: Kasir Cabang Samarinda">
+          </div>
+          <div>
+            <label>Deskripsi Singkat</label>
+            <input type="text" name="description" id="rfDesc" placeholder="Tugas & batasan akses role ini...">
+          </div>
         </div>
-      </div>
-      <button type="submit" class="btn btn-secondary btn-sm">+ Tambah User</button>
-    </form>
-  </div>
-</div>
 
-<div class="grid grid-2">
-  <div class="card">
-    <h2>Riwayat Sinkronisasi Backup Google Sheet</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Waktu</th><th>Status</th><th>Data</th><th>Durasi</th><th>Keterangan</th></tr></thead>
-        <tbody>
-          {% for s in sync_logs %}
-          <tr>
-            <td style="font-size:11px;">{{ s.synced_at }}</td>
-            <td><span class="badge {% if s.status == "SUCCESS" %}b-paid{% else if s.status == "SKIPPED" %}b-po{% else %}b-cancel{% endif %}">{{ s.status }}</span></td>
-            <td>{{ s.orders_synced }} order</td>
-            <td>{{ s.duration_ms }}ms</td>
-            <td style="font-size:11px;">{{ s.error_message }}</td>
-          </tr>
+        <label style="margin-top:8px;">Pilih Hak Akses (Permissions) untuk Role Ini:</label>
+        <div class="perm-grid">
+          {% for pm in all_permissions %}
+          <label class="perm-check">
+            <input type="checkbox" name="permissions" value="{{ pm.code }}" class="rf-perm">
+            <div>
+              <div style="font-weight:600;font-size:12.5px;color:var(--text);">{{ pm.label }}</div>
+              <div class="muted" style="font-size:11px;">{{ pm.group }} • <span class="mono">{{ pm.code }}</span></div>
+            </div>
+          </label>
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
+        </div>
 
-  <div class="card">
-    <h2>Audit Trail Aktivitas Terbaru</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Entitas</th></tr></thead>
-        <tbody>
-          {% for a in audit_logs %}
-          <tr>
-            <td style="font-size:11px;">{{ a.created_at }}</td>
-            <td>{{ a.actor_name }}</td>
-            <td><strong>{{ a.action }}</strong></td>
-            <td style="font-size:11px;">{{ a.entity_type }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+          <button type="submit" class="btn">Simpan Role &amp; Hak Akses</button>
+          <button type="button" class="btn btn-secondary" onclick="resetRoleForm()">Reset Form Role Baru</button>
+        </div>
+      </form>
     </div>
+
+    {% else if active_tab == "users" %}
+    <div class="card">
+      <h2>Manajemen User &amp; Penugasan Role</h2>
+      <div class="table-wrap" style="margin-bottom:18px;">
+        <table>
+          <thead><tr><th>Username</th><th>Nama Lengkap</th><th>Role Aktif</th><th>Status</th><th>Ubah Role</th><th>Aksi</th></tr></thead>
+          <tbody>
+            {% for u in users %}
+            <tr>
+              <td class="mono"><strong>{{ u.username }}</strong></td>
+              <td><div>{{ u.full_name }}</div><div class="muted" style="font-size:11px;">{{ u.email }}</div></td>
+              <td><span class="badge b-sent">{{ u.role_name }} ({{ u.role_code }})</span></td>
+              <td>{% if u.is_active %}<span class="badge b-paid">Aktif</span>{% else %}<span class="badge b-unpaid">Nonaktif</span>{% endif %}</td>
+              <td>
+                <form method="post" action="/settings/users/{{ u.id }}/role" style="display:flex;gap:6px;align-items:center;margin:0;">
+                  <select name="role" style="min-width:140px;min-height:36px;padding:4px 8px;">
+                    {% for r in roles %}
+                    <option value="{{ r.code }}" {% if r.code == u.role_code %}selected{% endif %}>{{ r.name }}</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-secondary btn-sm">Ubah</button>
+                </form>
+              </td>
+              <td>
+                {% if u.id != user.id %}
+                <form method="post" action="/settings/users/{{ u.id }}/toggle" style="margin:0;">
+                  <input type="hidden" name="active" value="{% if u.is_active %}0{% else %}1{% endif %}">
+                  <button type="submit" class="btn btn-secondary btn-sm">{% if u.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
+                </form>
+                {% else %}
+                <span class="muted" style="font-size:11.5px;">Akun Anda</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Tambah User Baru</h3>
+      <form method="post" action="/settings/users">
+        <div class="form-row">
+          <div><label>Username *</label><input type="text" name="username" required placeholder="kasir1"></div>
+          <div><label>Nama Lengkap *</label><input type="text" name="full_name" required placeholder="Budi Santoso"></div>
+          <div><label>Email (Opsional)</label><input type="email" name="email" placeholder="budi@perusahaan.co.id"></div>
+          <div><label>Password *</label><input type="password" name="password" required></div>
+          <div>
+            <label>Pilih Role *</label>
+            <select name="role">
+              {% for r in roles %}
+              <option value="{{ r.code }}">{{ r.name }} ({{ r.code }})</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-sm">+ Tambah User Baru</button>
+      </form>
+    </div>
+
+    {% else if active_tab == "backup" %}
+    <div class="card">
+      <h2>Konfigurasi Backup Pihak Ke-3 (Google Sheet Read-Only Mirror)</h2>
+      <form method="post" action="/settings">
+        <input type="hidden" name="section" value="backup">
+        <div class="form-row">
+          <div>
+            <label>Google Sheet Backup ID</label>
+            <input type="text" name="gsheets_backup_spreadsheet_id" value="{{ company.gsheets_backup_spreadsheet_id }}">
+          </div>
+          <div>
+            <label>Interval Sync Otomatis (detik, min 60)</label>
+            <input type="number" min="60" name="gsheets_sync_interval_secs" value="{{ company.gsheets_sync_interval_secs }}">
+          </div>
+        </div>
+        <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="syncEn" name="gsheets_sync_enabled" value="1" {% if company.gsheets_sync_enabled %}checked{% endif %} style="width:auto;min-height:auto;">
+          <label for="syncEn" style="margin:0;cursor:pointer;color:var(--text);">Aktifkan Sinkronisasi Otomatis ke Google Sheet Backup di Background (membutuhkan env <code>GOOGLE_SERVICE_ACCOUNT_JSON</code>)</label>
+        </div>
+        <button type="submit" class="btn">Simpan Konfigurasi Backup</button>
+      </form>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h2>Riwayat Sinkronisasi Backup Google Sheet</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Waktu</th><th>Status</th><th>Data</th><th>Durasi</th><th>Keterangan</th></tr></thead>
+            <tbody>
+              {% for s in sync_logs %}
+              <tr>
+                <td style="font-size:11px;">{{ s.synced_at }}</td>
+                <td><span class="badge {% if s.status == "SUCCESS" %}b-paid{% else if s.status == "SKIPPED" %}b-po{% else %}b-cancel{% endif %}">{{ s.status }}</span></td>
+                <td>{{ s.orders_synced }} order</td>
+                <td>{{ s.duration_ms }}ms</td>
+                <td style="font-size:11px;">{{ s.error_message }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Audit Trail Aktivitas Terbaru</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Entitas</th></tr></thead>
+            <tbody>
+              {% for a in audit_logs %}
+              <tr>
+                <td style="font-size:11px;">{{ a.created_at }}</td>
+                <td>{{ a.actor_name }}</td>
+                <td><strong>{{ a.action }}</strong></td>
+                <td style="font-size:11px;">{{ a.entity_type }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    {% endif %}
   </div>
 </div>
+
+<script>
+function loadRoleIntoForm(btn) {
+  const code = btn.getAttribute('data-code') || '';
+  const name = btn.getAttribute('data-name') || '';
+  const desc = btn.getAttribute('data-desc') || '';
+  const perms = (btn.getAttribute('data-perms') || '').split(',').filter(Boolean);
+  document.getElementById('rfCode').value = code;
+  document.getElementById('rfName').value = name;
+  document.getElementById('rfDesc').value = desc;
+  document.getElementById('roleFormTitle').textContent = 'Edit Hak Akses Role: ' + name + ' (' + code + ')';
+  document.querySelectorAll('.rf-perm').forEach(cb => {
+    cb.checked = perms.includes(cb.value);
+  });
+  document.getElementById('roleForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function resetRoleForm() {
+  document.getElementById('rfCode').value = '';
+  document.getElementById('rfName').value = '';
+  document.getElementById('rfDesc').value = '';
+  document.getElementById('roleFormTitle').textContent = 'Buat Role Baru atau Ubah Hak Akses Role';
+  document.querySelectorAll('.rf-perm').forEach(cb => { cb.checked = false; });
+}
+</script>
 {% endblock %}

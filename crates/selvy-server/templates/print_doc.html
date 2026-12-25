@@ -102,16 +102,24 @@
 
   <div class="sheet-wrap">
     <div class="sheet">
+      {% if company.print_show_letterhead %}
       <div class="kop">
         <div>
           <div class="kop-name">{{ company.company_name }}</div>
           <div class="kop-sub">{{ company.business_desc }}</div>
-          <div class="kop-sub">{{ company.address }} • Telp: {{ company.phone }} • Email: {{ company.email }}</div>
+          <div class="kop-sub">{{ company.address }} • Telp: {{ company.phone }} • Email: {{ company.email }}{% if !company.tax_id.is_empty() %} • NPWP: {{ company.tax_id }}{% endif %}</div>
         </div>
         <div class="doc-badge">
           {% if doc_kind == "QUOTATION" %}PENAWARAN{% else if doc_kind == "DELIVERY" %}SURAT JALAN{% else %}INVOICE{% endif %}
         </div>
       </div>
+      {% else %}
+      <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
+        <div class="doc-badge">
+          {% if doc_kind == "QUOTATION" %}PENAWARAN{% else if doc_kind == "DELIVERY" %}SURAT JALAN{% else %}INVOICE{% endif %}
+        </div>
+      </div>
+      {% endif %}
 
       <div class="meta-grid">
         <div>
@@ -124,7 +132,7 @@
           <div class="meta-row"><span class="meta-lbl">Tanggal</span><span>: {{ company.city }}, {{ doc_date_str }}</span></div>
           {% if doc_kind == "QUOTATION" %}
             <div class="meta-row"><span class="meta-lbl">No. Penawaran</span><span class="mono">: {{ detail.order.quotation_no }}</span></div>
-            <div class="meta-row"><span class="meta-lbl">Perihal</span><span>: Penawaran Harga</span></div>
+            <div class="meta-row"><span class="meta-lbl">Berlaku</span><span>: {{ company.quotation_validity_days }} Hari</span></div>
           {% else if doc_kind == "DELIVERY" %}
             <div class="meta-row"><span class="meta-lbl">No. Surat Jalan</span><span class="mono">: {{ detail.order.do_no.as_deref().unwrap_or("-") }}</span></div>
             <div class="meta-row"><span class="meta-lbl">No. Invoice</span><span class="mono">: {{ detail.order.invoice_no.as_deref().unwrap_or("-") }}</span></div>
@@ -132,6 +140,7 @@
           {% else %}
             <div class="meta-row"><span class="meta-lbl">No. Invoice</span><span class="mono">: {{ detail.order.invoice_no.as_deref().unwrap_or("-") }}</span></div>
             <div class="meta-row"><span class="meta-lbl">No. PO</span><span class="mono">: {{ detail.order.po_number }}</span></div>
+            <div class="meta-row"><span class="meta-lbl">Termin</span><span>: NET {{ company.payment_terms_days }} Hari</span></div>
           {% endif %}
         </div>
       </div>
@@ -199,7 +208,7 @@
       </div>
       {% endif %}
 
-      {% if doc_kind == "INVOICE" %}
+      {% if doc_kind == "INVOICE" && company.print_show_bank_on_invoice %}
       <div class="banks">
         <div style="font-weight:700;margin-bottom:4px;">Pembayaran dapat ditransfer ke rekening berikut:</div>
         {% for b in banks %}
@@ -209,19 +218,26 @@
       {% endif %}
 
       {% if doc_kind == "QUOTATION" %}
-      <p style="margin:14px 0 6px;">Untuk informasi lebih lanjut, hubungi <strong>{{ company.phone }} ({{ company.signatory_name }})</strong>. Atas perhatian dan kerjasamanya, kami ucapkan terima kasih.</p>
+        <p style="margin:14px 0 6px;">Untuk informasi lebih lanjut, hubungi <strong>{{ company.phone }} ({{ company.signatory_name }})</strong>. Atas perhatian dan kerjasamanya, kami ucapkan terima kasih.</p>
+        {% if !company.quotation_notes.is_empty() %}
+        <div style="font-size:11px;color:#475569;margin-top:6px;"><em>Catatan: {{ company.quotation_notes }}</em></div>
+        {% endif %}
       {% else if doc_kind == "DELIVERY" %}
-      <p style="margin:14px 0 6px;">Mohon untuk diterima dengan baik. Atas perhatian dan kerjasamanya, kami ucapkan terima kasih.</p>
+        <p style="margin:14px 0 6px;">{{ company.delivery_notes_default }}</p>
       {% else %}
-      <p style="margin:14px 0 6px;">Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih.</p>
+        <p style="margin:14px 0 6px;">Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih.</p>
+        {% if !company.invoice_notes.is_empty() %}
+        <div style="font-size:11px;color:#475569;margin-top:6px;"><em>Catatan: {{ company.invoice_notes }}</em></div>
+        {% endif %}
       {% endif %}
 
+      {% if company.print_show_signatory %}
       <div class="signs">
         <div class="sign-box">
           <div>{% if doc_kind == "DELIVERY" %}Hormat Kami / Pengirim,{% else %}Hormat kami,{% endif %}</div>
           <div class="sign-space"></div>
           <div><strong>{{ company.signatory_name }}</strong></div>
-          <div style="font-size:11px;color:#64748b;">{{ company.company_name }}</div>
+          <div style="font-size:11px;color:#64748b;">{{ company.signatory_title }} • {{ company.company_name }}</div>
         </div>
         {% if doc_kind == "DELIVERY" %}
         <div class="sign-box">
@@ -231,6 +247,7 @@
         </div>
         {% endif %}
       </div>
+      {% endif %}
 
       {% if doc_kind == "DELIVERY" %}
       <div style="margin-top:18px;font-size:11px;color:#64748b;border-top:1px dashed #cbd5e1;padding-top:8px;">

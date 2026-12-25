@@ -3,7 +3,7 @@ use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use chrono::{Duration, Utc};
 use rand::RngCore;
-use selvy_domain::{User, UserRole};
+use selvy_domain::{ALL_PERMISSIONS, RoleDefinition, User, UserRole};
 use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
@@ -38,6 +38,195 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
+fn sanitize_role_code(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .to_uppercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    cleaned.trim_matches('_').to_string()
+}
+
+fn parse_permissions_json(raw: &str, fallback_role: UserRole) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(raw).unwrap_or_else(|_| fallback_role.default_permissions())
+}
+
+fn user_from_joined_row(r: &sqlx::sqlite::SqliteRow) -> User {
+    let role_code_raw: String = r.get("effective_role_code");
+    let role_code = if role_code_raw.trim().is_empty() {
+        r.get::<String, _>("role")
+    } else {
+        role_code_raw
+    };
+    let role = UserRole::parse(&role_code).unwrap_or(UserRole::Sales);
+    let role_name: Option<String> = r.try_get("role_name").ok().flatten();
+    let perms_json: Option<String> = r.try_get("permissions_json").ok().flatten();
+    let permissions = match perms_json {
+        Some(raw) if !raw.is_empty() => parse_permissions_json(&raw, role),
+        _ => role.default_permissions(),
+    };
+    User {
+        id: r.get("id"),
+        username: r.get("username"),
+        full_name: r.get("full_name"),
+        email: r.get("email"),
+        role,
+        role_code: role_code.clone(),
+        role_name: role_name.unwrap_or(role_code),
+        permissions,
+        is_active: r.get::<i64, _>("is_active") != 0,
+        created_at: r.get("created_at"),
+    }
+}
+
+pub struct RoleRepo;
+
+impl RoleRepo {
+    pub async fn list_roles(pool: &SqlitePool) -> anyhow::Result<Vec<RoleDefinition>> {
+        let rows = sqlx::query(
+            "SELECT code, name, description, is_system, permissions_json, updated_at
+             FROM roles
+             ORDER BY is_system DESC,
+               CASE code
+                 WHEN 'OWNER' THEN 1
+                 WHEN 'MANAGER' THEN 2
+                 WHEN 'SALES' THEN 3
+                 WHEN 'FINANCE' THEN 4
+                 WHEN 'WAREHOUSE' THEN 5
+                 WHEN 'VIEWER' THEN 6
+                 ELSE 10
+               END,
+               name ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let code: String = r.get("code");
+                let perms_raw: String = r.get("permissions_json");
+                let fallback = UserRole::parse(&code).unwrap_or(UserRole::Viewer);
+                RoleDefinition {
+                    code,
+                    name: r.get("name"),
+                    description: r.get("description"),
+                    is_system: r.get::<i64, _>("is_system") != 0,
+                    permissions: parse_permissions_json(&perms_raw, fallback),
+                    updated_at: r.get("updated_at"),
+                }
+            })
+            .collect())
+    }
+
+    pub async fn get_role(pool: &SqlitePool, code: &str) -> anyhow::Result<Option<RoleDefinition>> {
+        let code_norm = sanitize_role_code(code);
+        let row = sqlx::query(
+            "SELECT code, name, description, is_system, permissions_json, updated_at
+             FROM roles WHERE code = ?",
+        )
+        .bind(&code_norm)
+        .fetch_optional(pool)
+        .await?;
+
+        Ok(row.map(|r| {
+            let c: String = r.get("code");
+            let perms_raw: String = r.get("permissions_json");
+            let fallback = UserRole::parse(&c).unwrap_or(UserRole::Viewer);
+            RoleDefinition {
+                code: c,
+                name: r.get("name"),
+                description: r.get("description"),
+                is_system: r.get::<i64, _>("is_system") != 0,
+                permissions: parse_permissions_json(&perms_raw, fallback),
+                updated_at: r.get("updated_at"),
+            }
+        }))
+    }
+
+    pub async fn upsert_role(
+        pool: &SqlitePool,
+        raw_code: &str,
+        name: &str,
+        description: &str,
+        permissions: &[String],
+    ) -> anyhow::Result<RoleDefinition> {
+        let code = sanitize_role_code(raw_code);
+        if code.is_empty() {
+            return Err(anyhow!("Kode role wajib diisi (huruf/angka)"));
+        }
+        let name_clean = name.trim();
+        if name_clean.is_empty() {
+            return Err(anyhow!("Nama role wajib diisi"));
+        }
+
+        let valid_codes: Vec<&str> = ALL_PERMISSIONS.iter().map(|p| p.code).collect();
+        let mut clean_perms: Vec<String> = permissions
+            .iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| valid_codes.contains(&p.as_str()))
+            .collect();
+        clean_perms.sort();
+        clean_perms.dedup();
+
+        // OWNER always retains full access to prevent accidental lockout.
+        if code == "OWNER" {
+            clean_perms = valid_codes.into_iter().map(|s| s.to_string()).collect();
+        }
+
+        let perms_json = serde_json::to_string(&clean_perms)?;
+        let now = Utc::now().to_rfc3339();
+
+        sqlx::query(
+            "INSERT INTO roles (code, name, description, is_system, permissions_json, updated_at)
+             VALUES (?, ?, ?, 0, ?, ?)
+             ON CONFLICT(code) DO UPDATE SET
+               name = excluded.name,
+               description = excluded.description,
+               permissions_json = excluded.permissions_json,
+               updated_at = excluded.updated_at",
+        )
+        .bind(&code)
+        .bind(name_clean)
+        .bind(description.trim())
+        .bind(&perms_json)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+
+        Self::get_role(pool, &code)
+            .await?
+            .ok_or_else(|| anyhow!("Gagal memuat role yang baru disimpan"))
+    }
+
+    pub async fn delete_role(pool: &SqlitePool, code: &str) -> anyhow::Result<()> {
+        let code_norm = sanitize_role_code(code);
+        let Some(role) = Self::get_role(pool, &code_norm).await? else {
+            return Ok(());
+        };
+        if role.is_system {
+            return Err(anyhow!("Role bawaan sistem tidak dapat dihapus"));
+        }
+        let used_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE COALESCE(NULLIF(role_code, ''), role) = ?",
+        )
+        .bind(&code_norm)
+        .fetch_one(pool)
+        .await?;
+        if used_count > 0 {
+            return Err(anyhow!(
+                "Role masih digunakan oleh {used_count} user — pindahkan user terlebih dahulu"
+            ));
+        }
+        sqlx::query("DELETE FROM roles WHERE code = ?")
+            .bind(&code_norm)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+}
+
 pub struct AuthRepo;
 
 impl AuthRepo {
@@ -58,8 +247,8 @@ impl AuthRepo {
         let id = Uuid::new_v4().to_string();
         let password_hash = hash_password(password)?;
         sqlx::query(
-            "INSERT INTO users (id, username, full_name, email, password_hash, role, is_active, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'OWNER', 1, ?, ?)",
+            "INSERT INTO users (id, username, full_name, email, password_hash, role, role_code, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'OWNER', 'OWNER', 1, ?, ?)",
         )
         .bind(&id)
         .bind(username)
@@ -79,8 +268,13 @@ impl AuthRepo {
         password: &str,
     ) -> anyhow::Result<Option<User>> {
         let row = sqlx::query(
-            "SELECT id, username, full_name, email, password_hash, role, is_active, created_at
-             FROM users WHERE username = ? AND is_active = 1",
+            "SELECT u.id, u.username, u.full_name, u.email, u.password_hash, u.role,
+                    COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
+                    r.name AS role_name, r.permissions_json,
+                    u.is_active, u.created_at
+             FROM users u
+             LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
+             WHERE u.username = ? AND u.is_active = 1",
         )
         .bind(username.trim())
         .fetch_optional(pool)
@@ -95,17 +289,7 @@ impl AuthRepo {
             return Ok(None);
         }
 
-        let role_str: String = row.get("role");
-        let role = UserRole::parse(&role_str).unwrap_or(UserRole::Sales);
-        Ok(Some(User {
-            id: row.get("id"),
-            username: row.get("username"),
-            full_name: row.get("full_name"),
-            email: row.get("email"),
-            role,
-            is_active: row.get::<i64, _>("is_active") != 0,
-            created_at: row.get("created_at"),
-        }))
+        Ok(Some(user_from_joined_row(&row)))
     }
 
     pub async fn create_session(
@@ -136,9 +320,13 @@ impl AuthRepo {
         let token_hash = hash_token(token);
         let now = Utc::now().to_rfc3339();
         let row = sqlx::query(
-            "SELECT u.id, u.username, u.full_name, u.email, u.role, u.is_active, u.created_at
+            "SELECT u.id, u.username, u.full_name, u.email, u.role,
+                    COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
+                    r.name AS role_name, r.permissions_json,
+                    u.is_active, u.created_at
              FROM sessions s
              JOIN users u ON u.id = s.user_id
+             LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
              WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1",
         )
         .bind(&token_hash)
@@ -146,18 +334,7 @@ impl AuthRepo {
         .fetch_optional(pool)
         .await?;
 
-        Ok(row.map(|r| {
-            let role_str: String = r.get("role");
-            User {
-                id: r.get("id"),
-                username: r.get("username"),
-                full_name: r.get("full_name"),
-                email: r.get("email"),
-                role: UserRole::parse(&role_str).unwrap_or(UserRole::Sales),
-                is_active: r.get::<i64, _>("is_active") != 0,
-                created_at: r.get("created_at"),
-            }
-        }))
+        Ok(row.as_ref().map(user_from_joined_row))
     }
 
     pub async fn delete_session(pool: &SqlitePool, token: &str) -> anyhow::Result<()> {
@@ -171,27 +348,18 @@ impl AuthRepo {
 
     pub async fn list_users(pool: &SqlitePool) -> anyhow::Result<Vec<User>> {
         let rows = sqlx::query(
-            "SELECT id, username, full_name, email, role, is_active, created_at
-             FROM users ORDER BY created_at ASC",
+            "SELECT u.id, u.username, u.full_name, u.email, u.role,
+                    COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
+                    r.name AS role_name, r.permissions_json,
+                    u.is_active, u.created_at
+             FROM users u
+             LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
+             ORDER BY u.created_at ASC",
         )
         .fetch_all(pool)
         .await?;
 
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let role_str: String = r.get("role");
-                User {
-                    id: r.get("id"),
-                    username: r.get("username"),
-                    full_name: r.get("full_name"),
-                    email: r.get("email"),
-                    role: UserRole::parse(&role_str).unwrap_or(UserRole::Sales),
-                    is_active: r.get::<i64, _>("is_active") != 0,
-                    created_at: r.get("created_at"),
-                }
-            })
-            .collect())
+        Ok(rows.iter().map(user_from_joined_row).collect())
     }
 
     pub async fn create_user(
@@ -202,19 +370,40 @@ impl AuthRepo {
         password: &str,
         role: UserRole,
     ) -> anyhow::Result<User> {
+        Self::create_user_with_role_code(pool, username, full_name, email, password, role.as_str())
+            .await
+    }
+
+    pub async fn create_user_with_role_code(
+        pool: &SqlitePool,
+        username: &str,
+        full_name: &str,
+        email: &str,
+        password: &str,
+        raw_role_code: &str,
+    ) -> anyhow::Result<User> {
+        let role_code = sanitize_role_code(raw_role_code);
+        let role_def = RoleRepo::get_role(pool, &role_code)
+            .await?
+            .ok_or_else(|| anyhow!("Role '{role_code}' tidak ditemukan"))?;
+
+        let legacy_enum = UserRole::parse(&role_code).unwrap_or(UserRole::Sales);
+        let legacy_str = legacy_enum.legacy_column_str();
+
         let now = Utc::now().to_rfc3339();
         let id = Uuid::new_v4().to_string();
         let hash = hash_password(password)?;
         sqlx::query(
-            "INSERT INTO users (id, username, full_name, email, password_hash, role, is_active, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)",
+            "INSERT INTO users (id, username, full_name, email, password_hash, role, role_code, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
         )
         .bind(&id)
         .bind(username.trim())
         .bind(full_name.trim())
         .bind(email.trim())
         .bind(&hash)
-        .bind(role.as_str())
+        .bind(legacy_str)
+        .bind(&role_def.code)
         .bind(&now)
         .bind(&now)
         .execute(pool)
@@ -226,10 +415,36 @@ impl AuthRepo {
             username: username.trim().to_string(),
             full_name: full_name.trim().to_string(),
             email: email.trim().to_string(),
-            role,
+            role: legacy_enum,
+            role_code: role_def.code,
+            role_name: role_def.name,
+            permissions: role_def.permissions,
             is_active: true,
             created_at: now,
         })
+    }
+
+    pub async fn update_user_role(
+        pool: &SqlitePool,
+        user_id: &str,
+        raw_role_code: &str,
+    ) -> anyhow::Result<()> {
+        let role_code = sanitize_role_code(raw_role_code);
+        let role_def = RoleRepo::get_role(pool, &role_code)
+            .await?
+            .ok_or_else(|| anyhow!("Role '{role_code}' tidak ditemukan"))?;
+        let legacy_str = UserRole::parse(&role_def.code)
+            .unwrap_or(UserRole::Sales)
+            .legacy_column_str();
+
+        sqlx::query("UPDATE users SET role = ?, role_code = ?, updated_at = ? WHERE id = ?")
+            .bind(legacy_str)
+            .bind(&role_def.code)
+            .bind(Utc::now().to_rfc3339())
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+        Ok(())
     }
 
     pub async fn toggle_user_active(

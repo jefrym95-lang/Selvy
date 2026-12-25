@@ -5,7 +5,8 @@ use axum::{
 };
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
-    Order, OrderDetail, Product, SyncLog, Unit, User, format_bps_percent, format_idr,
+    Order, OrderDetail, PermissionMeta, Product, RoleDefinition, SyncLog, Unit, User,
+    format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -177,15 +178,28 @@ pub struct ReportsTemplate {
 #[template(path = "settings.html")]
 pub struct SettingsTemplate {
     pub active_nav: &'static str,
+    pub active_tab: String,
     pub user: User,
     pub company: CompanySettings,
     pub banks: Vec<BankAccount>,
+    pub units: Vec<Unit>,
+    pub roles: Vec<RoleDefinition>,
+    pub all_permissions: &'static [PermissionMeta],
     pub users: Vec<User>,
     pub sync_logs: Vec<SyncLog>,
     pub audit_logs: Vec<AuditLog>,
     pub default_tax_pct: String,
     pub default_dp_pct: String,
     pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "docs.html")]
+pub struct DocsTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub roles: Vec<RoleDefinition>,
 }
 
 #[derive(Template)]

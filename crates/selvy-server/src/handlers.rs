@@ -10,13 +10,14 @@ use axum_extra::extract::{
 };
 use chrono::{Datelike, NaiveDate, Utc};
 use selvy_domain::{
-    CreateOrderInput, CreateOrderItemInput, PaymentType, RecordPaymentInput, UserRole,
+    ALL_PERMISSIONS, CreateOrderInput, CreateOrderItemInput, PaymentType, RecordPaymentInput,
     format_date_id, parse_percent_to_bps,
 };
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo,
-    ProductRepo, SettingsRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
-    generate_invoice_pdf, generate_quotation_pdf, sync_backup_to_google_sheets,
+    ProductRepo, RoleRepo, SettingsRepo, SyncLogRepo, export_orders_xlsx,
+    generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf,
+    sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
 
@@ -208,7 +209,7 @@ pub async fn dashboard_page(
 
     HtmlTemplate(DashboardTemplate {
         active_nav: "dashboard",
-        can_view_profit: user.role.can_view_cost_and_profit(),
+        can_view_profit: user.can_view_cost_and_profit(),
         user,
         company,
         overview,
@@ -308,7 +309,7 @@ pub async fn order_create_submit(
     State(state): State<AppState>,
     Form(form): Form<CreateOrderForm>,
 ) -> Response {
-    if !user.role.can_manage_orders() {
+    if !user.can_manage_orders() {
         return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
     }
     let raw_items: Vec<RawFormItem> = match serde_json::from_str(&form.items_json) {
@@ -420,8 +421,8 @@ pub async fn order_detail_page(
 
     HtmlTemplate(OrderDetailTemplate {
         active_nav: "orders",
-        can_view_profit: user.role.can_view_cost_and_profit(),
-        can_record_payment: user.role.can_record_payment(),
+        can_view_profit: user.can_view_cost_and_profit(),
+        can_record_payment: user.can_record_payment(),
         current_tax_pct: bps_to_input_str(detail.order.tax_rate_bps),
         current_dp_pct: bps_to_input_str(detail.order.dp_percent_bps),
         user,
@@ -445,6 +446,13 @@ pub async fn order_mark_sent(
     Path(id): Path<String>,
     Form(form): Form<MarkSentForm>,
 ) -> Response {
+    if !user.can_approve_po() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengirim penawaran",
+        )
+            .into_response();
+    }
     match OrderRepo::mark_quotation_sent(
         &state.pool,
         &id,
@@ -474,6 +482,13 @@ pub async fn order_receive_po(
     Path(id): Path<String>,
     Form(form): Form<ReceivePoForm>,
 ) -> Response {
+    if !user.can_approve_po() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mencatat PO customer",
+        )
+            .into_response();
+    }
     match OrderRepo::record_po_received(
         &state.pool,
         &id,
@@ -506,6 +521,13 @@ pub async fn order_update_terms(
     Path(id): Path<String>,
     Form(form): Form<UpdateTermsForm>,
 ) -> Response {
+    if !user.can_approve_po() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengubah PPN/DP order",
+        )
+            .into_response();
+    }
     let tax_bps = parse_percent_to_bps(&form.tax_percent);
     let dp_bps = parse_percent_to_bps(&form.dp_percent);
     let explicit_dp = form
@@ -549,7 +571,7 @@ pub async fn order_update_delivery(
     Path(id): Path<String>,
     Form(form): Form<DeliveryForm>,
 ) -> Response {
-    if !user.role.can_manage_delivery() {
+    if !user.can_manage_delivery() {
         return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
     }
     match OrderRepo::update_delivery(
@@ -587,10 +609,10 @@ pub async fn order_record_payment(
     Path(id): Path<String>,
     Form(form): Form<PaymentForm>,
 ) -> Response {
-    if !user.role.can_record_payment() {
+    if !user.can_record_payment() {
         return (
             StatusCode::FORBIDDEN,
-            "Hanya Owner/Finance yang dapat mencatat pembayaran",
+            "Role Anda tidak memiliki izin mencatat pembayaran",
         )
             .into_response();
     }
@@ -624,6 +646,13 @@ pub async fn order_cancel(
     Path(id): Path<String>,
     Form(form): Form<CancelForm>,
 ) -> Response {
+    if !user.can_approve_po() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membatalkan order",
+        )
+            .into_response();
+    }
     match OrderRepo::cancel_order(
         &state.pool,
         &id,
@@ -813,8 +842,12 @@ pub async fn customer_price_save(
     State(state): State<AppState>,
     Form(f): Form<CustomerPriceForm>,
 ) -> Response {
-    if !user.role.can_manage_orders() {
-        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    if !user.can_manage_pricing() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengatur harga khusus customer",
+        )
+            .into_response();
     }
     match CustomerPriceRepo::upsert(
         &state.pool,
@@ -847,8 +880,12 @@ pub async fn customer_price_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Response {
-    if !user.role.can_manage_orders() {
-        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    if !user.can_manage_pricing() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus harga khusus customer",
+        )
+            .into_response();
     }
     let _ = CustomerPriceRepo::delete(&state.pool, &id).await;
     Redirect::to("/customers?flash=Harga+khusus+dihapus+(kembali+ke+harga+default+termahal)")
@@ -875,6 +912,13 @@ pub async fn customer_save(
     State(state): State<AppState>,
     Form(f): Form<CustomerForm>,
 ) -> Response {
+    if !user.can_manage_customers() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menambah/mengubah customer",
+        )
+            .into_response();
+    }
     match CustomerRepo::upsert(
         &state.pool,
         f.id.as_deref(),
@@ -925,7 +969,7 @@ pub async fn products_page(
         .unwrap_or_default();
     HtmlTemplate(ProductsTemplate {
         active_nav: "products",
-        can_view_profit: user.role.can_view_cost_and_profit(),
+        can_view_profit: user.can_view_cost_and_profit(),
         user,
         company,
         products,
@@ -952,6 +996,13 @@ pub async fn product_save(
     State(state): State<AppState>,
     Form(f): Form<ProductForm>,
 ) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menambah/mengubah master barang",
+        )
+            .into_response();
+    }
     match ProductRepo::upsert(
         &state.pool,
         f.id.as_deref(),
@@ -1049,7 +1100,7 @@ pub async fn reports_page(
 
     HtmlTemplate(ReportsTemplate {
         active_nav: "reports",
-        can_view_profit: user.role.can_view_cost_and_profit(),
+        can_view_profit: user.can_view_cost_and_profit(),
         user,
         company,
         customers,
@@ -1066,10 +1117,17 @@ pub async fn reports_page(
 }
 
 pub async fn reports_export_xlsx(
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
     Query(q): Query<ReportQuery>,
 ) -> Response {
+    if !user.can_export_reports() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin export laporan Excel",
+        )
+            .into_response();
+    }
     let mode = q.mode.unwrap_or_else(|| "po".to_string());
     let filter = OrderFilter {
         customer_id: q.customer_id.filter(|s| !s.is_empty()),
@@ -1102,24 +1160,62 @@ pub async fn reports_export_xlsx(
     }
 }
 
-// ==================== SETTINGS & GOOGLE SHEETS SYNC ====================
+// ==================== DOCUMENTATION & TUTORIAL ====================
+
+pub async fn docs_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
+    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let roles = RoleRepo::list_roles(&state.pool).await.unwrap_or_default();
+    HtmlTemplate(DocsTemplate {
+        active_nav: "docs",
+        user,
+        company,
+        roles,
+    })
+    .into_response()
+}
+
+// ==================== SETTINGS, RBAC & GOOGLE SHEETS SYNC ====================
+
+#[derive(Deserialize, Default)]
+pub struct SettingsQuery {
+    pub tab: Option<String>,
+    pub flash: Option<String>,
+}
 
 pub async fn settings_page(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
-    Query(q): Query<FlashQuery>,
+    Query(q): Query<SettingsQuery>,
 ) -> Response {
-    if !user.role.can_manage_settings() {
+    if !user.can_access_settings_panel() {
         return (
             StatusCode::FORBIDDEN,
-            "Hanya OWNER yang dapat mengakses Pengaturan",
+            "Role Anda tidak memiliki izin mengakses Pengaturan",
         )
             .into_response();
     }
+    let active_tab = match q.tab.as_deref() {
+        Some("business") | Some("sales") | Some("print") | Some("appearance") | Some("banks")
+        | Some("units") | Some("roles") | Some("users") | Some("backup") => {
+            q.tab.unwrap_or_else(|| "business".to_string())
+        }
+        _ => {
+            if user.can_manage_settings() {
+                "business".to_string()
+            } else {
+                "users".to_string()
+            }
+        }
+    };
+
     let company = SettingsRepo::get_company(&state.pool).await.unwrap();
     let banks = SettingsRepo::list_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
+    let units = SettingsRepo::list_units(&state.pool)
+        .await
+        .unwrap_or_default();
+    let roles = RoleRepo::list_roles(&state.pool).await.unwrap_or_default();
     let users = AuthRepo::list_users(&state.pool).await.unwrap_or_default();
     let sync_logs = SyncLogRepo::list_recent(&state.pool, 15)
         .await
@@ -1130,11 +1226,15 @@ pub async fn settings_page(
 
     HtmlTemplate(SettingsTemplate {
         active_nav: "settings",
+        active_tab,
         default_tax_pct: bps_to_input_str(company.default_tax_rate_bps),
         default_dp_pct: bps_to_input_str(company.default_dp_percent_bps),
         user,
         company,
         banks,
+        units,
+        roles,
+        all_permissions: ALL_PERMISSIONS,
         users,
         sync_logs,
         audit_logs,
@@ -1143,24 +1243,41 @@ pub async fn settings_page(
     .into_response()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct CompanySettingsForm {
-    pub company_name: String,
-    pub business_desc: String,
-    pub address: String,
-    pub city: String,
-    pub phone: String,
-    pub email: String,
-    pub signatory_name: String,
-    pub signatory_title: String,
-    pub quotation_prefix: String,
-    pub invoice_prefix: String,
-    pub do_prefix: String,
-    pub default_tax_percent: String,
-    pub default_dp_percent: String,
-    pub gsheets_backup_spreadsheet_id: String,
+    pub section: Option<String>,
+    pub company_name: Option<String>,
+    pub business_desc: Option<String>,
+    pub address: Option<String>,
+    pub city: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub tax_id: Option<String>,
+    pub website: Option<String>,
+    pub signatory_name: Option<String>,
+    pub signatory_title: Option<String>,
+    pub quotation_prefix: Option<String>,
+    pub invoice_prefix: Option<String>,
+    pub do_prefix: Option<String>,
+    pub default_tax_percent: Option<String>,
+    pub default_dp_percent: Option<String>,
+    pub currency_symbol: Option<String>,
+    pub payment_terms_days: Option<i32>,
+    pub default_price_policy: Option<String>,
+    pub quotation_validity_days: Option<i32>,
+    pub quotation_notes: Option<String>,
+    pub invoice_notes: Option<String>,
+    pub delivery_notes_default: Option<String>,
+    pub print_show_letterhead: Option<String>,
+    pub print_show_bank_on_invoice: Option<String>,
+    pub print_show_signatory: Option<String>,
+    pub print_paper_size: Option<String>,
+    pub ui_density: Option<String>,
+    pub default_unit_code: Option<String>,
+    pub enable_quick_guide: Option<String>,
+    pub gsheets_backup_spreadsheet_id: Option<String>,
     pub gsheets_sync_enabled: Option<String>,
-    pub gsheets_sync_interval_secs: i64,
+    pub gsheets_sync_interval_secs: Option<i64>,
     pub theme_palette: Option<String>,
     pub theme_custom_primary: Option<String>,
 }
@@ -1170,31 +1287,115 @@ pub async fn settings_update(
     State(state): State<AppState>,
     Form(f): Form<CompanySettingsForm>,
 ) -> Response {
-    if !user.role.can_manage_settings() {
-        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    if !user.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengubah pengaturan sistem",
+        )
+            .into_response();
     }
     let mut current = SettingsRepo::get_company(&state.pool).await.unwrap();
-    current.company_name = f.company_name;
-    current.business_desc = f.business_desc;
-    current.address = f.address;
-    current.city = f.city;
-    current.phone = f.phone;
-    current.email = f.email;
-    current.signatory_name = f.signatory_name;
-    current.signatory_title = f.signatory_title;
-    current.quotation_prefix = f.quotation_prefix;
-    current.invoice_prefix = f.invoice_prefix;
-    current.do_prefix = f.do_prefix;
-    current.default_tax_rate_bps = parse_percent_to_bps(&f.default_tax_percent);
-    current.default_dp_percent_bps = parse_percent_to_bps(&f.default_dp_percent);
-    current.gsheets_backup_spreadsheet_id = f.gsheets_backup_spreadsheet_id;
-    current.gsheets_sync_enabled = f.gsheets_sync_enabled.is_some();
-    current.gsheets_sync_interval_secs = f.gsheets_sync_interval_secs.max(60);
+    let section = f.section.as_deref().unwrap_or("all");
+
+    if let Some(v) = f.company_name {
+        current.company_name = v;
+    }
+    if let Some(v) = f.business_desc {
+        current.business_desc = v;
+    }
+    if let Some(v) = f.address {
+        current.address = v;
+    }
+    if let Some(v) = f.city {
+        current.city = v;
+    }
+    if let Some(v) = f.phone {
+        current.phone = v;
+    }
+    if let Some(v) = f.email {
+        current.email = v;
+    }
+    if let Some(v) = f.tax_id {
+        current.tax_id = v;
+    }
+    if let Some(v) = f.website {
+        current.website = v;
+    }
+    if let Some(v) = f.signatory_name {
+        current.signatory_name = v;
+    }
+    if let Some(v) = f.signatory_title {
+        current.signatory_title = v;
+    }
+    if let Some(v) = f.quotation_prefix {
+        current.quotation_prefix = v;
+    }
+    if let Some(v) = f.invoice_prefix {
+        current.invoice_prefix = v;
+    }
+    if let Some(v) = f.do_prefix {
+        current.do_prefix = v;
+    }
+    if let Some(v) = f.default_tax_percent {
+        current.default_tax_rate_bps = parse_percent_to_bps(&v);
+    }
+    if let Some(v) = f.default_dp_percent {
+        current.default_dp_percent_bps = parse_percent_to_bps(&v);
+    }
+    if let Some(v) = f.currency_symbol {
+        current.currency_symbol = v;
+    }
+    if let Some(v) = f.payment_terms_days {
+        current.payment_terms_days = v;
+    }
+    if let Some(v) = f.default_price_policy {
+        current.default_price_policy = v;
+    }
+    if let Some(v) = f.quotation_validity_days {
+        current.quotation_validity_days = v;
+    }
+    if let Some(v) = f.quotation_notes {
+        current.quotation_notes = v;
+    }
+    if let Some(v) = f.invoice_notes {
+        current.invoice_notes = v;
+    }
+    if let Some(v) = f.delivery_notes_default {
+        current.delivery_notes_default = v;
+    }
+    if let Some(v) = f.print_paper_size {
+        current.print_paper_size = v;
+    }
+    if let Some(v) = f.ui_density {
+        current.ui_density = v;
+    }
+    if let Some(v) = f.default_unit_code {
+        current.default_unit_code = v;
+    }
+    if let Some(v) = f.gsheets_backup_spreadsheet_id {
+        current.gsheets_backup_spreadsheet_id = v;
+    }
+    if let Some(v) = f.gsheets_sync_interval_secs {
+        current.gsheets_sync_interval_secs = v.max(60);
+    }
     if let Some(pal) = f.theme_palette {
         current.theme_palette = pal;
     }
     if let Some(hex) = f.theme_custom_primary {
         current.theme_custom_primary = hex;
+    }
+
+    // Checkboxes only update when their section is submitted
+    if section == "print" || section == "all" {
+        current.print_show_letterhead = f.print_show_letterhead.is_some();
+        current.print_show_bank_on_invoice = f.print_show_bank_on_invoice.is_some();
+        current.print_show_signatory = f.print_show_signatory.is_some();
+    }
+    if section == "appearance" || section == "all" {
+        current.enable_quick_guide = f.enable_quick_guide.is_some();
+    }
+    if section == "backup" || section == "all" {
+        current.gsheets_sync_enabled = f.gsheets_sync_enabled.is_some();
     }
 
     let _ = SettingsRepo::update_company(&state.pool, &current).await;
@@ -1206,16 +1407,24 @@ pub async fn settings_update(
         Some(&user.id),
         &user.full_name,
         serde_json::json!({
+            "section": section,
             "default_tax_rate_bps": current.default_tax_rate_bps,
             "default_dp_percent_bps": current.default_dp_percent_bps,
             "theme_palette": current.theme_palette,
-            "gsheets_sync_enabled": current.gsheets_sync_enabled,
+            "ui_density": current.ui_density,
+            "print_paper_size": current.print_paper_size,
         }),
     )
     .await;
 
-    Redirect::to("/settings?flash=Pengaturan+perusahaan,+tema+warna,+PPN/DP+%26+Backup+tersimpan")
-        .into_response()
+    let tab = match section {
+        "business" | "sales" | "print" | "appearance" | "backup" => section,
+        _ => "business",
+    };
+    Redirect::to(&format!(
+        "/settings?tab={tab}&flash=Pengaturan+berhasil+disimpan"
+    ))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1230,10 +1439,10 @@ pub async fn settings_update_theme(
     State(state): State<AppState>,
     Form(f): Form<ThemeForm>,
 ) -> Response {
-    if !user.role.can_manage_settings() {
+    if !user.can_manage_settings() {
         return (
             StatusCode::FORBIDDEN,
-            "Hanya OWNER yang dapat mengubah tema global",
+            "Role Anda tidak memiliki izin mengubah tema global",
         )
             .into_response();
     }
@@ -1246,7 +1455,9 @@ pub async fn settings_update_theme(
     let target = f
         .redirect_to
         .filter(|s| s.starts_with('/'))
-        .unwrap_or_else(|| "/settings?flash=Tema+warna+global+berhasil+diubah".to_string());
+        .unwrap_or_else(|| {
+            "/settings?tab=appearance&flash=Tema+warna+global+berhasil+diubah".to_string()
+        });
     Redirect::to(&target).into_response()
 }
 
@@ -1262,7 +1473,7 @@ pub async fn settings_add_bank(
     State(state): State<AppState>,
     Form(f): Form<BankForm>,
 ) -> Response {
-    if !user.role.can_manage_settings() {
+    if !user.can_manage_settings() {
         return (StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
     let _ = SettingsRepo::create_bank_account(
@@ -1272,7 +1483,95 @@ pub async fn settings_add_bank(
         &f.account_holder,
     )
     .await;
-    Redirect::to("/settings?flash=Rekening+bank+ditambahkan").into_response()
+    Redirect::to("/settings?tab=banks&flash=Rekening+bank+ditambahkan").into_response()
+}
+
+pub async fn settings_delete_bank(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    let _ = SettingsRepo::delete_bank_account(&state.pool, &id).await;
+    Redirect::to("/settings?tab=banks&flash=Rekening+bank+dinonaktifkan").into_response()
+}
+
+#[derive(Deserialize)]
+pub struct UnitForm {
+    pub code: String,
+    pub name: Option<String>,
+}
+
+pub async fn settings_add_unit(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<UnitForm>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    let _ = SettingsRepo::create_unit(&state.pool, &f.code, f.name.as_deref().unwrap_or("")).await;
+    Redirect::to("/settings?tab=units&flash=Satuan+barang+berhasil+disimpan").into_response()
+}
+
+pub async fn settings_save_role(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(pairs): Form<Vec<(String, String)>>,
+) -> Response {
+    if !user.can_manage_users() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengelola Role & Hak Akses",
+        )
+            .into_response();
+    }
+    let mut code = String::new();
+    let mut name = String::new();
+    let mut description = String::new();
+    let mut permissions = Vec::new();
+    for (k, v) in pairs {
+        match k.as_str() {
+            "code" => code = v,
+            "name" => name = v,
+            "description" => description = v,
+            "permissions" => permissions.push(v),
+            _ => {}
+        }
+    }
+    match RoleRepo::upsert_role(&state.pool, &code, &name, &description, &permissions).await {
+        Ok(saved) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "ROLE",
+                &saved.code,
+                "UPSERT_ROLE",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "name": saved.name, "permissions": saved.permissions }),
+            )
+            .await;
+            Redirect::to("/settings?tab=roles&flash=Role+%26+hak+akses+berhasil+disimpan")
+                .into_response()
+        }
+        Err(e) => Redirect::to(&format!("/settings?tab=roles&flash=Error:+{e}")).into_response(),
+    }
+}
+
+pub async fn settings_delete_role(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+) -> Response {
+    if !user.can_manage_users() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match RoleRepo::delete_role(&state.pool, &code).await {
+        Ok(()) => Redirect::to("/settings?tab=roles&flash=Role+kustom+dihapus").into_response(),
+        Err(e) => Redirect::to(&format!("/settings?tab=roles&flash=Error:+{e}")).into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -1289,29 +1588,96 @@ pub async fn settings_create_user(
     State(state): State<AppState>,
     Form(f): Form<CreateUserForm>,
 ) -> Response {
-    if !user.role.can_manage_settings() {
+    if !user.can_manage_users() {
         return (StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
-    let role = UserRole::parse(&f.role).unwrap_or(UserRole::Sales);
-    match AuthRepo::create_user(
+    match AuthRepo::create_user_with_role_code(
         &state.pool,
         &f.username,
         &f.full_name,
         f.email.as_deref().unwrap_or(""),
         &f.password,
-        role,
+        &f.role,
     )
     .await
     {
-        Ok(_) => Redirect::to("/settings?flash=User+baru+berhasil+dibuat").into_response(),
-        Err(e) => Redirect::to(&format!("/settings?flash=Error:+{e}")).into_response(),
+        Ok(created) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "USER",
+                &created.id,
+                "CREATE_USER",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "username": created.username, "role": created.role_code }),
+            )
+            .await;
+            Redirect::to("/settings?tab=users&flash=User+baru+berhasil+dibuat").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/settings?tab=users&flash=Error:+{e}")).into_response(),
     }
+}
+
+#[derive(Deserialize)]
+pub struct UpdateUserRoleForm {
+    pub role: String,
+}
+
+pub async fn settings_update_user_role(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<UpdateUserRoleForm>,
+) -> Response {
+    if !user.can_manage_users() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    if id == user.id && f.role.trim().to_uppercase() != "OWNER" {
+        return Redirect::to(
+            "/settings?tab=users&flash=Error:+Tidak+dapat+menurunkan+role+akun+sendiri",
+        )
+        .into_response();
+    }
+    match AuthRepo::update_user_role(&state.pool, &id, &f.role).await {
+        Ok(()) => {
+            Redirect::to("/settings?tab=users&flash=Role+user+berhasil+diperbarui").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/settings?tab=users&flash=Error:+{e}")).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ToggleUserForm {
+    pub active: String,
+}
+
+pub async fn settings_toggle_user(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<ToggleUserForm>,
+) -> Response {
+    if !user.can_manage_users() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    if id == user.id {
+        return Redirect::to(
+            "/settings?tab=users&flash=Error:+Tidak+dapat+menonaktifkan+akun+sendiri",
+        )
+        .into_response();
+    }
+    let active = f.active == "1" || f.active.eq_ignore_ascii_case("true");
+    let _ = AuthRepo::toggle_user_active(&state.pool, &id, active).await;
+    Redirect::to("/settings?tab=users&flash=Status+user+diperbarui").into_response()
 }
 
 pub async fn trigger_gsheets_sync(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
 ) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     match sync_backup_to_google_sheets(&state.pool).await {
         Ok(log) => {
             let _ = AuditRepo::log(
@@ -1332,9 +1698,11 @@ pub async fn trigger_gsheets_sync(
             } else {
                 format!("Sync+status:+{}+-+{}", log.status, log.error_message)
             };
-            Redirect::to(&format!("/settings?flash={msg}")).into_response()
+            Redirect::to(&format!("/settings?tab=backup&flash={msg}")).into_response()
         }
-        Err(e) => Redirect::to(&format!("/settings?flash=Sync+gagal:+{e}")).into_response(),
+        Err(e) => {
+            Redirect::to(&format!("/settings?tab=backup&flash=Sync+gagal:+{e}")).into_response()
+        }
     }
 }
 

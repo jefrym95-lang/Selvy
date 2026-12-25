@@ -72,18 +72,38 @@ pub fn build_router(state: AppState) -> Router {
         // Reports & Export
         .route("/reports", get(handlers::reports_page))
         .route("/reports/export.xlsx", get(handlers::reports_export_xlsx))
-        // Settings, Global Theme & Backup Google Sheet Sync
+        // Settings, Global Theme, Roles & Backup Google Sheet Sync
         .route(
             "/settings",
             get(handlers::settings_page).post(handlers::settings_update),
         )
         .route("/settings/theme", post(handlers::settings_update_theme))
         .route("/settings/banks", post(handlers::settings_add_bank))
+        .route(
+            "/settings/banks/{id}/delete",
+            post(handlers::settings_delete_bank),
+        )
+        .route("/settings/units", post(handlers::settings_add_unit))
+        .route("/settings/roles", post(handlers::settings_save_role))
+        .route(
+            "/settings/roles/{code}/delete",
+            post(handlers::settings_delete_role),
+        )
         .route("/settings/users", post(handlers::settings_create_user))
+        .route(
+            "/settings/users/{id}/role",
+            post(handlers::settings_update_user_role),
+        )
+        .route(
+            "/settings/users/{id}/toggle",
+            post(handlers::settings_toggle_user),
+        )
         .route(
             "/settings/sync-sheets",
             post(handlers::trigger_gsheets_sync),
         )
+        // Documentation & Interactive User Tutorial
+        .route("/docs", get(handlers::docs_page))
         // REST JSON API v1
         .route("/api/v1/dashboard", get(handlers::api_dashboard))
         .route("/api/v1/orders", get(handlers::api_orders))

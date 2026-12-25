@@ -7,35 +7,107 @@ use crate::DomainError;
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum UserRole {
     Owner,
+    Manager,
     Sales,
     Finance,
     Warehouse,
+    Viewer,
 }
 
 impl UserRole {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Owner => "OWNER",
+            Self::Manager => "MANAGER",
             Self::Sales => "SALES",
             Self::Finance => "FINANCE",
             Self::Warehouse => "WAREHOUSE",
+            Self::Viewer => "VIEWER",
+        }
+    }
+
+    /// Maps extended/custom roles to one of the 4 legacy SQL CHECK constraint values.
+    pub fn legacy_column_str(&self) -> &'static str {
+        match self {
+            Self::Owner => "OWNER",
+            Self::Finance => "FINANCE",
+            Self::Warehouse => "WAREHOUSE",
+            Self::Manager | Self::Sales | Self::Viewer => "SALES",
         }
     }
 
     pub fn parse(s: &str) -> Result<Self, DomainError> {
         match s.trim().to_uppercase().as_str() {
             "OWNER" | "ADMIN" => Ok(Self::Owner),
+            "MANAGER" => Ok(Self::Manager),
             "SALES" => Ok(Self::Sales),
             "FINANCE" => Ok(Self::Finance),
             "WAREHOUSE" => Ok(Self::Warehouse),
+            "VIEWER" | "AUDITOR" => Ok(Self::Viewer),
             other => Err(DomainError::Validation(format!(
                 "Role tidak dikenal: {other}"
             ))),
         }
     }
 
+    pub fn default_permissions(&self) -> Vec<String> {
+        let perms: &[&str] = match self {
+            Self::Owner => &[
+                "dashboard.view",
+                "orders.view",
+                "orders.create",
+                "orders.approve_po",
+                "delivery.manage",
+                "payments.record",
+                "customers.manage",
+                "pricing.manage",
+                "products.manage",
+                "profit.view",
+                "reports.view",
+                "reports.export",
+                "settings.manage",
+                "users.manage",
+            ],
+            Self::Manager => &[
+                "dashboard.view",
+                "orders.view",
+                "orders.create",
+                "orders.approve_po",
+                "delivery.manage",
+                "payments.record",
+                "customers.manage",
+                "pricing.manage",
+                "products.manage",
+                "profit.view",
+                "reports.view",
+                "reports.export",
+            ],
+            Self::Sales => &[
+                "dashboard.view",
+                "orders.view",
+                "orders.create",
+                "orders.approve_po",
+                "customers.manage",
+                "pricing.manage",
+                "products.manage",
+                "reports.view",
+            ],
+            Self::Finance => &[
+                "dashboard.view",
+                "orders.view",
+                "payments.record",
+                "profit.view",
+                "reports.view",
+                "reports.export",
+            ],
+            Self::Warehouse => &["dashboard.view", "orders.view", "delivery.manage"],
+            Self::Viewer => &["dashboard.view", "orders.view", "reports.view"],
+        };
+        perms.iter().map(|s| (*s).to_string()).collect()
+    }
+
     pub fn can_view_cost_and_profit(&self) -> bool {
-        matches!(self, Self::Owner | Self::Finance)
+        matches!(self, Self::Owner | Self::Manager | Self::Finance)
     }
 
     pub fn can_manage_settings(&self) -> bool {
@@ -43,17 +115,100 @@ impl UserRole {
     }
 
     pub fn can_record_payment(&self) -> bool {
-        matches!(self, Self::Owner | Self::Finance)
+        matches!(self, Self::Owner | Self::Manager | Self::Finance)
     }
 
     pub fn can_manage_orders(&self) -> bool {
-        matches!(self, Self::Owner | Self::Sales)
+        matches!(self, Self::Owner | Self::Manager | Self::Sales)
     }
 
     pub fn can_manage_delivery(&self) -> bool {
-        matches!(self, Self::Owner | Self::Sales | Self::Warehouse)
+        matches!(
+            self,
+            Self::Owner | Self::Manager | Self::Sales | Self::Warehouse
+        )
     }
 }
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct PermissionMeta {
+    pub code: &'static str,
+    pub label: &'static str,
+    pub group: &'static str,
+}
+
+pub const ALL_PERMISSIONS: &[PermissionMeta] = &[
+    PermissionMeta {
+        code: "dashboard.view",
+        label: "Lihat Dashboard & Ringkasan KPI",
+        group: "Dashboard",
+    },
+    PermissionMeta {
+        code: "orders.view",
+        label: "Lihat Daftar Order & Cetak A4/PDF",
+        group: "Penjualan & Order",
+    },
+    PermissionMeta {
+        code: "orders.create",
+        label: "Buat Penawaran Baru (SO)",
+        group: "Penjualan & Order",
+    },
+    PermissionMeta {
+        code: "orders.approve_po",
+        label: "Kirim Penawaran, Terima PO, Atur PPN/DP & Batal",
+        group: "Penjualan & Order",
+    },
+    PermissionMeta {
+        code: "delivery.manage",
+        label: "Kelola Pengiriman & Surat Jalan (DO)",
+        group: "Gudang & Logistik",
+    },
+    PermissionMeta {
+        code: "payments.record",
+        label: "Catat Pembayaran (DP / Termin / Pelunasan)",
+        group: "Keuangan",
+    },
+    PermissionMeta {
+        code: "profit.view",
+        label: "Lihat Harga Beli (HPP), Profit & Margin",
+        group: "Keuangan",
+    },
+    PermissionMeta {
+        code: "customers.manage",
+        label: "Tambah & Edit Master Customer",
+        group: "Master Data",
+    },
+    PermissionMeta {
+        code: "pricing.manage",
+        label: "Atur Harga Khusus per Customer",
+        group: "Master Data",
+    },
+    PermissionMeta {
+        code: "products.manage",
+        label: "Tambah & Edit Master Barang & Satuan",
+        group: "Master Data",
+    },
+    PermissionMeta {
+        code: "reports.view",
+        label: "Lihat Laporan Penjualan & Piutang",
+        group: "Laporan",
+    },
+    PermissionMeta {
+        code: "reports.export",
+        label: "Export Laporan ke Excel (.xlsx)",
+        group: "Laporan",
+    },
+    PermissionMeta {
+        code: "settings.manage",
+        label: "Kelola Pengaturan Bisnis, Tema, Cetak & Backup",
+        group: "Administrasi",
+    },
+    PermissionMeta {
+        code: "users.manage",
+        label: "Kelola User, Role & Matriks Hak Akses",
+        group: "Administrasi",
+    },
+];
 
 impl fmt::Display for UserRole {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

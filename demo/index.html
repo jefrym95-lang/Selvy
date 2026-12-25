@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="cobalt-navy">
+<html lang="id" data-theme="cobalt-navy" data-density="comfortable">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Selvy — CV. Krisna Karya Mandiri</title>
-  <meta name="description" content="Selvy Sales, Order, Delivery & Invoicing System untuk CV. Krisna Karya Mandiri.">
+  <title>CV. Krisna Karya Mandiri — Sistem Operasional Penjualan</title>
+  <meta name="description" content="Sistem Manajemen Penawaran, PO, Surat Jalan, Invoice & Keuangan untuk CV. Krisna Karya Mandiri.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -51,6 +51,9 @@
     html[data-theme="amber-industrial"] { --primary: #b45309; --primary-hover: #92400e; --primary-soft: #fffbeb; --sidebar: #18181b; --sidebar-border: #27272a; }
     html[data-theme="crimson-steel"] { --primary: #be123c; --primary-hover: #9f1239; --primary-soft: #fff1f2; --sidebar: #0f172a; --sidebar-border: #1e293b; }
     html[data-theme="slate-mono"] { --primary: #334155; --primary-hover: #1e293b; --primary-soft: #f1f5f9; --sidebar: #09090b; --sidebar-border: #27272a; }
+    html[data-density="compact"] .card { padding: 14px 16px; margin-bottom: 12px; }
+    html[data-density="compact"] th, html[data-density="compact"] td { padding: 6px 9px; font-size: 12.5px; }
+    html[data-density="compact"] .kpi-card { padding: 12px 14px; }
 
     *, *::before, *::after { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
@@ -74,18 +77,25 @@
     }
     .login-right { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .login-card {
-      width: 100%; max-width: 396px; background: var(--surface); border: 1px solid var(--border);
-      border-radius: 14px; padding: 32px; box-shadow: var(--shadow-md);
+      width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 30px; box-shadow: var(--shadow-md);
     }
     .feature-item {
       display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; color: #cbd5e1;
       padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--sidebar-border);
     }
+    .role-pill-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .role-pill {
+      padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: var(--surface-subtle); font-size: 11.5px; font-weight: 600; color: var(--text-secondary);
+      cursor: pointer; font-family: inherit;
+    }
+    .role-pill:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 
     /* App Shell */
     .layout { display: flex; min-height: 100vh; max-width: 100%; overflow-x: clip; }
     .sidebar {
-      width: 260px; background: var(--sidebar); color: #e2e8f0;
+      width: 262px; background: var(--sidebar); color: #e2e8f0;
       display: flex; flex-direction: column; flex-shrink: 0; padding: 20px 14px;
       position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--sidebar-border);
       z-index: 40; transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
@@ -99,8 +109,8 @@
       display: flex; align-items: center; justify-content: center;
       font-family: var(--font-display); font-weight: 800; font-size: 16px; flex-shrink: 0;
     }
-    .brand-title { font-family: var(--font-display); font-size: 16px; font-weight: 800; color: #fff; line-height: 1.2; }
-    .brand-sub { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+    .brand-title { font-family: var(--font-display); font-size: 15px; font-weight: 800; color: #fff; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 174px; }
+    .brand-sub { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 174px; }
     .nav { display: flex; flex-direction: column; gap: 4px; }
     .nav button {
       width: 100%; text-align: left; background: none; border: none; cursor: pointer;
@@ -207,6 +217,38 @@
       font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
 
+    .settings-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; align-items: start; }
+    .settings-nav {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 8px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 76px;
+    }
+    .settings-nav button {
+      width: 100%; text-align: left; border: none; background: transparent; cursor: pointer; font-family: inherit;
+      display: flex; align-items: center; min-height: 40px; padding: 8px 12px;
+      border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 13px; font-weight: 600;
+      transition: background 0.15s, color 0.15s;
+    }
+    .settings-nav button:hover { background: var(--surface-subtle); color: var(--text); }
+    .settings-nav button.active { background: var(--primary); color: #fff; }
+    .settings-panel { min-width: 0; max-width: 100%; }
+
+    .perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; margin-top: 8px; }
+    .perm-check {
+      display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; margin: 0;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .perm-check:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .perm-check input { width: auto; min-height: auto; margin-top: 3px; }
+
+    .docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+    .doc-step-card {
+      display: flex; align-items: flex-start; gap: 12px; padding: 14px;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
+    }
+    .doc-step-card strong { display: block; font-size: 13.5px; color: var(--text); margin-bottom: 4px; }
+    .doc-step-card p { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+
     .swatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; }
     .swatch-btn {
       width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
@@ -241,14 +283,15 @@
     .bar-track { height: 7px; background: var(--surface-subtle); border-radius: 99px; overflow: hidden; min-width: 72px; }
     .bar-fill { height: 100%; background: var(--primary); border-radius: 99px; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
-    .tab { min-height: 36px; padding: 6px 13px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); font-family: inherit; }
+    .tab { min-height: 36px; padding: 6px 13px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); font-family: inherit; text-decoration: none; display: inline-flex; align-items: center; }
     .tab:hover { background: var(--surface-subtle); color: var(--text); }
     .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
     label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; }
-    input, select { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13.5px; font-family: inherit; background: var(--surface); color: var(--text); }
-    input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(3, 105, 161, 0.14); }
+    input, select, textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13.5px; font-family: inherit; background: var(--surface); color: var(--text); }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(3, 105, 161, 0.14); }
     .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; margin-bottom: 12px; }
+    .helper { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
     .muted { color: var(--muted); }
     .flash { background: var(--ok-soft); border: 1px solid var(--ok-border); color: #065f46; padding: 11px 15px; border-radius: var(--radius-sm); margin-bottom: 18px; font-weight: 500; font-size: 13px; }
 
@@ -286,6 +329,9 @@
       .main { padding: 16px 14px; }
       .grid-2 { grid-template-columns: 1fr; }
       .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .settings-shell { grid-template-columns: 1fr; }
+      .settings-nav { position: static; flex-direction: row; overflow-x: auto; white-space: nowrap; }
+      .settings-nav button { width: auto; flex-shrink: 0; }
       .hide-sm { display: none; }
     }
     @media (max-width: 560px) {
@@ -294,7 +340,7 @@
       .card { padding: 14px; }
       th, td { padding: 8px; font-size: 12px; }
       .kpi-val { font-size: 20px; }
-      input, select { font-size: 16px; }
+      input, select, textarea { font-size: 16px; }
     }
   </style>
 </head>
@@ -318,12 +364,88 @@ const PALETTES = [
   { id: 'slate-mono', name: 'Slate Mono', desc: 'Minimalis Monokrom', dots: ['#09090b', '#334155', '#f1f5f9'] },
 ];
 
-let activeTheme = localStorage.getItem('selvy_theme') || 'cobalt-navy';
-let customPrimaryHex = localStorage.getItem('selvy_custom_hex') || '#0369a1';
-let guideDismissed = localStorage.getItem('selvy_guide_dismissed') === '1';
-let isLoggedIn = sessionStorage.getItem('selvy_auth') === '1';
+const ALL_PERMS = [
+  { code: 'dashboard.view', label: 'Lihat Dashboard & Ringkasan KPI', group: 'Dashboard' },
+  { code: 'orders.view', label: 'Lihat Daftar Order & Cetak A4/PDF', group: 'Penjualan & Order' },
+  { code: 'orders.create', label: 'Buat Penawaran Baru (SO)', group: 'Penjualan & Order' },
+  { code: 'orders.approve_po', label: 'Kirim Penawaran, Terima PO, PPN/DP & Batal', group: 'Penjualan & Order' },
+  { code: 'delivery.manage', label: 'Kelola Pengiriman & Surat Jalan (DO)', group: 'Gudang & Logistik' },
+  { code: 'payments.record', label: 'Catat Pembayaran (DP / Termin / Pelunasan)', group: 'Keuangan' },
+  { code: 'profit.view', label: 'Lihat Harga Beli (HPP), Profit & Margin', group: 'Keuangan' },
+  { code: 'customers.manage', label: 'Tambah & Edit Master Customer', group: 'Master Data' },
+  { code: 'pricing.manage', label: 'Atur Harga Khusus per Customer', group: 'Master Data' },
+  { code: 'products.manage', label: 'Tambah & Edit Master Barang & Satuan', group: 'Master Data' },
+  { code: 'reports.view', label: 'Lihat Laporan Penjualan & Piutang', group: 'Laporan' },
+  { code: 'reports.export', label: 'Export Laporan ke Excel (.xlsx)', group: 'Laporan' },
+  { code: 'settings.manage', label: 'Kelola Pengaturan Bisnis, Tema, Cetak & Backup', group: 'Administrasi' },
+  { code: 'users.manage', label: 'Kelola User, Role & Matriks Hak Akses', group: 'Administrasi' },
+];
+
+const ROLES = [
+  {
+    code: 'OWNER', name: 'Owner / Super Admin', is_system: true,
+    desc: 'Akses penuh seluruh modul, profit/HPP, pengaturan bisnis, tema warna, backup, serta manajemen user & role.',
+    perms: ALL_PERMS.map(p => p.code)
+  },
+  {
+    code: 'MANAGER', name: 'Manager Operasional', is_system: true,
+    desc: 'Kelola penuh operasional penjualan, harga khusus customer, pengiriman, pembayaran, laporan & profit tanpa ubah role sistem.',
+    perms: ['dashboard.view','orders.view','orders.create','orders.approve_po','delivery.manage','payments.record','customers.manage','pricing.manage','products.manage','profit.view','reports.view','reports.export']
+  },
+  {
+    code: 'SALES', name: 'Admin Penjualan / Sales', is_system: true,
+    desc: 'Buat penawaran, input PO, kelola customer, harga khusus & katalog barang. Tidak melihat HPP/Profit atau catat pembayaran.',
+    perms: ['dashboard.view','orders.view','orders.create','orders.approve_po','customers.manage','pricing.manage','products.manage','reports.view']
+  },
+  {
+    code: 'FINANCE', name: 'Finance & Piutang', is_system: true,
+    desc: 'Pantau invoice, catat pembayaran DP/termin/lunas, analisa HPP/profit, dan export laporan Excel.',
+    perms: ['dashboard.view','orders.view','payments.record','profit.view','reports.view','reports.export']
+  },
+  {
+    code: 'WAREHOUSE', name: 'Gudang & Pengiriman', is_system: true,
+    desc: 'Akses daftar order, cetak Surat Jalan (DO), dan perbarui status pengiriman serta nama penerima barang.',
+    perms: ['dashboard.view','orders.view','delivery.manage']
+  },
+  {
+    code: 'VIEWER', name: 'Auditor / Read-Only', is_system: true,
+    desc: 'Hanya melihat Dashboard, Order, Laporan dan mencetak dokumen tanpa izin mengubah data.',
+    perms: ['dashboard.view','orders.view','reports.view']
+  },
+];
+
+const ACCOUNTS = [
+  { username: 'admin', full_name: 'Admin', email: 'admin@kkm.co.id', role_code: 'OWNER', active: true },
+  { username: 'manager', full_name: 'Rina Wijaya', email: 'rina@kkm.co.id', role_code: 'MANAGER', active: true },
+  { username: 'sales', full_name: 'Dika Pratama', email: 'dika@kkm.co.id', role_code: 'SALES', active: true },
+  { username: 'finance', full_name: 'Sari Lestari', email: 'sari@kkm.co.id', role_code: 'FINANCE', active: true },
+  { username: 'gudang', full_name: 'Budi Santoso', email: 'budi@kkm.co.id', role_code: 'WAREHOUSE', active: true },
+  { username: 'auditor', full_name: 'Hendra Saputra', email: 'hendra@kkm.co.id', role_code: 'VIEWER', active: true },
+];
+
+const UNITS = [
+  { code: 'PCS', name: 'Pieces / Buah' },
+  { code: 'DRUM', name: 'Drum (200 Liter)' },
+  { code: 'PAIL', name: 'Pail (20 Liter)' },
+  { code: 'LITER', name: 'Liter' },
+  { code: 'SET', name: 'Set / Paket' },
+  { code: 'UNIT', name: 'Unit' },
+  { code: 'BOX', name: 'Box / Dus' },
+];
+
+let activeTheme = localStorage.getItem('app_theme') || 'cobalt-navy';
+let customPrimaryHex = localStorage.getItem('app_custom_hex') || '#0369a1';
+let uiDensity = localStorage.getItem('app_density') || 'comfortable';
+let guideDismissed = localStorage.getItem('app_guide_dismissed') === '1';
+let activeUser = null;
+try {
+  const savedU = sessionStorage.getItem('app_auth_user');
+  if (savedU) activeUser = JSON.parse(savedU);
+} catch (e) {}
+
 let loginError = '';
 let currentPage = 'dashboard';
+let settingsTab = 'business';
 let selYear = 2026;
 let selMonth = 8;
 let orderFilter = 'ALL';
@@ -332,6 +454,15 @@ let custSearch = '';
 let prodSearch = '';
 let reportMode = 'po';
 let flashMsg = '';
+
+function getUserRoleDef() {
+  const code = activeUser?.role_code || 'OWNER';
+  return ROLES.find(r => r.code === code) || ROLES[0];
+}
+function hasPerm(perm) {
+  const r = getUserRoleDef();
+  return r.code === 'OWNER' || r.perms.includes(perm);
+}
 
 function applyTheme(palette, hex) {
   activeTheme = palette || 'cobalt-navy';
@@ -345,20 +476,30 @@ function applyTheme(palette, hex) {
     document.documentElement.style.removeProperty('--primary-hover');
   }
   try {
-    localStorage.setItem('selvy_theme', activeTheme);
-    localStorage.setItem('selvy_custom_hex', customPrimaryHex);
+    localStorage.setItem('app_theme', activeTheme);
+    localStorage.setItem('app_custom_hex', customPrimaryHex);
   } catch (e) {}
 }
+function applyDensity(d) {
+  uiDensity = d === 'compact' ? 'compact' : 'comfortable';
+  document.documentElement.dataset.density = uiDensity;
+  try { localStorage.setItem('app_density', uiDensity); } catch (e) {}
+}
 applyTheme(activeTheme, customPrimaryHex);
+applyDensity(uiDensity);
 
 function selectTheme(palette, hex) {
   applyTheme(palette, hex);
   showFlash('Tema warna global berhasil diperbarui.');
 }
+function selectDensity(d) {
+  applyDensity(d);
+  showFlash('Kepadatan tampilan berhasil diperbarui.');
+}
 
 function dismissGuide() {
   guideDismissed = true;
-  try { localStorage.setItem('selvy_guide_dismissed', '1'); } catch (e) {}
+  try { localStorage.setItem('app_guide_dismissed', '1'); } catch (e) {}
   render();
 }
 
@@ -426,29 +567,56 @@ function noopSubmit(e, msg, close = false) {
   showFlash(msg);
 }
 
+function quickFillAccount(uname) {
+  const uEl = document.getElementById('loginUser');
+  const pEl = document.getElementById('loginPass');
+  if (uEl) uEl.value = uname;
+  if (pEl) pEl.value = 'admin';
+}
+
 function doLogin(e) {
   e.preventDefault();
-  const u = document.getElementById('loginUser').value.trim();
+  const u = document.getElementById('loginUser').value.trim().toLowerCase();
   const p = document.getElementById('loginPass').value;
-  if (u === 'admin' && p === 'admin') {
-    sessionStorage.setItem('selvy_auth', '1');
-    isLoggedIn = true;
+  const matched = ACCOUNTS.find(a => a.username === u);
+  if (matched && (p === 'admin' || p === u)) {
+    activeUser = { ...matched };
+    sessionStorage.setItem('app_auth_user', JSON.stringify(activeUser));
     loginError = '';
+    currentPage = 'dashboard';
     render();
   } else {
-    loginError = 'Username atau password salah. Gunakan admin / admin.';
+    loginError = 'Username atau password salah. Gunakan admin / admin (atau pilih akun role di bawah).';
     render();
   }
 }
 
+function switchPreviewRole(roleCode) {
+  const acc = ACCOUNTS.find(a => a.role_code === roleCode);
+  if (acc) {
+    activeUser = { ...acc };
+  } else {
+    activeUser = { ...activeUser, role_code: roleCode };
+  }
+  sessionStorage.setItem('app_auth_user', JSON.stringify(activeUser));
+  if (currentPage === 'settings' && !hasPerm('settings.manage') && !hasPerm('users.manage')) {
+    currentPage = 'dashboard';
+  }
+  showFlash(`Beralih ke akun ${activeUser.full_name} (${getUserRoleDef().name}).`);
+}
+
 function doLogout() {
-  sessionStorage.removeItem('selvy_auth');
-  isLoggedIn = false;
+  sessionStorage.removeItem('app_auth_user');
+  activeUser = null;
   flashMsg = '';
   render();
 }
 
 function nav(page) {
+  if (page === 'settings' && !hasPerm('settings.manage') && !hasPerm('users.manage')) {
+    showFlash('Role Anda saat ini tidak memiliki izin membuka Pengaturan.');
+    return;
+  }
   currentPage = page;
   flashMsg = '';
   closeSidebarMobile();
@@ -457,7 +625,7 @@ function nav(page) {
 
 function render() {
   const root = document.getElementById('root');
-  if (!isLoggedIn) {
+  if (!activeUser) {
     root.innerHTML = renderLogin();
     return;
   }
@@ -465,14 +633,15 @@ function render() {
 }
 
 function renderLogin() {
+  const compInit = (D.company.company_name || 'K').trim().charAt(0).toUpperCase();
   return `
   <div class="login-split">
     <section class="login-left">
       <div style="display:flex;align-items:center;gap:12px;">
-        <div class="brand-mark" style="width:40px;height:40px;font-size:18px;">S</div>
+        <div class="brand-mark" style="width:40px;height:40px;font-size:18px;">${esc(compInit)}</div>
         <div>
-          <div style="font-family:var(--font-display);font-weight:800;font-size:17px;">SELVY</div>
-          <div style="font-size:12px;color:#94a3b8;">${esc(D.company.company_name)}</div>
+          <div style="font-family:var(--font-display);font-weight:800;font-size:17px;">${esc(D.company.company_name)}</div>
+          <div style="font-size:12px;color:#94a3b8;">Sistem Operasional Penjualan &amp; Keuangan</div>
         </div>
       </div>
       <div>
@@ -484,16 +653,16 @@ function renderLogin() {
         </p>
         <div style="display:grid;gap:12px;max-width:420px;">
           <div class="feature-item">✓ Harga khusus per customer dengan fallback otomatis harga tertinggi</div>
+          <div class="feature-item">✓ Pengaturan bisnis lengkap + Role &amp; Hak Akses granular per divisi</div>
           <div class="feature-item">✓ Cetak A4 &amp; PDF Surat Penawaran, Surat Jalan (DO) &amp; Invoice</div>
-          <div class="feature-item">✓ Kalkulasi HPP, PPN &amp; DP presisi + Backup Mirror Google Sheet</div>
         </div>
       </div>
       <div style="font-size:12px;color:#64748b;">${esc(D.company.company_name)} • ${esc(D.company.city)}</div>
     </section>
     <section class="login-right">
       <div class="login-card">
-        <h1 style="font-size:22px;margin-bottom:6px;">Masuk ke Selvy</h1>
-        <p class="subtitle" style="margin:0 0 22px;">${esc(D.company.company_name)}</p>
+        <h1 style="font-size:22px;margin-bottom:6px;">Masuk ke Akun Anda</h1>
+        <p class="subtitle" style="margin:0 0 20px;">${esc(D.company.company_name)}</p>
         ${loginError ? `<div style="background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger);padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:14px;">${esc(loginError)}</div>` : ''}
         <form onsubmit="doLogin(event)">
           <label for="loginUser">Username</label>
@@ -502,17 +671,27 @@ function renderLogin() {
           <input id="loginPass" type="password" required value="admin" placeholder="••••••••" style="margin-bottom:16px;">
           <button type="submit" class="btn" style="width:100%;min-height:44px;font-size:14px;">Masuk ke Dashboard</button>
         </form>
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <div class="muted" style="font-size:11.5px;font-weight:600;">Pilih Cepat Akun Berdasarkan Role (Password: <code>admin</code>):</div>
+          <div class="role-pill-grid">
+            ${ACCOUNTS.map(a => `<button type="button" class="role-pill" onclick="quickFillAccount('${a.username}')">${esc(a.full_name)} (${a.role_code})</button>`).join('')}
+          </div>
+        </div>
       </div>
     </section>
   </div>`;
 }
 
 function renderShell(content) {
+  const roleDef = getUserRoleDef();
+  const userInit = (activeUser.full_name || 'A').trim().charAt(0).toUpperCase();
   const navBtn = (id, label, icon) => `
     <button class="${currentPage===id?'active':''}" onclick="nav('${id}')">
       ${icon}<span>${label}</span>
     </button>`;
   const gearSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+  const bookSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
+  const canSettings = hasPerm('settings.manage') || hasPerm('users.manage');
 
   return `
   <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar()"></div>
@@ -520,9 +699,9 @@ function renderShell(content) {
   <div class="layout">
     <aside class="sidebar" id="appSidebar" aria-label="Navigasi Utama">
       <div class="brand">
-        <div class="brand-mark">S</div>
+        <div class="brand-mark">${esc(userInit)}</div>
         <div style="min-width:0;">
-          <div class="brand-title">SELVY</div>
+          <div class="brand-title">${esc(activeUser.full_name)}</div>
           <div class="brand-sub">${esc(D.company.company_name)}</div>
         </div>
       </div>
@@ -531,15 +710,16 @@ function renderShell(content) {
         ${navBtn('orders', 'Prospek &amp; Order', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>')}
         ${navBtn('customers', 'Customer &amp; Harga Khusus', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>')}
         ${navBtn('products', 'Master Barang', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>')}
-        ${navBtn('reports', 'Laporan &amp; Export', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>')}
-        ${navBtn('settings', 'Pengaturan &amp; Tema', gearSvg)}
+        ${hasPerm('reports.view') ? navBtn('reports', 'Laporan &amp; Export', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>') : ''}
+        ${navBtn('docs', 'Dokumentasi &amp; Tutorial', bookSvg)}
+        ${canSettings ? navBtn('settings', 'Pengaturan &amp; Hak Akses', gearSvg) : ''}
       </nav>
       <div class="sidebar-foot">
         <div class="user-chip">
-          <div class="user-avatar">A</div>
+          <div class="user-avatar">${esc(userInit)}</div>
           <div style="min-width:0;">
-            <div style="color:#f8fafc;font-weight:600;">Admin</div>
-            <div style="font-size:11px;color:#94a3b8;">OWNER</div>
+            <div style="color:#f8fafc;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(activeUser.full_name)}</div>
+            <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(roleDef.name)}</div>
           </div>
         </div>
         <button onclick="doLogout()" class="btn btn-secondary btn-sm" style="width:100%;background:rgba(255,255,255,0.06);color:#e2e8f0;border-color:#334155;">Keluar</button>
@@ -553,15 +733,16 @@ function renderShell(content) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div style="min-width:0;">
-            <div style="font-family:var(--font-display);font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">ADMIN — ${esc(D.company.company_name)}</div>
-            <div class="hide-sm" style="font-size:11.5px;color:var(--muted);">Sistem Manajemen Penawaran, PO, Pengiriman &amp; Invoice</div>
+            <div style="font-family:var(--font-display);font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(D.company.company_name)}</div>
+            <div class="hide-sm" style="font-size:11.5px;color:var(--muted);">${esc(activeUser.full_name)} • ${esc(roleDef.name)}</div>
           </div>
         </div>
         <div class="header-actions">
-          <button class="btn btn-sm" onclick="openNewOrderModal()">+ Penawaran</button>
-          <button class="btn btn-secondary btn-sm" onclick="nav('settings')" aria-label="Pengaturan Global dan Tema Warna" title="Pengaturan Global, Warna Tema, PPN/DP &amp; Backup">
-            ${gearSvg}<span class="hide-sm">Pengaturan</span>
+          ${hasPerm('orders.create') ? `<button class="btn btn-sm" onclick="openNewOrderModal()">+ Penawaran</button>` : ''}
+          <button class="btn btn-secondary btn-sm" onclick="nav('docs')" aria-label="Dokumentasi dan Tutorial" title="Dokumentasi &amp; Tutorial Penggunaan">
+            ${bookSvg}<span class="hide-sm">Tutorial</span>
           </button>
+          ${canSettings ? `<button class="btn btn-secondary btn-sm" onclick="nav('settings')" aria-label="Pengaturan Global dan Hak Akses" title="Pengaturan Global, Warna Tema, Cetak, Role &amp; Backup">${gearSvg}<span class="hide-sm">Pengaturan</span></button>` : ''}
         </div>
       </header>
 
@@ -579,11 +760,13 @@ function renderPageContent() {
   if (currentPage === 'customers') return renderCustomers();
   if (currentPage === 'products') return renderProducts();
   if (currentPage === 'reports') return renderReports();
+  if (currentPage === 'docs') return renderDocs();
   if (currentPage === 'settings') return renderSettings();
   return '';
 }
 
 function renderDashboard() {
+  const canProfit = hasPerm('profit.view');
   const curYM = `${selYear}-${String(selMonth).padStart(2,'0')}`;
   const prevY = selMonth === 1 ? selYear - 1 : selYear;
   const prevM = selMonth === 1 ? 12 : selMonth - 1;
@@ -636,7 +819,7 @@ function renderDashboard() {
     const hProf = m.prof > 0 ? Math.max(2, Math.round((m.prof * 125) / maxRev)) : 0;
     return `<g>
       <rect x="${x}" y="${150-hRev}" width="22" height="${hRev}" rx="4" style="fill:var(--primary);"><title>${m.lbl} Penjualan: ${idr(m.rev)}</title></rect>
-      <rect x="${x+25}" y="${150-hProf}" width="16" height="${hProf}" rx="4" style="fill:var(--ok);"><title>${m.lbl} Profit: ${idr(m.prof)}</title></rect>
+      ${canProfit ? `<rect x="${x+25}" y="${150-hProf}" width="16" height="${hProf}" rx="4" style="fill:var(--ok);"><title>${m.lbl} Profit: ${idr(m.prof)}</title></rect>` : ''}
       <text x="${x+18}" y="170" text-anchor="middle" font-size="11" fill="#64748b" font-family="Inter, sans-serif">${m.lbl}</text>
     </g>`;
   }).join('');
@@ -644,15 +827,15 @@ function renderDashboard() {
   return `
     <div class="topbar">
       <div>
-        <h1>Dashboard Overview</h1>
-        <div class="subtitle">Periode Bulan ${selMonth}/${selYear} • ${esc(D.company.company_name)}</div>
+        <h1>Halo, ${esc(activeUser.full_name)}</h1>
+        <div class="subtitle">Dashboard Periode Bulan ${selMonth}/${selYear} • ${esc(D.company.company_name)}</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <select onchange="selMonth=Number(this.value);render()" style="width:auto;" aria-label="Bulan">
           ${MONTHS.map((m,i)=>`<option value="${i+1}" ${i+1===selMonth?'selected':''}>${m}</option>`).join('')}
         </select>
         <input type="number" value="${selYear}" style="width:86px;" onchange="selYear=Number(this.value);render()" aria-label="Tahun">
-        <button class="btn" onclick="openNewOrderModal()">+ Penawaran Baru</button>
+        ${hasPerm('orders.create') ? `<button class="btn" onclick="openNewOrderModal()">+ Penawaran Baru</button>` : ''}
       </div>
     </div>
 
@@ -660,8 +843,8 @@ function renderDashboard() {
     <div class="guide-box">
       <div class="guide-head">
         <div>
-          <div class="guide-title">Panduan Cepat Pengguna Baru — Alur Kerja Selvy</div>
-          <div class="muted" style="font-size:12px;">Ikuti 4 langkah ringkas ini untuk memulai operasional harian tanpa bingung.</div>
+          <div class="guide-title">Panduan Cepat Pengguna Baru — Alur Kerja Operasional</div>
+          <div class="muted" style="font-size:12px;">Ikuti 4 langkah ringkas ini atau buka menu <strong>Dokumentasi &amp; Tutorial</strong> untuk panduan lengkap.</div>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" onclick="dismissGuide()">Sembunyikan</button>
       </div>
@@ -687,11 +870,11 @@ function renderDashboard() {
             <span>Buka order untuk input PO, cetak Surat Jalan (DO), Invoice A4, dan catat pembayaran.</span>
           </div>
         </button>
-        <button type="button" class="guide-step" onclick="nav('settings')">
+        <button type="button" class="guide-step" onclick="nav('docs')">
           <div class="guide-num">4</div>
           <div>
-            <strong>Ubah Warna Tema &amp; Backup</strong>
-            <span>Ganti color palette global kapan saja lewat tombol Pengaturan di kanan atas.</span>
+            <strong>Baca Tutorial &amp; Role Akses</strong>
+            <span>Pelajari semua fitur, pengaturan tema warna, dan pembagian hak akses tim di menu Tutorial.</span>
           </div>
         </button>
       </div>
@@ -701,7 +884,7 @@ function renderDashboard() {
       <div class="kpi-card"><div class="kpi-label">Penjualan Bulan Ini</div><div class="kpi-val">${idr(curRev)}</div><div class="kpi-sub">M-1: ${idr(prevRev)} ${growth(curRev, prevRev)}</div></div>
       <div class="kpi-card"><div class="kpi-label">Transaksi PO</div><div class="kpi-val">${mSales.length}</div><div class="kpi-sub">Bulan lalu: ${pSales.length} PO</div></div>
       <div class="kpi-card"><div class="kpi-label">Prospek Masuk</div><div class="kpi-val">${curProsp}</div><div class="kpi-sub">Bulan lalu: ${prevProsp}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">M-1: ${idr(prevProfit)}</div></div>
+      ${canProfit ? `<div class="kpi-card"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">M-1: ${idr(prevProfit)}</div></div>` : ''}
       <div class="kpi-card"><div class="kpi-label">Piutang Belum Lunas</div><div class="kpi-val" style="color:var(--danger);">${idr(totalUnpaid)}</div><div class="kpi-sub">Seluruh invoice aktif</div></div>
     </div>
 
@@ -710,7 +893,7 @@ function renderDashboard() {
         <h2 style="margin:0;">Performa Penjualan 12 Bulan — ${selYear}</h2>
         <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);">
           <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--primary);display:inline-block;"></span>Penjualan</span>
-          <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--ok);display:inline-block;"></span>Profit</span>
+          ${canProfit ? `<span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:var(--ok);display:inline-block;"></span>Profit</span>` : ''}
         </div>
       </div>
       <div style="width:100%;max-width:100%;overflow-x:auto;margin-bottom:16px;">
@@ -723,23 +906,21 @@ function renderDashboard() {
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Bulan</th><th class="num">PO</th><th class="num">Penjualan</th><th>Porsi</th><th class="num">HPP (COGS)</th><th class="num">Profit</th><th class="num">Margin</th><th class="num">Belum Bayar</th></tr></thead>
+          <thead><tr><th>Bulan</th><th class="num">PO</th><th class="num">Penjualan</th><th>Porsi</th>${canProfit ? '<th class="num">HPP (COGS)</th><th class="num">Profit</th><th class="num">Margin</th>' : ''}<th class="num">Belum Bayar</th></tr></thead>
           <tbody>
             ${monthly.map(m=>`<tr>
               <td><strong>${m.lbl}</strong></td>
               <td class="num">${m.tx}</td>
               <td class="num">${idr(m.rev)}</td>
               <td><div class="bar-track"><div class="bar-fill" style="width:${Math.round(m.rev*100/maxRev)}%;"></div></div></td>
-              <td class="num">${idr(m.cogs)}</td>
-              <td class="num" style="color:var(--ok);">${idr(m.prof)}</td>
-              <td class="num">${pct(m.margin)}</td>
+              ${canProfit ? `<td class="num">${idr(m.cogs)}</td><td class="num" style="color:var(--ok);">${idr(m.prof)}</td><td class="num">${pct(m.margin)}</td>` : ''}
               <td class="num" style="${m.ar>0?'color:var(--danger);font-weight:700;':''}">${idr(m.ar)}</td>
             </tr>`).join('')}
           </tbody>
           <tfoot><tr style="background:#f8fafc;font-weight:800;">
             <td>TOTAL ${selYear}</td><td class="num">${annTx}</td><td class="num">${idr(annRev)}</td><td></td>
-            <td class="num">${idr(annCogs)}</td><td class="num" style="color:var(--ok);">${idr(annProf)}</td>
-            <td class="num">${pct(annRev>0?(annProf/annRev)*100:0)}</td><td class="num" style="color:var(--danger);">${idr(totalUnpaid)}</td>
+            ${canProfit ? `<td class="num">${idr(annCogs)}</td><td class="num" style="color:var(--ok);">${idr(annProf)}</td><td class="num">${pct(annRev>0?(annProf/annRev)*100:0)}</td>` : ''}
+            <td class="num" style="color:var(--danger);">${idr(totalUnpaid)}</td>
           </tr></tfoot>
         </table>
       </div>
@@ -777,7 +958,7 @@ function renderOrders() {
         <h1>Pipeline Prospek &amp; Order (${rows.length})</h1>
         <div class="subtitle">Kelola penawaran, penerimaan PO, pengiriman, dan status pembayaran dalam satu alur.</div>
       </div>
-      <button class="btn" onclick="openNewOrderModal()">+ Penawaran Baru</button>
+      ${hasPerm('orders.create') ? `<button class="btn" onclick="openNewOrderModal()">+ Penawaran Baru</button>` : ''}
     </div>
     <div class="tabs">
       ${[['ALL','Semua'],['PROSPECT','Prospek (Belum PO)'],['PO','Sudah PO'],['UNPAID','Belum Bayar'],['PAID','Lunas']].map(([k,l])=>
@@ -813,6 +994,8 @@ function renderCustomers() {
   const q = custSearch.trim().toLowerCase();
   const rows = D.customers.filter(c => !q || `${c.code} ${c.name} ${c.city} ${c.pic_name}`.toLowerCase().includes(q));
   const cps = D.customer_prices || [];
+  const canPricing = hasPerm('pricing.manage');
+  const canCust = hasPerm('customers.manage');
   return `
     <div class="topbar">
       <div>
@@ -826,6 +1009,7 @@ function renderCustomers() {
       <div class="muted" style="font-size:12.5px;margin-bottom:12px;">
         Setiap customer dapat memiliki harga jual berbeda untuk tiap produk. Customer tanpa harga khusus <strong>otomatis memakai harga tertinggi (termahal)</strong> dari katalog &amp; histori harga.
       </div>
+      ${canPricing ? `
       <form onsubmit="noopSubmit(event, 'Harga khusus customer berhasil disimpan.')" style="margin-bottom:16px;">
         <div class="form-row">
           <div>
@@ -852,10 +1036,10 @@ function renderCustomers() {
           </div>
         </div>
         <button type="submit" class="btn btn-sm">Simpan Harga Khusus</button>
-      </form>
+      </form>` : ''}
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Customer</th><th>Produk</th><th class="num">Default (Termahal)</th><th class="num">Harga Khusus</th><th>Catatan</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>Customer</th><th>Produk</th><th class="num">Default (Termahal)</th><th class="num">Harga Khusus</th><th>Catatan</th>${canPricing ? '<th>Aksi</th>' : ''}</tr></thead>
           <tbody>
             ${cps.map(cp=>`<tr>
               <td><strong class="mono">${esc(cp.customer_code)}</strong> — ${esc(cp.customer_name)}</td>
@@ -863,13 +1047,14 @@ function renderCustomers() {
               <td class="num muted">${idr(cp.default_highest_price)}</td>
               <td class="num"><strong style="color:var(--primary);">${idr(cp.custom_price)}</strong></td>
               <td class="muted" style="font-size:12px;">${esc(cp.notes)}</td>
-              <td><button type="button" class="btn btn-secondary btn-sm" onclick="showFlash('Harga khusus direset ke harga default termahal.')">Reset Default</button></td>
+              ${canPricing ? `<td><button type="button" class="btn btn-secondary btn-sm" onclick="showFlash('Harga khusus direset ke harga default termahal.')">Reset Default</button></td>` : ''}
             </tr>`).join('')}
           </tbody>
         </table>
       </div>
     </div>
 
+    ${canCust ? `
     <div class="card">
       <h2>Tambah Customer Baru</h2>
       <form onsubmit="noopSubmit(event, 'Data customer berhasil disimpan.')">
@@ -886,7 +1071,7 @@ function renderCustomers() {
         </div>
         <button type="submit" class="btn btn-sm">Simpan Customer</button>
       </form>
-    </div>
+    </div>` : ''}
 
     <div class="card">
       <input type="text" style="margin-bottom:14px;" value="${esc(custSearch)}" placeholder="Cari kode ID, nama customer, kota, atau PIC..." oninput="custSearch=this.value;render()">
@@ -899,30 +1084,33 @@ function renderCustomers() {
 }
 
 function renderProducts() {
+  const canProfit = hasPerm('profit.view');
+  const canProd = hasPerm('products.manage');
   const q = prodSearch.trim().toLowerCase();
   const rows = D.products.filter(p => !q || `${p.sku} ${p.name} ${p.unit_code}`.toLowerCase().includes(q)).slice(0, 150);
   return `
-    <div class="topbar"><div><h1>Master Barang &amp; Jasa (${D.products.length})</h1><div class="subtitle">Kelola katalog barang, satuan, harga jual default (termahal), dan HPP</div></div></div>
+    <div class="topbar"><div><h1>Master Barang &amp; Jasa (${D.products.length})</h1><div class="subtitle">Kelola katalog barang, satuan, dan harga jual default (termahal)</div></div></div>
+    ${canProd ? `
     <div class="card">
       <h2>Tambah Barang / Jasa Baru</h2>
       <form onsubmit="noopSubmit(event, 'Data barang berhasil disimpan.')">
         <div class="form-row">
           <div><label>SKU (Kosongkan = Auto)</label><input type="text" placeholder="PRD-0984"></div>
           <div><label>Nama Barang / Jasa *</label><input type="text" required placeholder="Oli Mesin..."></div>
-          <div><label>Satuan</label><select><option>DRUM</option><option>PCS</option><option>SET</option><option>LITER</option><option>UNIT</option></select></div>
+          <div><label>Satuan</label><select>${UNITS.map(u=>`<option>${u.code}</option>`).join('')}</select></div>
           <div><label>Harga Jual (Rp) *</label><input type="number" min="0" required placeholder="5000000"></div>
           <div><label>Harga Beli / HPP (Rp) *</label><input type="number" min="0" required placeholder="4500000"></div>
         </div>
         <button type="submit" class="btn btn-sm">Simpan Barang</button>
       </form>
-    </div>
+    </div>` : ''}
     <div class="card">
       <input type="text" style="margin-bottom:14px;" value="${esc(prodSearch)}" placeholder="Cari nama barang, SKU, atau unit (tampil maks 150)..." oninput="prodSearch=this.value;render()">
       <div class="table-wrap"><table>
-        <thead><tr><th>SKU</th><th>Nama Barang</th><th>Unit</th><th class="num">Default (Termahal)</th><th class="num">HPP</th><th class="num">Profit</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Nama Barang</th><th>Unit</th><th class="num">Default (Termahal)</th>${canProfit ? '<th class="num">HPP</th><th class="num">Profit</th>' : ''}</tr></thead>
         <tbody>${rows.map(p=>{
           const defHigh = Math.max(p.sell_price||0, p.default_highest_price||0);
-          return `<tr><td class="mono"><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(defHigh)}</strong></td><td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(defHigh-p.buy_price)}</td></tr>`;
+          return `<tr><td class="mono"><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(defHigh)}</strong></td>${canProfit ? `<td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(defHigh-p.buy_price)}</td>` : ''}</tr>`;
         }).join('')}</tbody>
       </table></div>
     </div>
@@ -940,7 +1128,7 @@ function renderReports() {
   return `
     <div class="topbar">
       <div><h1>Laporan Penjualan &amp; Piutang</h1><div class="subtitle">Rekapitulasi transaksi dan monitoring piutang</div></div>
-      <button class="btn" onclick="showFlash('File Excel (.xlsx) siap diunduh.')">Download Excel (.xlsx)</button>
+      ${hasPerm('reports.export') ? `<button class="btn" onclick="showFlash('File Excel (.xlsx) siap diunduh.')">Download Excel (.xlsx)</button>` : ''}
     </div>
     <div class="tabs">
       ${[['po','Sudah PO (Sales)'],['unpaid','Piutang Belum Bayar'],['all','Semua Prospek']].map(([k,l])=>
@@ -959,24 +1147,217 @@ function renderReports() {
   `;
 }
 
-function renderSettings() {
+function renderDocs() {
+  const roleDef = getUserRoleDef();
   return `
     <div class="topbar">
-      <div><h1>Pengaturan Global, Warna Tema &amp; Backup</h1><div class="subtitle">Ubah palet warna global, profil kop surat, default PPN/DP, rekening bank, dan Google Sheet backup</div></div>
-      <button class="btn btn-accent" onclick="showFlash('Sinkronisasi ke Google Sheet backup berhasil.')">↻ Sync Google Sheet Sekarang</button>
+      <div>
+        <h1>Dokumentasi &amp; Tutorial Penggunaan</h1>
+        <div class="subtitle">Panduan langkah demi langkah untuk ${esc(D.company.company_name)} agar pengguna baru cepat memahami seluruh fitur aplikasi.</div>
+      </div>
+      ${hasPerm('orders.create') ? `<button class="btn btn-sm" onclick="openNewOrderModal()">+ Langsung Buat Penawaran</button>` : ''}
     </div>
 
+    <div class="card" style="padding:14px 18px;">
+      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;">Daftar Isi Cepat</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="tab" href="#bab-alur">1. Alur Kerja B2B</a>
+        <a class="tab" href="#bab-harga">2. Harga Khusus Customer</a>
+        <a class="tab" href="#bab-order">3. Penawaran, PO &amp; Cetak A4</a>
+        <a class="tab" href="#bab-bayar">4. Surat Jalan &amp; Pembayaran</a>
+        <a class="tab" href="#bab-settings">5. Pengaturan &amp; Tema Warna</a>
+        <a class="tab" href="#bab-role">6. Role &amp; Hak Akses (RBAC)</a>
+      </div>
+    </div>
+
+    <div class="card" id="bab-alur">
+      <h2>1. Alur Kerja Operasional B2B (6 Langkah Standar)</h2>
+      <p class="muted" style="margin-top:0;">Aplikasi mengikuti alur penjualan industri nyata dari awal prospek masuk hingga invoice lunas dengan penomoran otomatis bebas duplikasi.</p>
+      <div class="docs-grid">
+        <div class="doc-step-card"><div class="guide-num">1</div><div><strong>Siapkan Master Customer &amp; Barang</strong><p>Tambahkan pelanggan di menu <em>Customer &amp; Harga Khusus</em> dan katalog barang di <em>Master Barang</em>.</p></div></div>
+        <div class="doc-step-card"><div class="guide-num">2</div><div><strong>Buat Surat Penawaran (SO)</strong><p>Klik <em>+ Penawaran</em>. Pilih customer — harga otomatis muncul sesuai harga khusus atau harga tertinggi (termahal).</p></div></div>
+        <div class="doc-step-card"><div class="guide-num">3</div><div><strong>Kirim Penawaran ke Customer</strong><p>Buka detail order, cetak A4 atau simpan PDF Penawaran, lalu kirim ke pelanggan.</p></div></div>
+        <div class="doc-step-card"><div class="guide-num">4</div><div><strong>Catat PO Customer Masuk</strong><p>Masukkan nomor PO customer — sistem otomatis menerbitkan nomor <strong>Surat Jalan (DO)</strong> &amp; <strong>Invoice (INV)</strong>.</p></div></div>
+        <div class="doc-step-card"><div class="guide-num">5</div><div><strong>Cetak Surat Jalan &amp; Kirim Barang</strong><p>Tim Gudang mencetak Surat Jalan (tanpa harga barang) dan mencatat nama penerima barang.</p></div></div>
+        <div class="doc-step-card"><div class="guide-num">6</div><div><strong>Tagih Invoice &amp; Catat Pelunasan</strong><p>Tim Finance mencetak Invoice A4 (dengan rekening bank, PPN &amp; DP) lalu mencatat pembayaran hingga lunas.</p></div></div>
+      </div>
+    </div>
+
+    <div class="card" id="bab-harga">
+      <h2>2. Harga Khusus per Customer (Default = Harga Termahal)</h2>
+      <ul style="line-height:1.75;padding-left:20px;margin:0;">
+        <li><strong>Default Otomatis Termahal:</strong> Jika customer belum memiliki harga khusus untuk suatu produk, sistem otomatis memakai <strong>harga tertinggi</strong> dari katalog &amp; histori transaksi produk tersebut.</li>
+        <li><strong>Harga Berbeda per Customer:</strong> Anda dapat mengatur harga negosiasi khusus di menu <em>Customer &amp; Harga Khusus</em> atau langsung mencentang opsi simpan saat membuat penawaran baru.</li>
+        <li><strong>Reset ke Default:</strong> Klik <em>Reset Default</em> kapan saja agar customer kembali memakai harga tertinggi.</li>
+      </ul>
+    </div>
+
+    <div class="card" id="bab-order">
+      <h2>3. Penawaran, PPN/DP Fleksibel &amp; Cetak A4</h2>
+      <div class="grid grid-2">
+        <div style="padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
+          <h3>PPN &amp; DP Default 0% (Bisa Diubah)</h3>
+          <p style="font-size:13px;margin:0;color:var(--text-secondary);">Default PPN &amp; DP adalah 0% dan dapat diubah secara global di <em>Pengaturan → Penjualan</em> maupun disesuaikan per order.</p>
+        </div>
+        <div style="padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
+          <h3>Cetak A4 &amp; Save PDF Rapi</h3>
+          <p style="font-size:13px;margin:0;color:var(--text-secondary);">Klik <em>Detail &amp; Print</em> pada order mana saja untuk beralih antara tampilan Penawaran, Surat Jalan (DO), dan Invoice lalu cetak A4 langsung.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="bab-bayar">
+      <h2>4. Surat Jalan (DO) &amp; Pembayaran Bertahap</h2>
+      <p style="margin:0;color:var(--text-secondary);line-height:1.7;">
+        Surat Jalan hanya memuat daftar barang &amp; kuantitas (tanpa harga) agar aman untuk kurir. Pembayaran mendukung DP, Termin/Cicilan, hingga pelunasan penuh dengan perhitungan sisa piutang otomatis.
+      </p>
+    </div>
+
+    <div class="card" id="bab-settings">
+      <h2>5. Panduan Pengaturan Lengkap (9 Kategori)</h2>
+      <p class="muted" style="margin-top:0;">Klik tombol <strong>Pengaturan</strong> di pojok kanan atas untuk mengakses 9 kategori konfigurasi:</p>
+      <ul style="line-height:1.75;padding-left:20px;margin:0;">
+        <li><strong>Profil Bisnis &amp; Kop:</strong> Nama perusahaan, alamat, NPWP, website, telepon, email, penanda tangan &amp; jabatan.</li>
+        <li><strong>Penjualan, Harga &amp; PPN/DP:</strong> Default PPN/DP, termin jatuh tempo (NET hari), kebijakan harga default, dan prefix penomoran otomatis.</li>
+        <li><strong>Cetak A4 &amp; PDF:</strong> Ukuran kertas, toggle kop surat, rekening bank invoice, tanda tangan, dan catatan kaki dokumen.</li>
+        <li><strong>Tampilan &amp; Tema Warna:</strong> 6 color palette global + custom hex color + kepadatan tabel (Nyaman vs Ringkas).</li>
+        <li><strong>Rekening Bank &amp; Satuan:</strong> Kelola rekening pembayaran invoice dan daftar satuan barang.</li>
+        <li><strong>Role, Hak Akses &amp; User:</strong> Buat/edit role dengan 14 izin granular per modul serta kelola akun tim.</li>
+        <li><strong>Backup Google Sheet:</strong> Sinkronisasi cadangan pihak ke-3 (read-only) ke Google Sheet.</li>
+      </ul>
+    </div>
+
+    <div class="card" id="bab-role">
+      <h2>6. Role &amp; Matriks Hak Akses (RBAC)</h2>
+      <p class="muted" style="margin-top:0;">
+        Akun Anda saat ini: <strong>${esc(activeUser.full_name)}</strong> • Role: <span class="badge b-sent">${esc(roleDef.name)} (${roleDef.code})</span> (${roleDef.perms.length}/${ALL_PERMS.length} hak akses).
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Role</th><th>Tugas &amp; Batasan Akses</th><th>Uji Coba Akses Role</th></tr></thead>
+          <tbody>
+            ${ROLES.map(r => `<tr>
+              <td><div style="font-weight:700;">${esc(r.name)}</div><div class="mono muted" style="font-size:11px;">${r.code} • ${r.perms.length} izin</div></td>
+              <td style="font-size:12.5px;">${esc(r.desc)}</td>
+              <td><button type="button" class="btn btn-secondary btn-sm" onclick="switchPreviewRole('${r.code}')">${roleDef.code===r.code?'Sedang Aktif':'Coba Role Ini'}</button></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function loadDemoRole(code) {
+  const r = ROLES.find(x => x.code === code);
+  if (!r) return;
+  document.getElementById('drCode').value = r.code;
+  document.getElementById('drName').value = r.name;
+  document.getElementById('drDesc').value = r.desc;
+  document.getElementById('drTitle').textContent = `Edit Hak Akses Role: ${r.name} (${r.code})`;
+  document.querySelectorAll('.dr-perm').forEach(cb => { cb.checked = r.perms.includes(cb.value); });
+  document.getElementById('drForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderSettings() {
+  const tabs = [
+    ['business', 'Profil Bisnis & Kop'],
+    ['sales', 'Penjualan, Harga & PPN/DP'],
+    ['print', 'Cetak A4 & PDF'],
+    ['appearance', 'Tampilan & Tema Warna'],
+    ['banks', 'Rekening Bank'],
+    ['units', 'Satuan Barang (Unit)'],
+    ['roles', `Role & Hak Akses (${ROLES.length})`],
+    ['users', `Manajemen User (${ACCOUNTS.length})`],
+    ['backup', 'Backup Google Sheet & Audit'],
+  ];
+
+  let panel = '';
+  if (settingsTab === 'business') {
+    panel = `
+    <div class="card">
+      <h2>Profil Bisnis, Kop Surat &amp; Penanda Tangan</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Informasi ini tampil otomatis pada Kop Surat Penawaran (SO), Surat Jalan (DO), dan Invoice cetak A4 / PDF.</div>
+      <form onsubmit="noopSubmit(event, 'Profil bisnis & kop surat berhasil disimpan.')">
+        <div class="form-row">
+          <div><label>Nama Perusahaan *</label><input type="text" value="${esc(D.company.company_name)}" required></div>
+          <div><label>Kota *</label><input type="text" value="${esc(D.company.city)}" required></div>
+          <div><label>Telepon / WhatsApp</label><input type="text" value="${esc(D.company.phone)}"></div>
+          <div><label>Email Bisnis</label><input type="email" value="${esc(D.company.email)}"></div>
+        </div>
+        <div class="form-row">
+          <div><label>Deskripsi Usaha (Kop)</label><input type="text" value="${esc(D.company.business_desc)}"></div>
+          <div><label>Alamat Lengkap</label><input type="text" value="${esc(D.company.address)}"></div>
+        </div>
+        <div class="form-row">
+          <div><label>NPWP / Tax ID</label><input type="text" placeholder="01.234.567.8-722.000"></div>
+          <div><label>Website</label><input type="text" placeholder="https://krisnakarya.co.id"></div>
+          <div><label>Nama Penanda Tangan</label><input type="text" value="${esc(D.company.signatory_name)}"></div>
+          <div><label>Jabatan Penanda Tangan</label><input type="text" value="${esc(D.company.signatory_title)}"></div>
+        </div>
+        <button type="submit" class="btn">Simpan Profil Bisnis</button>
+      </form>
+    </div>`;
+  } else if (settingsTab === 'sales') {
+    panel = `
+    <div class="card">
+      <h2>Pengaturan Penjualan, Kebijakan Harga, PPN/DP &amp; Penomoran</h2>
+      <form onsubmit="noopSubmit(event, 'Pengaturan penjualan, harga & prefix penomoran berhasil disimpan.')">
+        <div class="form-row">
+          <div><label>Default PPN (%)</label><input type="number" step="0.1" min="0" max="100" value="0"></div>
+          <div><label>Default DP (%)</label><input type="number" step="0.1" min="0" max="100" value="0"></div>
+          <div><label>Jatuh Tempo (Hari / NET)</label><input type="number" min="0" max="365" value="14"></div>
+          <div><label>Masa Berlaku Penawaran (Hari)</label><input type="number" min="1" max="365" value="14"></div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label>Kebijakan Harga Default (Tanpa Harga Khusus)</label>
+            <select><option selected>Harga Tertinggi / Termahal (Direkomendasikan)</option><option>Harga Jual Master Katalog</option></select>
+          </div>
+          <div><label>Simbol Mata Uang</label><input type="text" value="Rp"></div>
+          <div><label>Satuan Default</label><select>${UNITS.map(u=>`<option>${u.code} — ${u.name}</option>`).join('')}</select></div>
+        </div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+        <h3>Prefix Penomoran Dokumen Otomatis</h3>
+        <div class="form-row">
+          <div><label>Prefix Penawaran (SO)</label><input type="text" value="KKM"><div class="helper">Format: <code>001/KKM/XII/2026</code></div></div>
+          <div><label>Prefix Invoice</label><input type="text" value="INV"><div class="helper">Format: <code>001/INV/XII/2026</code></div></div>
+          <div><label>Prefix Surat Jalan (DO)</label><input type="text" value="DO"><div class="helper">Format: <code>001/DO/XII/2026</code></div></div>
+        </div>
+        <button type="submit" class="btn">Simpan Pengaturan Penjualan</button>
+      </form>
+    </div>`;
+  } else if (settingsTab === 'print') {
+    panel = `
+    <div class="card">
+      <h2>Pengaturan Cetak A4, Layout PDF &amp; Catatan Dokumen</h2>
+      <form onsubmit="noopSubmit(event, 'Pengaturan cetak A4 & catatan kaki dokumen berhasil disimpan.')">
+        <div class="form-row">
+          <div>
+            <label>Ukuran Kertas Standar</label>
+            <select><option selected>A4 Portrait (210 × 297 mm)</option><option>Letter (8.5 × 11 in)</option><option>Setengah A4 / Continuous Form</option></select>
+          </div>
+        </div>
+        <div style="display:grid;gap:10px;margin:14px 0;padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);"><input type="checkbox" checked style="width:auto;min-height:auto;"><span>Tampilkan Kop Surat Perusahaan di bagian atas dokumen</span></label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);"><input type="checkbox" checked style="width:auto;min-height:auto;"><span>Tampilkan kotak Rekening Bank Pembayaran pada Invoice</span></label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);"><input type="checkbox" checked style="width:auto;min-height:auto;"><span>Tampilkan area Tanda Tangan &amp; Jabatan pada cetakan dokumen</span></label>
+        </div>
+        <div style="margin-bottom:12px;"><label>Syarat &amp; Catatan Default Penawaran</label><textarea rows="2">Harga dan ketersediaan barang dapat berubah sewaktu-waktu tanpa pemberitahuan sebelumnya.</textarea></div>
+        <div style="margin-bottom:12px;"><label>Catatan Default Invoice</label><textarea rows="2">Mohon sertakan nomor invoice pada berita transfer pembayaran.</textarea></div>
+        <div style="margin-bottom:14px;"><label>Catatan Default Surat Jalan (DO)</label><textarea rows="2">Barang telah diterima dalam kondisi baik dan lengkap.</textarea></div>
+        <button type="submit" class="btn">Simpan Pengaturan Cetak</button>
+      </form>
+    </div>`;
+  } else if (settingsTab === 'appearance') {
+    panel = `
     <div class="card">
       <h2>Tema Warna Global (Color Palette)</h2>
-      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">
-        Klik salah satu palet di bawah atau pilih warna kustom — seluruh tampilan aplikasi (sidebar, tombol, tab, grafik, dan login) langsung berubah seketika.
-      </div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Klik palet di bawah atau pilih warna kustom — seluruh tampilan aplikasi (sidebar, tombol, tab, grafik, dan login) langsung berubah seketika.</div>
       <div class="swatch-grid">
         ${PALETTES.map(p => `
           <button type="button" class="swatch-btn ${activeTheme===p.id?'active':''}" onclick="selectTheme('${p.id}')">
-            <div class="swatch-dots">
-              ${p.dots.map(c=>`<span class="swatch-dot" style="background:${c};"></span>`).join('')}
-            </div>
+            <div class="swatch-dots">${p.dots.map(c=>`<span class="swatch-dot" style="background:${c};"></span>`).join('')}</div>
             <div class="swatch-name">${p.name}</div>
             <div class="swatch-desc">${p.desc}</div>
           </button>
@@ -993,33 +1374,170 @@ function renderSettings() {
         <button type="button" class="btn btn-secondary btn-sm" onclick="selectTheme('custom', document.getElementById('customColorInp').value)">Terapkan Warna Kustom</button>
       </div>
     </div>
-
     <div class="card">
-      <h2>Profil Perusahaan &amp; Default PPN / DP</h2>
-      <form onsubmit="noopSubmit(event, 'Pengaturan perusahaan dan PPN/DP berhasil disimpan.')">
-        <div class="form-row">
-          <div><label>Nama Perusahaan</label><input type="text" value="${esc(D.company.company_name)}" required></div>
-          <div><label>Kota</label><input type="text" value="${esc(D.company.city)}" required></div>
-          <div><label>Telepon / WA</label><input type="text" value="${esc(D.company.phone)}"></div>
-          <div><label>Email</label><input type="email" value="${esc(D.company.email)}"></div>
+      <h2>Kepadatan Tampilan &amp; Panduan Cepat</h2>
+      <div class="form-row">
+        <div>
+          <label>Kepadatan Tabel &amp; Kartu (UI Density)</label>
+          <select onchange="selectDensity(this.value)">
+            <option value="comfortable" ${uiDensity!=='compact'?'selected':''}>Nyaman / Comfortable (Standar)</option>
+            <option value="compact" ${uiDensity==='compact'?'selected':''}>Ringkas / Compact (Muat lebih banyak baris)</option>
+          </select>
         </div>
-        <div class="form-row">
-          <div><label>Default PPN (%)</label><input type="number" step="0.1" min="0" max="100" value="0"></div>
-          <div><label>Default DP (%)</label><input type="number" step="0.1" min="0" max="100" value="0"></div>
-          <div><label>Google Sheet Backup ID</label><input type="text" value="1O0PBHAy9O1QKtInms6Kzub5MHm13OobIenq4YIsNJcI"></div>
-        </div>
-        <button type="submit" class="btn">Simpan Pengaturan</button>
-      </form>
-    </div>
-
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="guideDismissed=false;localStorage.removeItem('app_guide_dismissed');showFlash('Panduan Cepat di Dashboard ditampilkan kembali.')">Tampilkan Ulang Panduan Cepat Dashboard</button>
+    </div>`;
+  } else if (settingsTab === 'banks') {
+    panel = `
     <div class="card">
-      <h2>Rekening Bank (Tampil di Invoice)</h2>
-      <div class="table-wrap">
+      <h2>Rekening Bank Pembayaran (Tampil di Invoice)</h2>
+      <div class="table-wrap" style="margin-bottom:16px;">
         <table>
-          <thead><tr><th>Bank</th><th>No Rekening</th><th>Atas Nama</th></tr></thead>
-          <tbody>${D.banks.map(b=>`<tr><td><strong>${esc(b.bank_name)}</strong></td><td class="mono">${esc(b.account_number)}</td><td>${esc(b.account_holder)}</td></tr>`).join('')}</tbody>
+          <thead><tr><th>Bank</th><th>No Rekening</th><th>Atas Nama</th><th>Aksi</th></tr></thead>
+          <tbody>${D.banks.map(b=>`<tr><td><strong>${esc(b.bank_name)}</strong></td><td class="mono">${esc(b.account_number)}</td><td>${esc(b.account_holder)}</td><td><button type="button" class="btn btn-secondary btn-sm" onclick="showFlash('Rekening bank berhasil dinonaktifkan.')">Nonaktifkan</button></td></tr>`).join('')}</tbody>
         </table>
       </div>
+      <h3>Tambah Rekening Bank Baru</h3>
+      <form onsubmit="noopSubmit(event, 'Rekening bank baru berhasil ditambahkan.')">
+        <div class="form-row">
+          <div><label>Nama Bank *</label><input type="text" required placeholder="Bank Mandiri / BCA / BRI"></div>
+          <div><label>No Rekening *</label><input type="text" required placeholder="148-00-1234567-8"></div>
+          <div><label>Atas Nama *</label><input type="text" required placeholder="${esc(D.company.company_name)}"></div>
+        </div>
+        <button type="submit" class="btn btn-sm">+ Tambah Rekening</button>
+      </form>
+    </div>`;
+  } else if (settingsTab === 'units') {
+    panel = `
+    <div class="card">
+      <h2>Master Satuan Barang (Units)</h2>
+      <form onsubmit="noopSubmit(event, 'Satuan barang baru berhasil disimpan.')" style="margin-bottom:16px;">
+        <div class="form-row">
+          <div><label>Kode Satuan *</label><input type="text" required placeholder="GALON"></div>
+          <div><label>Nama / Keterangan</label><input type="text" placeholder="Galon (5 Liter)"></div>
+        </div>
+        <button type="submit" class="btn btn-sm">+ Simpan Satuan</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kode</th><th>Nama Satuan</th><th>Status</th></tr></thead>
+          <tbody>${UNITS.map(u=>`<tr><td class="mono"><strong>${u.code}</strong></td><td>${u.name}</td><td><span class="badge b-paid">Aktif</span></td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+    </div>`;
+  } else if (settingsTab === 'roles') {
+    const curRole = getUserRoleDef().code;
+    panel = `
+    <div class="card">
+      <h2>Daftar Role &amp; Matriks Hak Akses (Granular RBAC)</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Atur hak akses tiap divisi secara terperinci. Anda juga bisa klik <strong>Coba Role Ini</strong> untuk langsung melihat tampilan &amp; batasan akses role tersebut.</div>
+      <div class="table-wrap" style="margin-bottom:18px;">
+        <table>
+          <thead><tr><th>Kode Role</th><th>Nama &amp; Deskripsi</th><th class="num">Izin Aktif</th><th>Aksi</th></tr></thead>
+          <tbody>
+            ${ROLES.map(r => `<tr>
+              <td class="mono"><strong>${r.code}</strong></td>
+              <td><div><strong>${esc(r.name)}</strong></div><div class="muted" style="font-size:11.5px;">${esc(r.desc)}</div></td>
+              <td class="num"><strong>${r.perms.length}</strong> / ${ALL_PERMS.length}</td>
+              <td style="white-space:nowrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadDemoRole('${r.code}')">Edit Akses</button>
+                <button type="button" class="btn btn-sm" onclick="switchPreviewRole('${r.code}')">${curRole===r.code?'Aktif':'Coba Role'}</button>
+              </td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+      <h3 id="drTitle">Buat Role Kustom Baru atau Ubah Matriks Hak Akses</h3>
+      <form id="drForm" onsubmit="noopSubmit(event, 'Role & matriks hak akses berhasil disimpan.')">
+        <div class="form-row">
+          <div><label>Kode Role *</label><input type="text" id="drCode" required placeholder="KASIR_CABANG"></div>
+          <div><label>Nama Tampilan Role *</label><input type="text" id="drName" required placeholder="Kasir Cabang"></div>
+          <div><label>Deskripsi Singkat</label><input type="text" id="drDesc" placeholder="Deskripsi tugas role..."></div>
+        </div>
+        <label>Pilih Hak Akses (Permissions):</label>
+        <div class="perm-grid">
+          ${ALL_PERMS.map(pm => `
+            <label class="perm-check">
+              <input type="checkbox" class="dr-perm" value="${pm.code}">
+              <div>
+                <div style="font-weight:600;font-size:12.5px;color:var(--text);">${esc(pm.label)}</div>
+                <div class="muted" style="font-size:11px;">${esc(pm.group)} • <span class="mono">${pm.code}</span></div>
+              </div>
+            </label>
+          `).join('')}
+        </div>
+        <div style="margin-top:14px;"><button type="submit" class="btn">Simpan Role &amp; Hak Akses</button></div>
+      </form>
+    </div>`;
+  } else if (settingsTab === 'users') {
+    panel = `
+    <div class="card">
+      <h2>Manajemen User &amp; Penugasan Role</h2>
+      <div class="table-wrap" style="margin-bottom:18px;">
+        <table>
+          <thead><tr><th>Username</th><th>Nama Lengkap</th><th>Role Aktif</th><th>Ubah Role</th><th>Aksi</th></tr></thead>
+          <tbody>
+            ${ACCOUNTS.map(u => {
+              const rObj = ROLES.find(r=>r.code===u.role_code) || ROLES[0];
+              return `<tr>
+                <td class="mono"><strong>${esc(u.username)}</strong></td>
+                <td><div>${esc(u.full_name)}</div><div class="muted" style="font-size:11px;">${esc(u.email)}</div></td>
+                <td><span class="badge b-sent">${esc(rObj.name)}</span></td>
+                <td>
+                  <form onsubmit="noopSubmit(event, 'Role user ${esc(u.full_name)} berhasil diperbarui.')" style="display:flex;gap:6px;margin:0;">
+                    <select style="min-width:140px;min-height:36px;padding:4px 8px;">${ROLES.map(r=>`<option ${r.code===u.role_code?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
+                    <button type="submit" class="btn btn-secondary btn-sm">Ubah</button>
+                  </form>
+                </td>
+                <td><button type="button" class="btn btn-secondary btn-sm" onclick="switchPreviewRole('${u.role_code}')">Masuk Sebagai</button></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <h3>Tambah User Baru</h3>
+      <form onsubmit="noopSubmit(event, 'Akun user baru berhasil dibuat.')">
+        <div class="form-row">
+          <div><label>Username *</label><input type="text" required placeholder="kasir1"></div>
+          <div><label>Nama Lengkap *</label><input type="text" required placeholder="Nama User"></div>
+          <div><label>Password *</label><input type="password" required></div>
+          <div><label>Role *</label><select>${ROLES.map(r=>`<option value="${r.code}">${esc(r.name)} (${r.code})</option>`).join('')}</select></div>
+        </div>
+        <button type="submit" class="btn btn-sm">+ Tambah User Baru</button>
+      </form>
+    </div>`;
+  } else {
+    panel = `
+    <div class="card">
+      <h2>Backup Pihak Ke-3 (Google Sheet Read-Only Mirror)</h2>
+      <form onsubmit="noopSubmit(event, 'Konfigurasi backup Google Sheet berhasil disimpan.')">
+        <div class="form-row">
+          <div><label>Google Sheet Backup ID</label><input type="text" value="1O0PBHAy9O1QKtInms6Kzub5MHm13OobIenq4YIsNJcI"></div>
+          <div><label>Interval Sync Otomatis (detik)</label><input type="number" min="60" value="300"></div>
+        </div>
+        <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" checked style="width:auto;min-height:auto;">
+          <label style="margin:0;color:var(--text);">Aktifkan sinkronisasi cadangan otomatis ke Google Sheet</label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="submit" class="btn">Simpan Konfigurasi Backup</button>
+          <button type="button" class="btn btn-accent" onclick="showFlash('Sinkronisasi ke Google Sheet backup berhasil (129 order).')">↻ Sync Sekarang</button>
+        </div>
+      </form>
+    </div>`;
+  }
+
+  return `
+    <div class="topbar">
+      <div><h1>Pengaturan Global &amp; Hak Akses (RBAC)</h1><div class="subtitle">Kelola profil bisnis, penjualan &amp; PPN/DP, cetak A4/PDF, tema warna, rekening, satuan, role permission, user, dan backup.</div></div>
+      <button class="btn btn-secondary btn-sm" onclick="nav('docs')">Buka Tutorial Pengaturan</button>
+    </div>
+    <div class="settings-shell">
+      <nav class="settings-nav" aria-label="Kategori Pengaturan">
+        ${tabs.map(([id, lbl]) => `<button type="button" class="${settingsTab===id?'active':''}" onclick="settingsTab='${id}';render()">${lbl}</button>`).join('')}
+      </nav>
+      <div class="settings-panel">${panel}</div>
     </div>
   `;
 }
@@ -1056,6 +1574,10 @@ function recalcModalTotal() {
 }
 
 function openNewOrderModal() {
+  if (!hasPerm('orders.create')) {
+    showFlash('Role Anda saat ini tidak memiliki izin membuat penawaran baru.');
+    return;
+  }
   const firstCust = (D.customer_prices && D.customer_prices[0]?.customer_id) || (D.customers[0]?.id || '');
   const firstProd = (D.customer_prices && D.customer_prices[0]?.product_id) || (D.products[0]?.id || '');
   document.getElementById('modalBody').innerHTML = `
@@ -1120,6 +1642,9 @@ function openOrder(id, docKind = 'QUOTATION') {
     ? `Dengan hormat, bersama ini kami kirimkan tagihan berdasarkan PO nomor <strong class="mono">${esc(o.po_number)}</strong> dengan rincian sebagai berikut:`
     : `Dengan hormat, melalui surat ini kami dari <strong>${esc(c.company_name)}</strong> bermaksud memberikan penawaran harga barang/jasa sebagai berikut:`;
 
+  const canPo = hasPerm('orders.approve_po');
+  const canPay = hasPerm('payments.record');
+
   document.getElementById('modalBody').innerHTML = `
     <div class="modal-toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
       <div>
@@ -1137,13 +1662,14 @@ function openOrder(id, docKind = 'QUOTATION') {
       </div>
     </div>
 
+    ${(!hasPo(o) && canPo) || (hasPo(o) && o.payment_status !== 'PAID' && canPay) || o.payment_status === 'PAID' ? `
     <div class="modal-toolbar" style="padding:12px;background:var(--surface-subtle);border-radius:8px;margin-bottom:12px;">
       <form onsubmit="noopSubmit(event, 'Perubahan status/pembayaran berhasil disimpan.', true)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
-        ${!hasPo(o) ? `<div style="flex:1;min-width:150px;"><label>Input No PO Customer</label><input type="text" placeholder="PO-2026-..." required></div><button type="submit" class="btn btn-sm">Terima PO &amp; Terbitkan Invoice</button>` :
-        o.payment_status !== 'PAID' ? `<div style="flex:1;min-width:150px;"><label>Catat Pembayaran (Rp)</label><input type="number" value="${o.remaining_amount}" required></div><button type="submit" class="btn btn-sm">Simpan Pembayaran</button>` :
+        ${!hasPo(o) && canPo ? `<div style="flex:1;min-width:150px;"><label>Input No PO Customer</label><input type="text" placeholder="PO-2026-..." required></div><button type="submit" class="btn btn-sm">Terima PO &amp; Terbitkan Invoice</button>` :
+        hasPo(o) && o.payment_status !== 'PAID' && canPay ? `<div style="flex:1;min-width:150px;"><label>Catat Pembayaran (Rp)</label><input type="number" value="${o.remaining_amount}" required></div><button type="submit" class="btn btn-sm">Simpan Pembayaran</button>` :
         `<span style="font-size:12.5px;color:var(--ok);font-weight:600;">✓ Order telah lunas.</span>`}
       </form>
-    </div>
+    </div>` : ''}
 
     <div class="print-sheet">
       <div class="kop">

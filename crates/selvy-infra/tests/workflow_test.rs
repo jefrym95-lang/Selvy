@@ -300,3 +300,75 @@ async fn test_customer_pricing_defaults_to_highest_and_theme_palette() {
     assert!(cat_b2[0].is_custom_price);
     assert_eq!(cat_b2[0].default_highest_price, 6_200_000);
 }
+
+#[tokio::test]
+async fn test_expanded_settings_and_granular_rbac_roles() {
+    let pool = create_pool("sqlite::memory:").await.expect("create pool");
+
+    // 1. Verify 6 built-in roles exist
+    let roles = selvy_infra::RoleRepo::list_roles(&pool).await.unwrap();
+    assert_eq!(roles.len(), 6);
+    assert!(roles.iter().any(|r| r.code == "OWNER" && r.is_system));
+    assert!(roles.iter().any(|r| r.code == "MANAGER" && r.is_system));
+    assert!(roles.iter().any(|r| r.code == "SALES" && r.is_system));
+    assert!(roles.iter().any(|r| r.code == "FINANCE" && r.is_system));
+    assert!(roles.iter().any(|r| r.code == "WAREHOUSE" && r.is_system));
+    assert!(roles.iter().any(|r| r.code == "VIEWER" && r.is_system));
+
+    // 2. Create custom role KASIR_CABANG with specific permissions
+    let kasir_role = selvy_infra::RoleRepo::upsert_role(
+        &pool,
+        "kasir cabang",
+        "Kasir Cabang",
+        "Catat pembayaran & lihat order tanpa ubah pengaturan",
+        &[
+            "dashboard.view".to_string(),
+            "orders.view".to_string(),
+            "payments.record".to_string(),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(kasir_role.code, "KASIR_CABANG");
+    assert!(!kasir_role.is_system);
+    assert_eq!(kasir_role.permissions.len(), 3);
+
+    // 3. Assign new user to KASIR_CABANG & authenticate
+    let u = selvy_infra::AuthRepo::create_user_with_role_code(
+        &pool,
+        "kasir1",
+        "Rina Kasir",
+        "rina@example.com",
+        "rahasia123",
+        "KASIR_CABANG",
+    )
+    .await
+    .unwrap();
+    assert_eq!(u.role_code, "KASIR_CABANG");
+    assert!(u.can_record_payment());
+    assert!(!u.can_manage_settings());
+    assert!(!u.can_manage_orders());
+    assert!(!u.can_view_cost_and_profit());
+
+    let authed = selvy_infra::AuthRepo::authenticate(&pool, "kasir1", "rahasia123")
+        .await
+        .unwrap()
+        .expect("should authenticate");
+    assert_eq!(authed.role_code, "KASIR_CABANG");
+    assert!(authed.can_record_payment());
+    assert!(!authed.can_manage_users());
+
+    // 4. Expanded company settings persistence
+    let mut s = SettingsRepo::get_company(&pool).await.unwrap();
+    s.tax_id = "01.234.567.8-722.000".to_string();
+    s.payment_terms_days = 30;
+    s.ui_density = "compact".to_string();
+    s.print_show_letterhead = false;
+    s.quotation_notes = "Harga loco Samarinda.".to_string();
+    let updated = SettingsRepo::update_company(&pool, &s).await.unwrap();
+    assert_eq!(updated.tax_id, "01.234.567.8-722.000");
+    assert_eq!(updated.payment_terms_days, 30);
+    assert_eq!(updated.ui_density, "compact");
+    assert!(!updated.print_show_letterhead);
+    assert_eq!(updated.quotation_notes, "Harga loco Samarinda.");
+}

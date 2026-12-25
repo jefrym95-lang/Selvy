@@ -13,9 +13,14 @@ impl SettingsRepo {
     pub async fn get_company(pool: &SqlitePool) -> anyhow::Result<CompanySettings> {
         let r = sqlx::query(
             "SELECT company_name, business_desc, address, city, phone, email,
+                    tax_id, website,
                     signatory_name, signatory_title,
                     quotation_prefix, invoice_prefix, do_prefix,
                     default_tax_rate_bps, default_dp_percent_bps,
+                    currency_symbol, payment_terms_days, default_price_policy,
+                    quotation_validity_days, quotation_notes, invoice_notes, delivery_notes_default,
+                    print_show_letterhead, print_show_bank_on_invoice, print_show_signatory, print_paper_size,
+                    ui_density, default_unit_code, enable_quick_guide,
                     gsheets_backup_spreadsheet_id, gsheets_sync_enabled, gsheets_sync_interval_secs,
                     theme_palette, theme_custom_primary,
                     updated_at
@@ -32,6 +37,8 @@ impl SettingsRepo {
             city: r.get("city"),
             phone: r.get("phone"),
             email: r.get("email"),
+            tax_id: r.get("tax_id"),
+            website: r.get("website"),
             signatory_name: r.get("signatory_name"),
             signatory_title: r.get("signatory_title"),
             quotation_prefix: r.get("quotation_prefix"),
@@ -39,6 +46,20 @@ impl SettingsRepo {
             do_prefix: r.get("do_prefix"),
             default_tax_rate_bps: r.get("default_tax_rate_bps"),
             default_dp_percent_bps: r.get("default_dp_percent_bps"),
+            currency_symbol: r.get("currency_symbol"),
+            payment_terms_days: r.get("payment_terms_days"),
+            default_price_policy: r.get("default_price_policy"),
+            quotation_validity_days: r.get("quotation_validity_days"),
+            quotation_notes: r.get("quotation_notes"),
+            invoice_notes: r.get("invoice_notes"),
+            delivery_notes_default: r.get("delivery_notes_default"),
+            print_show_letterhead: r.get::<i64, _>("print_show_letterhead") != 0,
+            print_show_bank_on_invoice: r.get::<i64, _>("print_show_bank_on_invoice") != 0,
+            print_show_signatory: r.get::<i64, _>("print_show_signatory") != 0,
+            print_paper_size: r.get("print_paper_size"),
+            ui_density: r.get("ui_density"),
+            default_unit_code: r.get("default_unit_code"),
+            enable_quick_guide: r.get::<i64, _>("enable_quick_guide") != 0,
             gsheets_backup_spreadsheet_id: r.get("gsheets_backup_spreadsheet_id"),
             gsheets_sync_enabled: r.get::<i64, _>("gsheets_sync_enabled") != 0,
             gsheets_sync_interval_secs: r.get("gsheets_sync_interval_secs"),
@@ -55,12 +76,38 @@ impl SettingsRepo {
         let now = Utc::now().to_rfc3339();
         let palette = sanitize_palette(&s.theme_palette);
         let custom_hex = sanitize_hex_color(&s.theme_custom_primary);
+        let density = match s.ui_density.trim().to_lowercase().as_str() {
+            "compact" => "compact",
+            _ => "comfortable",
+        };
+        let paper_size = match s.print_paper_size.trim().to_uppercase().as_str() {
+            "LETTER" => "LETTER",
+            "HALF_A4" => "HALF_A4",
+            _ => "A4",
+        };
+        let price_policy = match s.default_price_policy.trim().to_uppercase().as_str() {
+            "CATALOG" => "CATALOG",
+            _ => "HIGHEST",
+        };
+        let currency = if s.currency_symbol.trim().is_empty() {
+            "Rp"
+        } else {
+            s.currency_symbol.trim()
+        };
+        let default_unit = normalize_unit(&s.default_unit_code);
+        let _ = Self::ensure_unit(pool, &default_unit).await;
+
         sqlx::query(
             "UPDATE company_settings SET
                 company_name = ?, business_desc = ?, address = ?, city = ?, phone = ?, email = ?,
+                tax_id = ?, website = ?,
                 signatory_name = ?, signatory_title = ?,
                 quotation_prefix = ?, invoice_prefix = ?, do_prefix = ?,
                 default_tax_rate_bps = ?, default_dp_percent_bps = ?,
+                currency_symbol = ?, payment_terms_days = ?, default_price_policy = ?,
+                quotation_validity_days = ?, quotation_notes = ?, invoice_notes = ?, delivery_notes_default = ?,
+                print_show_letterhead = ?, print_show_bank_on_invoice = ?, print_show_signatory = ?, print_paper_size = ?,
+                ui_density = ?, default_unit_code = ?, enable_quick_guide = ?,
                 gsheets_backup_spreadsheet_id = ?, gsheets_sync_enabled = ?, gsheets_sync_interval_secs = ?,
                 theme_palette = ?, theme_custom_primary = ?,
                 updated_at = ?
@@ -72,6 +119,8 @@ impl SettingsRepo {
         .bind(s.city.trim())
         .bind(s.phone.trim())
         .bind(s.email.trim())
+        .bind(s.tax_id.trim())
+        .bind(s.website.trim())
         .bind(s.signatory_name.trim())
         .bind(s.signatory_title.trim())
         .bind(s.quotation_prefix.trim().to_uppercase())
@@ -79,6 +128,20 @@ impl SettingsRepo {
         .bind(s.do_prefix.trim().to_uppercase())
         .bind(s.default_tax_rate_bps.clamp(0, 10_000))
         .bind(s.default_dp_percent_bps.clamp(0, 10_000))
+        .bind(currency)
+        .bind(s.payment_terms_days.clamp(0, 365))
+        .bind(price_policy)
+        .bind(s.quotation_validity_days.clamp(1, 365))
+        .bind(s.quotation_notes.trim())
+        .bind(s.invoice_notes.trim())
+        .bind(s.delivery_notes_default.trim())
+        .bind(if s.print_show_letterhead { 1 } else { 0 })
+        .bind(if s.print_show_bank_on_invoice { 1 } else { 0 })
+        .bind(if s.print_show_signatory { 1 } else { 0 })
+        .bind(paper_size)
+        .bind(density)
+        .bind(&default_unit)
+        .bind(if s.enable_quick_guide { 1 } else { 0 })
         .bind(s.gsheets_backup_spreadsheet_id.trim())
         .bind(if s.gsheets_sync_enabled { 1 } else { 0 })
         .bind(s.gsheets_sync_interval_secs.max(60))
@@ -182,6 +245,24 @@ impl SettingsRepo {
                 is_active: r.get::<i64, _>("is_active") != 0,
             })
             .collect())
+    }
+
+    pub async fn create_unit(pool: &SqlitePool, raw_code: &str, name: &str) -> anyhow::Result<()> {
+        let code = normalize_unit(raw_code);
+        let label = if name.trim().is_empty() {
+            code.clone()
+        } else {
+            name.trim().to_string()
+        };
+        sqlx::query(
+            "INSERT INTO units (code, name, is_active) VALUES (?, ?, 1)
+             ON CONFLICT(code) DO UPDATE SET name = excluded.name, is_active = 1",
+        )
+        .bind(&code)
+        .bind(&label)
+        .execute(pool)
+        .await?;
+        Ok(())
     }
 
     pub async fn ensure_unit(pool: &SqlitePool, raw_unit: &str) -> anyhow::Result<String> {
