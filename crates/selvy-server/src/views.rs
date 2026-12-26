@@ -202,6 +202,9 @@ pub struct OrderDetailTemplate {
     pub can_record_payment: bool,
     pub current_tax_pct: String,
     pub current_dp_pct: String,
+    pub wa_quotation_url: String,
+    pub wa_delivery_url: String,
+    pub wa_invoice_url: String,
     pub flash: Option<String>,
 }
 
@@ -305,4 +308,5 @@ pub struct PrintDocTemplate {
     pub detail: OrderDetail,
     pub banks: Vec<BankAccount>,
     pub doc_date_str: String,
+    pub wa_url: String,
 }

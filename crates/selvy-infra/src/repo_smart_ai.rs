@@ -103,6 +103,7 @@ impl SmartAiRepo {
         // 3. Smart CRM (Customer RFM & Churn Risk)
         let mut crm_qb = sqlx::QueryBuilder::new(
             "SELECT c.id, c.code, c.name, c.city, c.pic_name,
+                    COALESCE(NULLIF(c.pic_phone, ''), c.phone) AS contact_phone,
                     COUNT(o.id) AS total_orders,
                     SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN 1 ELSE 0 END) AS po_count,
                     COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN o.grand_total ELSE 0 END), 0) AS total_spend,
@@ -117,7 +118,7 @@ impl SmartAiRepo {
         if let Some(d) = dt {
             crm_qb.push(" AND o.order_date <= ").push_bind(d);
         }
-        crm_qb.push(" WHERE c.is_active = 1 GROUP BY c.id, c.code, c.name, c.city, c.pic_name ORDER BY total_spend DESC, total_orders DESC");
+        crm_qb.push(" WHERE c.is_active = 1 GROUP BY c.id, c.code, c.name, c.city, c.pic_name, contact_phone ORDER BY total_spend DESC, total_orders DESC");
         let crm_rows = crm_qb.build().fetch_all(pool).await?;
 
         let mut crm_customers = Vec::with_capacity(crm_rows.len());
@@ -207,6 +208,7 @@ impl SmartAiRepo {
                     customer_name: r.get("name"),
                     city: r.get("city"),
                     pic_name: r.get("pic_name"),
+                    pic_phone: r.get("contact_phone"),
                     po_count,
                     total_orders,
                     total_spend,

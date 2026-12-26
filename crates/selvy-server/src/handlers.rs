@@ -772,12 +772,43 @@ pub async fn order_detail_page(
         return (StatusCode::NOT_FOUND, "Order tidak ditemukan").into_response();
     };
 
+    let cust_opt = CustomerRepo::get_by_id(&state.pool, &detail.order.customer_id)
+        .await
+        .unwrap_or(None);
+    let cust_phone = cust_opt
+        .as_ref()
+        .map(|c| {
+            if !c.pic_phone.trim().is_empty() {
+                c.pic_phone.as_str()
+            } else {
+                c.phone.as_str()
+            }
+        })
+        .unwrap_or("");
+    let pic_name = cust_opt.as_ref().map(|c| c.pic_name.as_str()).unwrap_or("");
+
+    let wa_quotation_url =
+        build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, "QUOTATION");
+    let wa_delivery_url = if detail.order.status.has_po() {
+        build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, "DELIVERY")
+    } else {
+        String::new()
+    };
+    let wa_invoice_url = if detail.order.status.has_po() {
+        build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, "INVOICE")
+    } else {
+        String::new()
+    };
+
     HtmlTemplate(OrderDetailTemplate {
         active_nav: "orders",
         can_view_profit: user.can_view_cost_and_profit(),
         can_record_payment: user.can_record_payment(),
         current_tax_pct: bps_to_input_str(detail.order.tax_rate_bps),
         current_dp_pct: bps_to_input_str(detail.order.dp_percent_bps),
+        wa_quotation_url,
+        wa_delivery_url,
+        wa_invoice_url,
         user,
         company,
         detail,
@@ -1144,12 +1175,29 @@ pub async fn order_print_preview(
         .map(format_date_id)
         .unwrap_or_else(|_| ref_date.to_string());
 
+    let cust_opt = CustomerRepo::get_by_id(&state.pool, &detail.order.customer_id)
+        .await
+        .unwrap_or(None);
+    let cust_phone = cust_opt
+        .as_ref()
+        .map(|c| {
+            if !c.pic_phone.trim().is_empty() {
+                c.pic_phone.as_str()
+            } else {
+                c.phone.as_str()
+            }
+        })
+        .unwrap_or("");
+    let pic_name = cust_opt.as_ref().map(|c| c.pic_name.as_str()).unwrap_or("");
+    let wa_url = build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, &doc_kind);
+
     HtmlTemplate(PrintDocTemplate {
         doc_kind,
         company,
         detail,
         banks,
         doc_date_str,
+        wa_url,
     })
     .into_response()
 }
@@ -2343,4 +2391,211 @@ pub async fn api_customer_catalog(
             .await
             .unwrap_or_default();
     Json(catalog).into_response()
+}
+
+fn normalize_wa_phone(raw: &str) -> String {
+    let mut digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.starts_with("0") && digits.len() > 2 {
+        digits = format!("62{}", &digits[1..]);
+    }
+    digits
+}
+
+fn wa_percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            b' ' => out.push_str("%20"),
+            b'\n' => out.push_str("%0A"),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn fmt_idr_wa(amount: i64) -> String {
+    let neg = amount < 0;
+    let s = amount.abs().to_string();
+    let mut grouped = String::with_capacity(s.len() + s.len() / 3);
+    for (idx, ch) in s.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(ch);
+    }
+    let rev: String = grouped.chars().rev().collect();
+    if neg {
+        format!("-Rp{}", rev)
+    } else {
+        format!("Rp{}", rev)
+    }
+}
+
+fn fmt_qty_wa(q: f64) -> String {
+    if (q.fract()).abs() < 1e-6 {
+        format!("{}", q.round() as i64)
+    } else {
+        format!("{:.2}", q)
+    }
+}
+
+fn build_order_wa_url(
+    company: &CompanySettings,
+    detail: &selvy_domain::OrderDetail,
+    banks: &[selvy_domain::BankAccount],
+    customer_phone: &str,
+    pic_name: &str,
+    doc_kind: &str,
+) -> String {
+    let o = &detail.order;
+    let greeting = if pic_name.trim().is_empty() {
+        format!("Halo *{}*,", o.customer_name)
+    } else {
+        format!("Halo *{}* (PIC: {}),", o.customer_name, pic_name.trim())
+    };
+
+    let mut lines = Vec::new();
+    lines.push(greeting);
+
+    match doc_kind {
+        "DELIVERY" => {
+            lines.push(format!(
+                "Berikut informasi *Surat Jalan / Pengiriman Barang (DO)* dari *{}*:",
+                company.company_name
+            ));
+            lines.push(format!(
+                "• No. Surat Jalan: {}",
+                o.do_no.as_deref().unwrap_or("-")
+            ));
+            lines.push(format!("• No. PO Customer: {}", o.po_number));
+            lines.push(format!(
+                "• Tanggal Kirim: {}",
+                o.delivery_date.as_deref().unwrap_or(&o.order_date)
+            ));
+            if !o.receiver_name.trim().is_empty() {
+                lines.push(format!("• Penerima: {}", o.receiver_name));
+            }
+            lines.push(String::new());
+            lines.push("*Daftar Barang Dikirim:*".to_string());
+            for it in &detail.items {
+                let note = if it.item_note.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", it.item_note.trim())
+                };
+                lines.push(format!(
+                    "{}. {} — {} {}{}",
+                    it.line_no,
+                    it.product_name_snapshot,
+                    fmt_qty_wa(it.qty),
+                    it.unit_snapshot,
+                    note
+                ));
+            }
+            lines.push(String::new());
+            lines.push(
+                "Mohon konfirmasi apabila barang telah diterima dengan baik. Terima kasih."
+                    .to_string(),
+            );
+        }
+        "INVOICE" => {
+            lines.push(format!(
+                "Berikut rincian *Invoice / Tagihan* dari *{}*:",
+                company.company_name
+            ));
+            lines.push(format!(
+                "• No. Invoice: {}",
+                o.invoice_no.as_deref().unwrap_or("-")
+            ));
+            lines.push(format!("• No. PO Customer: {}", o.po_number));
+            lines.push(format!(
+                "• Tanggal: {}",
+                o.invoice_date.as_deref().unwrap_or(&o.order_date)
+            ));
+            lines.push(String::new());
+            lines.push("*Rincian Item:*".to_string());
+            for it in &detail.items {
+                lines.push(format!(
+                    "{}. {} — {} {} x {} = *{}*",
+                    it.line_no,
+                    it.product_name_snapshot,
+                    fmt_qty_wa(it.qty),
+                    it.unit_snapshot,
+                    fmt_idr_wa(it.unit_price_snapshot),
+                    fmt_idr_wa(it.line_total)
+                ));
+            }
+            lines.push(String::new());
+            if o.tax_amount > 0 {
+                lines.push(format!("Subtotal: {}", fmt_idr_wa(o.subtotal_amount)));
+                lines.push(format!("PPN: {}", fmt_idr_wa(o.tax_amount)));
+            }
+            lines.push(format!("*Total Tagihan: {}*", fmt_idr_wa(o.grand_total)));
+            if o.paid_amount > 0 {
+                lines.push(format!("Sudah Dibayar: {}", fmt_idr_wa(o.paid_amount)));
+            }
+            lines.push(format!(
+                "*Sisa Tagihan: {}*",
+                fmt_idr_wa(o.remaining_amount)
+            ));
+            if !banks.is_empty() {
+                lines.push(String::new());
+                lines.push("*Rekening Pembayaran:*".to_string());
+                for b in banks {
+                    lines.push(format!(
+                        "• {} — {} a/n {}",
+                        b.bank_name, b.account_number, b.account_holder
+                    ));
+                }
+            }
+            lines.push(String::new());
+            lines.push("Terima kasih atas perhatian dan kerjasamanya.".to_string());
+        }
+        _ => {
+            lines.push(format!(
+                "Berikut rincian *Penawaran Harga* dari *{}*:",
+                company.company_name
+            ));
+            lines.push(format!("• No. Penawaran: {}", o.quotation_no));
+            lines.push(format!("• Tanggal: {}", o.order_date));
+            lines.push(String::new());
+            lines.push("*Daftar Item Barang:*".to_string());
+            for it in &detail.items {
+                lines.push(format!(
+                    "{}. {} — {} {} x {} = *{}*",
+                    it.line_no,
+                    it.product_name_snapshot,
+                    fmt_qty_wa(it.qty),
+                    it.unit_snapshot,
+                    fmt_idr_wa(it.unit_price_snapshot),
+                    fmt_idr_wa(it.line_total)
+                ));
+            }
+            lines.push(String::new());
+            if o.tax_amount > 0 {
+                lines.push(format!("Subtotal: {}", fmt_idr_wa(o.subtotal_amount)));
+                lines.push(format!("PPN: {}", fmt_idr_wa(o.tax_amount)));
+            }
+            lines.push(format!("*Total Penawaran: {}*", fmt_idr_wa(o.grand_total)));
+            if o.dp_amount > 0 {
+                lines.push(format!("Ketentuan DP: {}", fmt_idr_wa(o.dp_amount)));
+            }
+            lines.push(String::new());
+            lines.push(
+                "Silakan konfirmasi jika penawaran ini disetujui agar kami dapat memproses PO-nya. Terima kasih."
+                    .to_string(),
+            );
+        }
+    }
+
+    let text = wa_percent_encode(&lines.join("\n"));
+    let phone = normalize_wa_phone(customer_phone);
+    if phone.is_empty() {
+        format!("https://wa.me/?text={}", text)
+    } else {
+        format!("https://wa.me/{}?text={}", phone, text)
+    }
 }

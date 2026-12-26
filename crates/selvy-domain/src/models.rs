@@ -453,6 +453,7 @@ pub struct SmartCrmCustomer {
     pub customer_name: String,
     pub city: String,
     pub pic_name: String,
+    pub pic_phone: String,
     pub po_count: i64,
     pub total_orders: i64,
     pub total_spend: i64,

@@ -9,11 +9,14 @@
     </div>
   </div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;">
+    <a href="{{ wa_quotation_url }}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16a34a;color:#fff;">Kirim WA Penawaran</a>
     <a href="/orders/{{ detail.order.id }}/pdf/quotation" target="_blank" class="btn btn-secondary btn-sm">PDF Penawaran</a>
     <a href="/orders/{{ detail.order.id }}/print/quotation" target="_blank" class="btn btn-secondary btn-sm">Print Penawaran</a>
     {% if detail.order.status.has_po() %}
+    <a href="{{ wa_delivery_url }}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16a34a;color:#fff;">Kirim WA DO / SJ</a>
     <a href="/orders/{{ detail.order.id }}/pdf/delivery" target="_blank" class="btn btn-accent btn-sm">PDF Surat Jalan</a>
     <a href="/orders/{{ detail.order.id }}/print/delivery" target="_blank" class="btn btn-secondary btn-sm">Print SJ</a>
+    <a href="{{ wa_invoice_url }}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16a34a;color:#fff;">Kirim WA Invoice</a>
     <a href="/orders/{{ detail.order.id }}/pdf/invoice" target="_blank" class="btn btn-sm">PDF Invoice</a>
     <a href="/orders/{{ detail.order.id }}/print/invoice" target="_blank" class="btn btn-secondary btn-sm">Print Invoice</a>
     {% endif %}

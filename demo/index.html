@@ -499,6 +499,9 @@ let aiTab = 'overview';
 let aiPreset = 'all_time';
 let aiDf = '';
 let aiDt = '';
+let crmFilter = 'all';
+let prodAiFilter = 'all';
+let colFilter = 'all';
 let simPrice = 3;
 let simCogs = 2;
 let simConv = 50;
@@ -699,6 +702,64 @@ function quickFillAccount(uname) {
   if (pEl) pEl.value = 'admin';
 }
 
+function buildHistoryState(modal = null) {
+  return {
+    page: currentPage,
+    aiTab,
+    settingsTab,
+    orderFilter,
+    modal,
+  };
+}
+
+function buildHistoryHash(modal = null) {
+  if (modal?.kind === 'order') return `#order/${modal.id}`;
+  if (modal?.kind === 'new_order') return '#order-new';
+  if (currentPage === 'smart_ai') return `#smart-ai/${aiTab}`;
+  if (currentPage === 'settings') return `#settings/${settingsTab}`;
+  return `#${currentPage}`;
+}
+
+function pushNavHistory(modal = null, replace = false) {
+  try {
+    const st = buildHistoryState(modal);
+    const h = buildHistoryHash(modal);
+    if (replace) history.replaceState(st, '', h);
+    else history.pushState(st, '', h);
+  } catch (e) {}
+}
+
+window.addEventListener('popstate', function(e) {
+  if (!activeUser) return;
+  const st = e.state;
+  if (st && st.page) {
+    currentPage = st.page;
+    if (st.aiTab) aiTab = st.aiTab;
+    if (st.settingsTab) settingsTab = st.settingsTab;
+    if (st.orderFilter) orderFilter = st.orderFilter;
+    flashMsg = '';
+    closeSidebarMobile();
+    render();
+    if (st.modal?.kind === 'order' && st.modal.id) {
+      openOrder(st.modal.id, st.modal.docKind || 'QUOTATION', true);
+    } else if (st.modal?.kind === 'new_order') {
+      openNewOrderModal(st.modal.custId || '', true);
+    } else {
+      document.getElementById('modalBg')?.classList.remove('open');
+    }
+  } else {
+    document.getElementById('modalBg')?.classList.remove('open');
+    const hash = (location.hash || '#dashboard').replace(/^#/, '');
+    const [p, sub] = hash.split('/');
+    if (p && ['dashboard','smart-ai','smart_ai','orders','customers','products','reports','docs','settings'].includes(p)) {
+      currentPage = p === 'smart-ai' ? 'smart_ai' : p;
+      if (currentPage === 'smart_ai' && sub) aiTab = sub;
+      if (currentPage === 'settings' && sub) settingsTab = sub;
+      render();
+    }
+  }
+});
+
 function doLogin(e) {
   e.preventDefault();
   const u = document.getElementById('loginUser').value.trim().toLowerCase();
@@ -709,6 +770,7 @@ function doLogin(e) {
     sessionStorage.setItem('app_auth_user', JSON.stringify(activeUser));
     loginError = '';
     currentPage = 'dashboard';
+    pushNavHistory(null, true);
     render();
   } else {
     loginError = 'Username atau password salah. Gunakan admin / admin (atau pilih akun role di bawah).';
@@ -727,6 +789,7 @@ function switchPreviewRole(roleCode) {
   if (currentPage === 'settings' && !hasPerm('settings.manage') && !hasPerm('users.manage')) {
     currentPage = 'dashboard';
   }
+  pushNavHistory(null, false);
   showFlash(`Beralih ke akun ${activeUser.full_name} (${getUserRoleDef().name}).`);
 }
 
@@ -745,6 +808,7 @@ function nav(page) {
   currentPage = page;
   flashMsg = '';
   closeSidebarMobile();
+  pushNavHistory(null, false);
   render();
 }
 
@@ -1138,7 +1202,8 @@ function renderSmartAi() {
       rec = x.unpaid > 0 ? 'Pelanggan utama: jaga SLA pengiriman sambil kawal pelunasan piutang aktif.' : 'Kunci loyalitas dengan kontrak harga khusus & tawarkan cross-sell produk margin tinggi.';
     }
     return {
-      code: x.c.code, name: x.c.name, pic: x.c.pic_name || '',
+      id: x.c.id, code: x.c.code, name: x.c.name, pic: x.c.pic_name || '',
+      phone: x.c.pic_phone || x.c.phone || '',
       poCount: x.poCount, totalOrders: x.totalOrders, spend: x.spend,
       aov: x.poCount > 0 ? Math.round(x.spend / x.poCount) : 0,
       unpaid: x.unpaid, lastDate: x.lastDate || '-', days, seg, segLbl, rec
@@ -1208,10 +1273,10 @@ function renderSmartAi() {
   const healthLbl = score >= 80 ? 'Sangat Sehat' : score >= 60 ? 'Baik — Ada Ruang Optimasi' : score >= 40 ? 'Perlu Perhatian' : 'Kritis — Butuh Tindakan Cepat';
 
   const recs = [];
-  if (overdue30.length > 0) recs.push({ prio: 'URGENT', cat: 'KEUANGAN', title: `Tagih ${overdue30.length} Invoice Jatuh Tempo (>30 Hari)`, desc: `Piutang melewati 30 hari senilai ${idr(overdue30Sum)}. Mempercepat penagihan langsung memperkuat arus kas.`, impact: `Arus kas +${idr(overdue30Sum)}`, act: `orderFilter='UNPAID';nav('orders')`, actLbl: 'Buka Daftar Piutang' });
-  if (openOrders.length > 0) recs.push({ prio: 'OPPORTUNITY', cat: 'CRM', title: `Follow-Up ${openOrders.length} Prospek Terbuka Bernilai Besar`, desc: `Nilai penawaran belum PO mencapai ${idr(openVal)}. Dengan rasio konversi ${pct(convPct)}, potensi closing sekitar ${idr(projPipe)}.`, impact: `Potensi +${idr(projPipe)}`, act: `orderFilter='PROSPECT';nav('orders')`, actLbl: 'Follow-Up Prospek' });
-  if (churnCount > 0) recs.push({ prio: 'URGENT', cat: 'CRM', title: `Aktifkan Kembali ${churnCount} Pelanggan Berisiko Churn`, desc: 'Pelanggan yang sebelumnya rutin order sudah >45 hari belum memesan lagi. Hubungi PIC dengan penawaran harga khusus.', impact: 'Jaga retensi omzet', act: `nav('customers')`, actLbl: 'Atur Harga Khusus' });
-  if (canProfit && lowMarginCount > 0) recs.push({ prio: 'STRATEGY', cat: 'PRODUK', title: `Audit Margin ${lowMarginCount} Produk (<10%)`, desc: 'Produk margin tipis berisiko menggerus laba bersih. Evaluasi harga jual default atau negosiasi HPP supplier.', impact: 'Kenaikan profit bersih', act: `nav('products')`, actLbl: 'Cek Master Barang' });
+  if (overdue30.length > 0) recs.push({ prio: 'URGENT', cat: 'KEUANGAN', title: `Tagih ${overdue30.length} Invoice Jatuh Tempo (>30 Hari)`, desc: `Piutang melewati 30 hari senilai ${idr(overdue30Sum)}. Mempercepat penagihan langsung memperkuat arus kas.`, impact: `Arus kas +${idr(overdue30Sum)}`, act: `aiTab='finance';pushNavHistory();render()`, actLbl: 'Lihat Daftar Tagihan' });
+  if (openOrders.length > 0) recs.push({ prio: 'OPPORTUNITY', cat: 'CRM', title: `Follow-Up ${openOrders.length} Prospek Terbuka Bernilai Besar`, desc: `Nilai penawaran belum PO mencapai ${idr(openVal)}. Dengan rasio konversi ${pct(convPct)}, potensi closing sekitar ${idr(projPipe)}.`, impact: `Potensi +${idr(projPipe)}`, act: `crmFilter='PROSPECT';aiTab='crm';pushNavHistory();render()`, actLbl: 'Lihat Prospek CRM' });
+  if (churnCount > 0) recs.push({ prio: 'URGENT', cat: 'CRM', title: `Aktifkan Kembali ${churnCount} Pelanggan Berisiko Churn`, desc: 'Pelanggan yang sebelumnya rutin order sudah >45 hari belum memesan lagi. Hubungi PIC dengan penawaran harga khusus.', impact: 'Jaga retensi omzet', act: `crmFilter='CHURN_RISK';aiTab='crm';pushNavHistory();render()`, actLbl: 'Lihat Daftar Churn' });
+  if (canProfit && lowMarginCount > 0) recs.push({ prio: 'STRATEGY', cat: 'PRODUK', title: `Audit Margin ${lowMarginCount} Produk (<10%)`, desc: 'Produk margin tipis berisiko menggerus laba bersih. Evaluasi harga jual default atau negosiasi HPP supplier.', impact: 'Kenaikan profit bersih', act: `prodAiFilter='VOLUME_LOW_MARGIN';aiTab='products';pushNavHistory();render()`, actLbl: 'Lihat Produk Margin Tipis' });
   if (top3Conc >= 55) recs.push({ prio: 'STRATEGY', cat: 'PERTUMBUHAN', title: `Diversifikasi Pelanggan (Top 3 = ${pct(top3Conc)} Omzet)`, desc: 'Ketergantungan pada 3 pelanggan terbesar cukup tinggi. Perluas prospek baru agar pertumbuhan lebih stabil.', impact: 'Kurangi risiko bisnis', act: `openNewOrderModal()`, actLbl: 'Buat Penawaran Baru' });
 
   const pipeGain = Math.round(openVal * (simConv / 100));
@@ -1219,6 +1284,8 @@ function renderSmartAi() {
   const baseMarginRatio = totalRev > 0 ? (totalProfit / totalRev) : 0.15;
   const simNewCogs = Math.round(totalCogs * (1 - simCogs / 100)) + Math.round(pipeGain * (1 - baseMarginRatio));
   const simNewProf = simNewRev - simNewCogs;
+
+  const followUpCustomers = crmList.filter(c => c.seg === 'CHURN_RISK' || c.seg === 'PROSPECT');
 
   let tabBody = '';
   if (aiTab === 'overview') {
@@ -1240,42 +1307,108 @@ function renderSmartAi() {
           </div>`).join('')}
         </div>`}
       </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <h2 style="margin:0;">Customer yang Perlu Di-Follow-Up Sekarang</h2>
+            <div class="muted" style="font-size:12.5px;">Langsung tampilkan pelanggan berisiko churn (&gt;45 hari) &amp; prospek terbuka terbesar untuk segera dihubungi.</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='crm';pushNavHistory();render()">Lihat Semua Smart CRM &rarr;</button>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Customer &amp; PIC</th><th>No HP / Kontak</th><th>Status / Alasan Follow-Up</th><th class="num">Nilai / Belanja</th><th>Aksi Cepat</th></tr></thead>
+          <tbody>
+            ${followUpCustomers.slice(0, 10).map(c => `<tr>
+              <td><div><strong>${esc(c.name)}</strong></div><div class="muted" style="font-size:11px;">${esc(c.code)}${c.pic ? ' • PIC: '+esc(c.pic) : ''}</div></td>
+              <td class="mono" style="white-space:nowrap;">${esc(c.phone || '-')}</td>
+              <td><span class="badge ${c.seg==='CHURN_RISK'?'b-unpaid':'b-sent'}">${esc(c.segLbl)}</span><div class="muted" style="font-size:11.5px;margin-top:3px;">${esc(c.rec)}</div></td>
+              <td class="num"><strong>${idr(c.spend)}</strong></td>
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waFollowUpCustomer('${c.id}','${c.seg}')">WA Follow-Up</button>
+                  <button type="button" class="btn btn-sm" onclick="openNewOrderModal('${c.id}')">+ Penawaran</button>
+                </div>
+              </td>
+            </tr>`).join('')}
+            ${hotProsp.slice(0, 6).map(p => `<tr>
+              <td><strong>${esc(p.cust)}</strong><div class="mono muted" style="font-size:11px;">${esc(p.doc)}</div></td>
+              <td class="muted">-</td>
+              <td><span class="badge b-po">Prospek Terbuka (${p.days} hari)</span></td>
+              <td class="num"><strong>${idr(p.amt)}</strong></td>
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${p.id}','QUOTATION')">WA</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="openOrder('${p.id}')">Tindak Lanjuti</button>
+                </div>
+              </td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>
+      </div>
       <div class="grid grid-2">
         <div class="card">
-          <h2>Ringkasan Smart CRM</h2>
-          <div class="grid grid-2" style="margin-bottom:14px;">
-            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Pelanggan VIP / Loyal</div><div class="kpi-val" style="font-size:20px;color:var(--ok);">${vipCount}</div></div>
-            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Berisiko Churn (&gt;45 hr)</div><div class="kpi-val" style="font-size:20px;color:var(--danger);">${churnCount}</div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">Invoice Perlu Ditagih</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='finance';pushNavHistory();render()">Semua &rarr;</button>
           </div>
-          <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Konsentrasi Top 3 Customer menyumbang <strong>${pct(top3Conc)}</strong> dari total omzet periode ini.</div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='crm';render()">Buka Analisa Smart CRM &rarr;</button>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Invoice &amp; Customer</th><th class="num">Umur</th><th class="num">Sisa</th><th>Aksi</th></tr></thead>
+            <tbody>${colQueue.length ? colQueue.slice(0, 8).map(item => `<tr>
+              <td><div class="mono"><strong>${esc(item.doc)}</strong></div><div class="muted" style="font-size:11px;">${esc(item.cust)}</div></td>
+              <td class="num"><span class="badge ${item.risk==='KRITIS'?'b-unpaid':item.risk==='WASPADA'?'b-po':'b-draft'}">${item.days} hr</span></td>
+              <td class="num" style="color:var(--danger);font-weight:700;">${idr(item.rem)}</td>
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${item.id}','INVOICE')">WA Tagih</button>
+                  <button class="btn btn-secondary btn-sm" onclick="openOrder('${item.id}','INVOICE')">Bayar</button>
+                </div>
+              </td>
+            </tr>`).join('') : '<tr><td colspan="4" class="muted">Tidak ada piutang tertunggak.</td></tr>'}</tbody>
+          </table></div>
         </div>
         <div class="card">
-          <h2>Ringkasan Smart Produk</h2>
-          <div class="grid grid-2" style="margin-bottom:14px;">
-            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Produk Bintang</div><div class="kpi-val" style="font-size:20px;color:var(--primary);">${starCount}</div></div>
-            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Margin Tipis (&lt;10%)</div><div class="kpi-val" style="font-size:20px;color:var(--warn);">${lowMarginCount}</div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">Produk Perlu Optimasi &amp; Bintang</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='products';pushNavHistory();render()">Semua &rarr;</button>
           </div>
-          <div class="muted" style="font-size:12.5px;margin-bottom:12px;">${canProfit ? `Rata-rata margin laba kotor pada periode ini: <strong>${pct(avgMargin)}</strong> (${idr(totalProfit)}).` : 'Fokuskan penawaran ke produk bintang untuk mempercepat perputaran transaksi.'}</div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='products';render()">Buka Analisa Smart Produk &rarr;</button>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Produk</th><th>Kategori AI</th><th class="num">Omzet</th>${canProfit?'<th class="num">Margin</th>':''}</tr></thead>
+            <tbody>${prodList.length ? prodList.slice(0, 8).map(p => `<tr>
+              <td><strong>${esc(p.name)}</strong><div class="muted" style="font-size:11px;">${esc(p.rec)}</div></td>
+              <td><span class="badge ${p.tier==='STAR'?'b-paid':p.tier==='VOLUME_LOW_MARGIN'?'b-unpaid':p.tier==='HIGH_MARGIN_POTENTIAL'?'b-sent':'b-draft'}">${esc(p.tierLbl)}</span></td>
+              <td class="num"><strong>${idr(p.rev)}</strong></td>
+              ${canProfit ? `<td class="num" style="${p.margin<10?'color:var(--danger);font-weight:700;':''}">${pct(p.margin)}</td>` : ''}
+            </tr>`).join('') : '<tr><td colspan="4" class="muted">Belum ada data produk.</td></tr>'}</tbody>
+          </table></div>
         </div>
       </div>`;
   } else if (aiTab === 'crm') {
+    const filteredCrm = crmList.filter(c => crmFilter === 'all' || (crmFilter === 'FOLLOWUP' ? (c.seg === 'CHURN_RISK' || c.seg === 'PROSPECT') : c.seg === crmFilter));
     tabBody = `
       <div class="card">
         <h2>Segmentasi Pelanggan Otomatis (Smart CRM)</h2>
-        <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Pengelompokan pelanggan berdasarkan total belanja, frekuensi PO, dan jarak order terakhir.</div>
+        <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Langsung filter pelanggan yang perlu di-follow-up beserta kontak PIC dan tombol buat penawaran.</div>
+        <div class="tabs">
+          ${[['all',`Semua (${crmList.length})`],['FOLLOWUP',`Perlu Follow-Up (${followUpCustomers.length})`],['CHURN_RISK',`Berisiko Churn (${churnCount})`],['VIP_LOYAL',`VIP / Loyal (${vipCount})`],['PROSPECT','Prospek']].map(([k,l])=>
+            `<button type="button" class="tab ${crmFilter===k?'active':''}" onclick="crmFilter='${k}';render()">${l}</button>`
+          ).join('')}
+        </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Customer</th><th>Segmen AI</th><th class="num">PO</th><th class="num">Total Belanja</th><th class="num">Rata-rata PO</th><th class="num">Piutang</th><th>Order Terakhir</th><th>Rekomendasi Aksi AI</th></tr></thead>
-          <tbody>${crmList.slice(0, 40).map(c => `<tr>
-            <td><div><strong>${esc(c.name)}</strong></div><div class="muted" style="font-size:11px;">${esc(c.code)}${c.pic ? ' • PIC: '+esc(c.pic) : ''}</div></td>
+          <thead><tr><th>Customer &amp; Kontak</th><th>Segmen AI</th><th class="num">PO</th><th class="num">Total Belanja</th><th class="num">Piutang</th><th>Order Terakhir</th><th>Rekomendasi Aksi AI</th><th>Aksi</th></tr></thead>
+          <tbody>${filteredCrm.slice(0, 50).map(c => `<tr>
+            <td><div><strong>${esc(c.name)}</strong></div><div class="muted" style="font-size:11px;">${esc(c.code)}${c.pic ? ' • PIC: '+esc(c.pic) : ''}${c.phone ? ' • '+esc(c.phone) : ''}</div></td>
             <td><span class="badge ${c.seg==='VIP_LOYAL'?'b-paid':c.seg==='CHURN_RISK'?'b-unpaid':c.seg==='GROWING'?'b-sent':'b-draft'}">${esc(c.segLbl)}</span></td>
             <td class="num">${c.poCount}</td>
             <td class="num"><strong>${idr(c.spend)}</strong></td>
-            <td class="num">${idr(c.aov)}</td>
             <td class="num" style="${c.unpaid>0?'color:var(--danger);font-weight:600;':''}">${idr(c.unpaid)}</td>
             <td style="white-space:nowrap;">${esc(c.lastDate)}${c.days>0?`<div class="muted" style="font-size:11px;">${c.days} hari lalu</div>`:''}</td>
             <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">${esc(c.rec)}</td>
+            <td style="white-space:nowrap;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waFollowUpCustomer('${c.id}','${c.seg}')">WA</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openNewOrderModal('${c.id}')">+ Penawaran</button>
+              </div>
+            </td>
           </tr>`).join('')}</tbody>
         </table></div>
       </div>
@@ -1286,18 +1419,29 @@ function renderSmartAi() {
           <tbody>${hotProsp.length ? hotProsp.map(p => `<tr>
             <td class="mono"><strong>${esc(p.doc)}</strong></td><td>${esc(p.cust)}</td><td style="white-space:nowrap;">${esc(p.refD)}</td>
             <td class="num">${p.days} hr</td><td class="num"><strong>${idr(p.amt)}</strong></td>
-            <td><button class="btn btn-secondary btn-sm" onclick="openOrder('${p.id}')">Tindak Lanjuti</button></td>
+            <td style="white-space:nowrap;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${p.id}','QUOTATION')">WA</button>
+                <button class="btn btn-secondary btn-sm" onclick="openOrder('${p.id}')">Tindak Lanjuti</button>
+              </div>
+            </td>
           </tr>`).join('') : '<tr><td colspan="6" class="muted">Tidak ada prospek terbuka saat ini.</td></tr>'}</tbody>
         </table></div>
       </div>`;
   } else if (aiTab === 'products') {
+    const filteredProds = prodList.filter(p => prodAiFilter === 'all' || p.tier === prodAiFilter);
     tabBody = `
       <div class="card">
         <h2>Smart Produk, Kontribusi Omzet &amp; Optimasi Margin</h2>
-        <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Identifikasi produk pendorong omzet utama, peluang upsell margin tinggi, dan produk margin tipis.</div>
+        <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Identifikasi produk pendorong omzet utama, peluang upsell margin tinggi, dan produk margin tipis.</div>
+        <div class="tabs">
+          ${[['all',`Semua (${prodList.length})`],['VOLUME_LOW_MARGIN',`Margin Tipis (${lowMarginCount})`],['STAR',`Produk Bintang (${starCount})`],['HIGH_MARGIN_POTENTIAL','Margin Tinggi']].map(([k,l])=>
+            `<button type="button" class="tab ${prodAiFilter===k?'active':''}" onclick="prodAiFilter='${k}';render()">${l}</button>`
+          ).join('')}
+        </div>
         <div class="table-wrap"><table>
           <thead><tr><th>Nama Produk</th><th>Kategori AI</th><th class="num">Qty</th><th class="num">Frek</th><th class="num">Total Omzet</th><th class="num">Share</th>${canProfit?'<th class="num">Profit</th><th class="num">Margin</th>':''}<th>Saran Keputusan AI</th></tr></thead>
-          <tbody>${prodList.map(p => `<tr>
+          <tbody>${filteredProds.map(p => `<tr>
             <td><strong>${esc(p.name)}</strong> <span class="muted">(${esc(p.unit)})</span></td>
             <td><span class="badge ${p.tier==='STAR'?'b-paid':p.tier==='VOLUME_LOW_MARGIN'?'b-unpaid':p.tier==='HIGH_MARGIN_POTENTIAL'?'b-sent':'b-draft'}">${esc(p.tierLbl)}</span></td>
             <td class="num">${p.qty}</td>
@@ -1310,6 +1454,7 @@ function renderSmartAi() {
         </table></div>
       </div>`;
   } else {
+    const filteredCol = colQueue.filter(i => colFilter === 'all' || i.risk === colFilter);
     tabBody = `
       <div class="card">
         <h2>Simulator Keputusan Bisnis (What-If Growth Simulator)</h2>
@@ -1327,16 +1472,26 @@ function renderSmartAi() {
       </div>
       <div class="card">
         <h2>Antrean Prioritas Penagihan Piutang (Smart Collection)</h2>
+        <div class="tabs">
+          ${[['all',`Semua (${colQueue.length})`],['KRITIS','Kritis (>60 hr)'],['WASPADA','Waspada (>30 hr)'],['NORMAL','Normal']].map(([k,l])=>
+            `<button type="button" class="tab ${colFilter===k?'active':''}" onclick="colFilter='${k}';render()">${l}</button>`
+          ).join('')}
+        </div>
         <div class="table-wrap"><table>
           <thead><tr><th>No Invoice</th><th>Customer</th><th>Tanggal</th><th class="num">Umur</th><th>Risiko</th><th class="num">Sisa Tagihan</th><th>Rekomendasi Tindakan</th><th>Aksi</th></tr></thead>
-          <tbody>${colQueue.length ? colQueue.slice(0,20).map(item => `<tr>
+          <tbody>${filteredCol.length ? filteredCol.slice(0,25).map(item => `<tr>
             <td class="mono"><strong>${esc(item.doc)}</strong></td><td>${esc(item.cust)}</td><td style="white-space:nowrap;">${esc(item.refD)}</td>
             <td class="num">${item.days} hr</td>
             <td><span class="badge ${item.risk==='KRITIS'?'b-unpaid':item.risk==='WASPADA'?'b-po':'b-draft'}">${item.risk}</span></td>
             <td class="num" style="color:var(--danger);font-weight:700;">${idr(item.rem)}</td>
             <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">${esc(item.rec)}</td>
-            <td><button class="btn btn-secondary btn-sm" onclick="openOrder('${item.id}','INVOICE')">Catat Bayar</button></td>
-          </tr>`).join('') : '<tr><td colspan="8" class="muted">Tidak ada piutang tertunggak.</td></tr>'}</tbody>
+            <td style="white-space:nowrap;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${item.id}','INVOICE')">WA Tagih</button>
+                <button class="btn btn-secondary btn-sm" onclick="openOrder('${item.id}','INVOICE')">Catat Bayar</button>
+              </div>
+            </td>
+          </tr>`).join('') : '<tr><td colspan="8" class="muted">Tidak ada piutang pada filter ini.</td></tr>'}</tbody>
         </table></div>
       </div>`;
   }
@@ -1357,7 +1512,7 @@ function renderSmartAi() {
     </div>
     <div class="tabs">
       ${[['overview','Ringkasan & Rekomendasi AI'],['crm',`Smart CRM (${crmList.length})`],['products',`Smart Produk & Margin (${prodList.length})`],['finance','Cashflow & Simulator Pertumbuhan']].map(([k,l])=>
-        `<button class="tab ${aiTab===k?'active':''}" onclick="aiTab='${k}';render()">${l}</button>`
+        `<button class="tab ${aiTab===k?'active':''}" onclick="aiTab='${k}';pushNavHistory();render()">${l}</button>`
       ).join('')}
     </div>
     <div class="grid grid-4" style="margin-bottom:18px;">
@@ -1421,7 +1576,12 @@ function renderOrders() {
               <td>${statusBadge(o.status)}</td>
               <td>${payBadge(o.payment_status)}</td>
               <td class="num"><strong>${idr(o.grand_total)}</strong></td>
-              <td><button class="btn btn-secondary btn-sm" onclick="openOrder('${o.id}')">Detail &amp; Print</button></td>
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${o.id}','${hasPo(o)?'INVOICE':'QUOTATION'}')">WA</button>
+                  <button class="btn btn-secondary btn-sm" onclick="openOrder('${o.id}')">Detail &amp; Print</button>
+                </div>
+              </td>
             </tr>`).join('')}
           </tbody>
         </table>
@@ -2093,14 +2253,17 @@ function pickDemoModalProduct(pid) {
   if (dd) dd.classList.remove('open');
 }
 
-function openNewOrderModal() {
+function openNewOrderModal(preCustId = '', fromPop = false) {
   if (!hasPerm('orders.create')) {
     showFlash('Role Anda saat ini tidak memiliki izin membuat penawaran baru.');
     return;
   }
-  const firstCust = (D.customer_prices && D.customer_prices[0]?.customer_id) || (D.customers[0]?.id || '');
+  const firstCust = preCustId || (D.customer_prices && D.customer_prices[0]?.customer_id) || (D.customers[0]?.id || '');
   const firstProdId = (D.customer_prices && D.customer_prices[0]?.product_id) || (D.products[0]?.id || '');
   const firstProd = D.products.find(p => p.id === firstProdId) || D.products[0];
+  if (!fromPop) {
+    pushNavHistory({ kind: 'new_order', custId: firstCust }, false);
+  }
   document.getElementById('modalBody').innerHTML = `
     <div class="modal-toolbar" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
       <div>
@@ -2154,9 +2317,93 @@ function openNewOrderModal() {
   updateModalPricing();
 }
 
-function openOrder(id, docKind = 'QUOTATION') {
+function normWaPhone(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('0') && d.length > 2) d = '62' + d.slice(1);
+  return d;
+}
+function openWa(phone, text) {
+  const p = normWaPhone(phone);
+  const url = (p ? 'https://wa.me/' + p : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+  window.open(url, '_blank', 'noopener');
+}
+function waOrder(id, docKind = 'QUOTATION') {
   const o = D.orders.find(x => x.id === id);
   if (!o) return;
+  const cust = D.customers.find(x => x.id === o.customer_id || x.name === o.customer_name);
+  const phone = cust ? (cust.pic_phone || cust.phone || '') : '';
+  const pic = cust && cust.pic_name ? ` (PIC: ${cust.pic_name})` : '';
+  const c = D.company;
+  const lines = [`Halo *${o.customer_name}*${pic},`];
+  if (docKind === 'DELIVERY') {
+    lines.push(`Berikut informasi *Surat Jalan / Pengiriman Barang (DO)* dari *${c.company_name}*:`);
+    lines.push(`• No. Surat Jalan: ${o.do_no || '-'}`);
+    lines.push(`• No. PO Customer: ${o.po_number || '-'}`);
+    lines.push(`• Tanggal Kirim: ${o.delivery_date || o.order_date}`);
+    if (o.receiver_name) lines.push(`• Penerima: ${o.receiver_name}`);
+    lines.push('', '*Daftar Barang Dikirim:*');
+    o.items.forEach(it => lines.push(`${it.no}. ${it.name} — ${it.qty} ${it.unit}${it.note ? ' ('+it.note+')' : ''}`));
+    lines.push('', 'Mohon konfirmasi apabila barang telah diterima dengan baik. Terima kasih.');
+  } else if (docKind === 'INVOICE') {
+    lines.push(`Berikut rincian *Invoice / Tagihan* dari *${c.company_name}*:`);
+    lines.push(`• No. Invoice: ${o.invoice_no || '-'}`);
+    lines.push(`• No. PO Customer: ${o.po_number || '-'}`);
+    lines.push(`• Tanggal: ${o.invoice_date || o.order_date}`);
+    lines.push('', '*Rincian Item:*');
+    o.items.forEach(it => lines.push(`${it.no}. ${it.name} — ${it.qty} ${it.unit} x ${idr(it.price)} = *${idr(it.total)}*`));
+    lines.push('');
+    if (o.tax_amount > 0) {
+      lines.push(`Subtotal: ${idr(o.subtotal_amount)}`);
+      lines.push(`PPN: ${idr(o.tax_amount)}`);
+    }
+    lines.push(`*Total Tagihan: ${idr(o.grand_total)}*`);
+    if (o.paid_amount > 0) lines.push(`Sudah Dibayar: ${idr(o.paid_amount)}`);
+    lines.push(`*Sisa Tagihan: ${idr(o.remaining_amount)}*`);
+    if (D.banks && D.banks.length) {
+      lines.push('', '*Rekening Pembayaran:*');
+      D.banks.forEach(b => lines.push(`• ${b.bank_name} — ${b.account_number} a/n ${b.account_holder}`));
+    }
+    lines.push('', 'Terima kasih atas perhatian dan kerjasamanya.');
+  } else {
+    lines.push(`Berikut rincian *Penawaran Harga* dari *${c.company_name}*:`);
+    lines.push(`• No. Penawaran: ${o.quotation_no}`);
+    lines.push(`• Tanggal: ${o.order_date}`);
+    lines.push('', '*Daftar Item Barang:*');
+    o.items.forEach(it => lines.push(`${it.no}. ${it.name} — ${it.qty} ${it.unit} x ${idr(it.price)} = *${idr(it.total)}*`));
+    lines.push('');
+    if (o.tax_amount > 0) {
+      lines.push(`Subtotal: ${idr(o.subtotal_amount)}`);
+      lines.push(`PPN: ${idr(o.tax_amount)}`);
+    }
+    lines.push(`*Total Penawaran: ${idr(o.grand_total)}*`);
+    if (o.dp_amount > 0) lines.push(`Ketentuan DP: ${idr(o.dp_amount)}`);
+    lines.push('', 'Silakan konfirmasi jika penawaran ini disetujui agar kami dapat memproses PO-nya. Terima kasih.');
+  }
+  openWa(phone, lines.join('\n'));
+}
+function waFollowUpCustomer(custId, seg) {
+  const cust = D.customers.find(x => x.id === custId);
+  if (!cust) return;
+  const phone = cust.pic_phone || cust.phone || '';
+  const greet = cust.pic_name ? `Halo *${cust.name}* (PIC: ${cust.pic_name}),` : `Halo *${cust.name}*,`;
+  const c = D.company;
+  let body = '';
+  if (seg === 'CHURN_RISK') {
+    body = `Kami dari *${c.company_name}* ingin menyapa dan menanyakan kabar kebutuhan barang/operasional Anda.\nApakah ada kebutuhan pengadaan yang bisa kami bantu buatkan penawarannya?`;
+  } else if (seg === 'VIP_LOYAL') {
+    body = `Terima kasih atas kepercayaan *${cust.name}* kepada *${c.company_name}*.\nJika ada rencana restock atau kebutuhan item baru, silakan kabari kami agar bisa kami siapkan penawaran terbaik.`;
+  } else {
+    body = `Kami dari *${c.company_name}* ingin menindaklanjuti kebutuhan pengadaan Anda.\nApabila ada item yang ingin ditanyakan atau dibuatkan penawaran resmi, silakan kabari kami. Terima kasih.`;
+  }
+  openWa(phone, greet + '\n\n' + body);
+}
+
+function openOrder(id, docKind = 'QUOTATION', fromPop = false) {
+  const o = D.orders.find(x => x.id === id);
+  if (!o) return;
+  if (!fromPop && !history.state?.modal) {
+    pushNavHistory({ kind: 'order', id, docKind }, false);
+  }
   const c = D.company;
   const badgeTitle = docKind === 'DELIVERY' ? 'SURAT JALAN' : docKind === 'INVOICE' ? 'INVOICE' : 'PENAWARAN';
   const docNo = docKind === 'DELIVERY' ? (o.do_no || '-') : docKind === 'INVOICE' ? (o.invoice_no || '-') : o.quotation_no;
@@ -2181,6 +2428,7 @@ function openOrder(id, docKind = 'QUOTATION') {
           <button class="btn btn-sm ${docKind==='DELIVERY'?'':'btn-secondary'}" onclick="openOrder('${id}','DELIVERY')">Surat Jalan / DO</button>
           <button class="btn btn-sm ${docKind==='INVOICE'?'':'btn-secondary'}" onclick="openOrder('${id}','INVOICE')">Invoice</button>
         `:''}
+        <button class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${id}','${docKind}')">Kirim WA ${docKind==='DELIVERY'?'DO / SJ':docKind==='INVOICE'?'Invoice':'Penawaran'}</button>
         <button class="btn btn-sm" style="background:#0f172a;" onclick="window.print()">Cetak / Save PDF (A4)</button>
         <button class="btn btn-sm btn-secondary" onclick="closeModal()">Tutup</button>
       </div>
@@ -2265,10 +2513,16 @@ function openOrder(id, docKind = 'QUOTATION') {
   document.getElementById('modalBg').classList.add('open');
 }
 
-function closeModal() {
+function closeModal(fromPop = false) {
   document.getElementById('modalBg').classList.remove('open');
+  if (!fromPop && history.state?.modal) {
+    try { history.back(); } catch (e) {}
+  }
 }
 
+if (activeUser) {
+  pushNavHistory(null, true);
+}
 render();
 </script>
 </body>
