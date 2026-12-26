@@ -434,3 +434,89 @@ pub struct AuditLog {
     pub detail_json: String,
     pub created_at: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartRecommendation {
+    pub priority: String, // URGENT | OPPORTUNITY | STRATEGY
+    pub category: String, // CRM | PRODUK | KEUANGAN | PERTUMBUHAN
+    pub title: String,
+    pub description: String,
+    pub impact_label: String,
+    pub action_url: String,
+    pub action_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartCrmCustomer {
+    pub customer_id: String,
+    pub customer_code: String,
+    pub customer_name: String,
+    pub city: String,
+    pub pic_name: String,
+    pub po_count: i64,
+    pub total_orders: i64,
+    pub total_spend: i64,
+    pub avg_order_value: i64,
+    pub unpaid_ar: i64,
+    pub last_order_date: String,
+    pub days_since_last: i64,
+    pub segment: String, // VIP_LOYAL | CHURN_RISK | GROWING | PROSPECT
+    pub segment_label: String,
+    pub recommendation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartProductInsight {
+    pub product_name: String,
+    pub unit_code: String,
+    pub total_qty: f64,
+    pub order_freq: i64,
+    pub total_revenue: i64,
+    pub total_cogs: i64,
+    pub total_profit: i64,
+    pub margin_pct: f64,
+    pub revenue_share_pct: f64,
+    pub tier: String, // STAR | VOLUME_LOW_MARGIN | HIGH_MARGIN_POTENTIAL | SLOW_MOVING
+    pub tier_label: String,
+    pub recommendation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartCollectionItem {
+    pub order_id: String,
+    pub doc_no: String,
+    pub customer_name: String,
+    pub ref_date: String,
+    pub days_overdue: i64,
+    pub remaining_amount: i64,
+    pub risk_level: String, // KRITIS | WASPADA | NORMAL
+    pub recommendation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartBusinessOverview {
+    pub health_score: i32,
+    pub health_label: String,
+    pub conversion_rate_pct: f64,
+    pub collection_rate_pct: f64,
+    pub repeat_customer_pct: f64,
+    pub avg_margin_pct: f64,
+    pub total_revenue: i64,
+    pub total_cogs: i64,
+    pub total_profit: i64,
+    pub total_unpaid_ar: i64,
+    pub open_pipeline_value: i64,
+    pub open_pipeline_count: i64,
+    pub projected_next_month_revenue: i64,
+    pub projected_pipeline_closing: i64,
+    pub top3_concentration_pct: f64,
+    pub vip_count: usize,
+    pub churn_risk_count: usize,
+    pub star_product_count: usize,
+    pub low_margin_product_count: usize,
+    pub recommendations: Vec<SmartRecommendation>,
+    pub crm_customers: Vec<SmartCrmCustomer>,
+    pub product_insights: Vec<SmartProductInsight>,
+    pub hot_prospects: Vec<AgingSummaryRow>,
+    pub collection_queue: Vec<SmartCollectionItem>,
+}

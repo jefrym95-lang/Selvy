@@ -96,10 +96,10 @@
 
 <div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">
-    <div class="kpi-label">Penjualan Bulan Ini</div>
+    <div class="kpi-label">Total Penjualan</div>
     <div class="kpi-val">{{ overview.sales.current|idr }}</div>
     <div class="kpi-sub">
-      M-1: {{ overview.sales.previous|idr }}
+      {{ period_label }}
       {% match overview.sales.growth_pct %}
         {% when Some with (g) %}
           <span class="{% if overview.sales.current >= overview.sales.previous %}up{% else %}down{% endif %}">({{ g|pct }})</span>
@@ -110,18 +110,18 @@
   <div class="kpi-card">
     <div class="kpi-label">Transaksi PO</div>
     <div class="kpi-val">{{ overview.transactions.current }}</div>
-    <div class="kpi-sub">Bulan lalu: {{ overview.transactions.previous }} PO</div>
+    <div class="kpi-sub">{{ period_label }}</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-label">Prospek Masuk</div>
     <div class="kpi-val">{{ overview.prospects.current }}</div>
-    <div class="kpi-sub">Bulan lalu: {{ overview.prospects.previous }}</div>
+    <div class="kpi-sub">{{ period_label }}</div>
   </div>
   {% if can_view_profit %}
   <div class="kpi-card">
     <div class="kpi-label">Profit Bersih</div>
     <div class="kpi-val" style="color:var(--ok);">{{ overview.profit.current|idr }}</div>
-    <div class="kpi-sub">M-1: {{ overview.profit.previous|idr }}</div>
+    <div class="kpi-sub">{{ period_label }}</div>
   </div>
   {% endif %}
   <div class="kpi-card">

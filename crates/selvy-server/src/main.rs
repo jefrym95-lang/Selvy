@@ -107,7 +107,8 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/sync-sheets",
             post(handlers::trigger_gsheets_sync),
         )
-        // Account & Documentation
+        // Smart Bisnis AI, Account & Documentation
+        .route("/smart-ai", get(handlers::smart_ai_page))
         .route("/account/password", post(handlers::account_change_password))
         .route("/docs", get(handlers::docs_page))
         // REST JSON API v1

@@ -388,6 +388,15 @@
     .item-opt-main span { font-size: 11px; color: var(--muted); }
     .item-opt-price { text-align: right; white-space: nowrap; font-weight: 700; color: var(--primary); font-size: 12.5px; }
     .item-opt-custom { font-size: 10px; color: var(--ok); display: block; font-weight: 600; }
+    .ai-rec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+    .ai-rec-card {
+      padding: 14px 16px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); border-left: 4px solid var(--primary);
+      background: var(--surface-subtle);
+    }
+    .ai-rec-card.ai-prio-URGENT { border-left-color: var(--danger); }
+    .ai-rec-card.ai-prio-OPPORTUNITY { border-left-color: var(--primary); }
+    .ai-rec-card.ai-prio-STRATEGY { border-left-color: var(--warn); }
 
     /* Responsive Breakpoints */
     @media (max-width: 960px) {
@@ -430,6 +439,10 @@
       <a href="/" class="{% if active_nav == "dashboard" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
         <span>Dashboard Overview</span>
+      </a>
+      <a href="/smart-ai" class="{% if active_nav == "smart_ai" %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+        <span>Smart Bisnis AI</span>
       </a>
       <a href="/orders" class="{% if active_nav == "orders" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>

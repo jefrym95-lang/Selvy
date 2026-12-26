@@ -306,6 +306,11 @@
     .item-opt-main span { font-size: 11px; color: var(--muted); }
     .item-opt-price { text-align: right; white-space: nowrap; font-weight: 700; color: var(--primary); font-size: 12.5px; }
     .item-opt-custom { font-size: 10px; color: var(--ok); display: block; font-weight: 600; }
+    .ai-rec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+    .ai-rec-card { padding: 14px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border); border-left: 4px solid var(--primary); background: var(--surface-subtle); }
+    .ai-rec-card.ai-prio-URGENT { border-left-color: var(--danger); }
+    .ai-rec-card.ai-prio-OPPORTUNITY { border-left-color: var(--primary); }
+    .ai-rec-card.ai-prio-STRATEGY { border-left-color: var(--warn); }
 
     label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; }
     input, select, textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13.5px; font-family: inherit; background: var(--surface); color: var(--text); }
@@ -490,6 +495,13 @@ let reportDf = '';
 let reportDt = '';
 let reportPerPage = '25';
 let reportPage = 1;
+let aiTab = 'overview';
+let aiPreset = 'all_time';
+let aiDf = '';
+let aiDt = '';
+let simPrice = 3;
+let simCogs = 2;
+let simConv = 50;
 let flashMsg = '';
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -820,6 +832,7 @@ function renderShell(content) {
       </div>
       <nav class="nav">
         ${navBtn('dashboard', 'Dashboard Overview', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>')}
+        ${navBtn('smart_ai', 'Smart Bisnis AI', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>')}
         ${navBtn('orders', 'Prospek &amp; Order', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>')}
         ${navBtn('customers', 'Customer &amp; Harga Khusus', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>')}
         ${navBtn('products', 'Master Barang', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>')}
@@ -869,6 +882,7 @@ function renderShell(content) {
 
 function renderPageContent() {
   if (currentPage === 'dashboard') return renderDashboard();
+  if (currentPage === 'smart_ai') return renderSmartAi();
   if (currentPage === 'orders') return renderOrders();
   if (currentPage === 'customers') return renderCustomers();
   if (currentPage === 'products') return renderProducts();
@@ -994,10 +1008,10 @@ function renderDashboard() {
     </div>` : ''}
 
     <div class="grid grid-5" style="margin-bottom:18px;">
-      <div class="kpi-card"><div class="kpi-label">Penjualan Bulan Ini</div><div class="kpi-val">${idr(curRev)}</div><div class="kpi-sub">M-1: ${idr(prevRev)} ${growth(curRev, prevRev)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Transaksi PO</div><div class="kpi-val">${mSales.length}</div><div class="kpi-sub">Bulan lalu: ${pSales.length} PO</div></div>
-      <div class="kpi-card"><div class="kpi-label">Prospek Masuk</div><div class="kpi-val">${curProsp}</div><div class="kpi-sub">Bulan lalu: ${prevProsp}</div></div>
-      ${canProfit ? `<div class="kpi-card"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">M-1: ${idr(prevProfit)}</div></div>` : ''}
+      <div class="kpi-card"><div class="kpi-label">Total Penjualan</div><div class="kpi-val">${idr(curRev)}</div><div class="kpi-sub">${esc(period.label)} ${growth(curRev, prevRev)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Transaksi PO</div><div class="kpi-val">${mSales.length}</div><div class="kpi-sub">${esc(period.label)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Prospek Masuk</div><div class="kpi-val">${curProsp}</div><div class="kpi-sub">${esc(period.label)}</div></div>
+      ${canProfit ? `<div class="kpi-card"><div class="kpi-label">Profit Bersih</div><div class="kpi-val" style="color:var(--ok);">${idr(curProfit)}</div><div class="kpi-sub">${esc(period.label)}</div></div>` : ''}
       <div class="kpi-card"><div class="kpi-label">Piutang Belum Lunas</div><div class="kpi-val" style="color:var(--danger);">${idr(totalUnpaid)}</div><div class="kpi-sub">Seluruh invoice aktif</div></div>
     </div>
 
@@ -1041,16 +1055,318 @@ function renderDashboard() {
 
     <div class="grid grid-2">
       <div class="card">
-        <h2>Top 10 Barang (${selYear})</h2>
+        <h2>Top 10 Barang (${esc(period.label)})</h2>
         <div class="table-wrap"><table><thead><tr><th>#</th><th>Nama Barang</th><th class="num">Qty</th><th class="num">Total</th></tr></thead>
         <tbody>${topProds.map((p,i)=>`<tr><td class="muted">${i+1}</td><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num"><strong>${idr(p.rev)}</strong></td></tr>`).join('')}</tbody></table></div>
       </div>
       <div class="card">
-        <h2>Top 10 Customer (${selYear})</h2>
+        <h2>Top 10 Customer (${esc(period.label)})</h2>
         <div class="table-wrap"><table><thead><tr><th>#</th><th>Customer</th><th class="num">PO</th><th class="num">Total Spend</th></tr></thead>
         <tbody>${topCusts.map((c,i)=>`<tr><td class="muted">${i+1}</td><td>${esc(c.name)}</td><td class="num">${c.tx}</td><td class="num"><strong>${idr(c.spend)}</strong></td></tr>`).join('')}</tbody></table></div>
       </div>
     </div>
+  `;
+}
+
+function renderSmartAi() {
+  const canProfit = hasPerm('profit.view');
+  const period = resolveDemoPeriod(aiPreset, aiDf, aiDt);
+  const nonCancel = filterOrdersByDate(D.orders.filter(o => o.status !== 'CANCELLED'), period.df, period.dt, false);
+  const poOrders = filterOrdersByDate(D.orders.filter(hasPo), period.df, period.dt, true);
+  const openOrders = nonCancel.filter(o => o.status === 'DRAFT' || o.status === 'QUOTATION_SENT');
+  const sum = (arr, k) => arr.reduce((a, x) => a + (x[k] || 0), 0);
+
+  const totalRev = sum(poOrders, 'grand_total');
+  const totalCogs = sum(poOrders, 'total_cogs');
+  const totalProfit = sum(poOrders, 'total_profit');
+  const totalPaid = sum(poOrders, 'paid_amount');
+  const totalUnpaid = sum(poOrders.filter(o => o.payment_status !== 'PAID'), 'remaining_amount');
+  const openVal = sum(openOrders, 'grand_total');
+
+  const convPct = nonCancel.length > 0 ? (poOrders.length / nonCancel.length) * 100 : 0;
+  const collPct = totalRev > 0 ? Math.min(100, (totalPaid / totalRev) * 100) : 100;
+  const avgMargin = totalRev > 0 ? (totalProfit / totalRev) * 100 : 0;
+
+  // Weighted moving average forecast from monthly PO sales
+  const byYm = {};
+  D.orders.filter(hasPo).forEach(o => {
+    const ym = (o.invoice_date || o.order_date || '').slice(0, 7);
+    if (ym) byYm[ym] = (byYm[ym] || 0) + (o.grand_total || 0);
+  });
+  const recentRevs = Object.keys(byYm).sort().reverse().slice(0, 4).map(k => byYm[k]);
+  let wSum = 0, wTot = 0;
+  recentRevs.forEach((r, idx) => { const w = 4 - idx; wSum += r * w; wTot += w; });
+  const projNext = wTot > 0 ? Math.round(wSum / wTot) : 0;
+  const projPipe = Math.round(openVal * (Math.min(90, Math.max(15, convPct)) / 100));
+
+  // Smart CRM RFM
+  const refDate = new Date('2026-12-26T00:00:00Z');
+  const daysBetween = (dStr) => {
+    if (!dStr) return 0;
+    const dt = new Date(dStr + 'T00:00:00Z');
+    return isNaN(dt) ? 0 : Math.max(0, Math.floor((refDate - dt) / 86400000));
+  };
+  const custAgg = new Map();
+  D.customers.forEach(c => custAgg.set(c.id, { c, totalOrders: 0, poCount: 0, spend: 0, unpaid: 0, lastDate: '' }));
+  nonCancel.forEach(o => {
+    const e = custAgg.get(o.customer_id);
+    if (!e) return;
+    e.totalOrders += 1;
+    if (o.order_date > e.lastDate) e.lastDate = o.order_date;
+    if (hasPo(o)) {
+      e.poCount += 1;
+      e.spend += o.grand_total || 0;
+      if (o.payment_status !== 'PAID') e.unpaid += o.remaining_amount || 0;
+    }
+  });
+  const spends = Array.from(custAgg.values()).map(x => x.spend).filter(s => s > 0).sort((a,b) => a - b);
+  const vipThresh = spends.length ? Math.max(5000000, spends[Math.floor(spends.length * 0.75)]) : 10000000;
+  let buyers = 0, repeaters = 0, vipCount = 0, churnCount = 0;
+  const crmList = Array.from(custAgg.values()).map(x => {
+    if (x.poCount > 0) buyers++;
+    if (x.poCount >= 2) repeaters++;
+    const days = x.lastDate ? daysBetween(x.lastDate) : 0;
+    let seg = 'GROWING', segLbl = 'Berkembang', rec = 'Dorong frekuensi repeat order lewat penawaran paket rutin bulanan.';
+    if (x.poCount === 0) {
+      seg = 'PROSPECT'; segLbl = 'Prospek / Belum PO';
+      rec = x.totalOrders > 0 ? 'Follow-up penawaran terbuka & tawarkan penyesuaian harga khusus.' : 'Kirim katalog produk unggulan untuk membuka transaksi pertama.';
+    } else if (days >= 45 && x.spend >= vipThresh / 2) {
+      seg = 'CHURN_RISK'; segLbl = 'Berisiko Churn'; churnCount++;
+      rec = 'Sudah lama tidak repeat order — segera hubungi PIC & cek kebutuhan stok berkala.';
+    } else if (x.spend >= vipThresh || x.poCount >= 4) {
+      seg = 'VIP_LOYAL'; segLbl = 'VIP / Loyal'; vipCount++;
+      rec = x.unpaid > 0 ? 'Pelanggan utama: jaga SLA pengiriman sambil kawal pelunasan piutang aktif.' : 'Kunci loyalitas dengan kontrak harga khusus & tawarkan cross-sell produk margin tinggi.';
+    }
+    return {
+      code: x.c.code, name: x.c.name, pic: x.c.pic_name || '',
+      poCount: x.poCount, totalOrders: x.totalOrders, spend: x.spend,
+      aov: x.poCount > 0 ? Math.round(x.spend / x.poCount) : 0,
+      unpaid: x.unpaid, lastDate: x.lastDate || '-', days, seg, segLbl, rec
+    };
+  }).sort((a,b) => b.spend - a.spend || b.totalOrders - a.totalOrders);
+  const repeatPct = buyers > 0 ? (repeaters / buyers) * 100 : 0;
+  const top3Conc = totalRev > 0 ? (crmList.slice(0, 3).reduce((a, x) => a + x.spend, 0) / totalRev) * 100 : 0;
+
+  // Smart Products & Margin
+  const prodAgg = new Map();
+  poOrders.forEach(o => {
+    const ratio = o.subtotal_amount > 0 ? (o.total_cogs / o.subtotal_amount) : 0.82;
+    (o.items || []).forEach(it => {
+      const k = it.name;
+      if (!prodAgg.has(k)) prodAgg.set(k, { name: it.name, unit: it.unit || 'PCS', qty: 0, freq: 0, rev: 0, cogs: 0 });
+      const p = prodAgg.get(k);
+      p.qty += it.qty || 0;
+      p.freq += 1;
+      p.rev += it.total || 0;
+      p.cogs += Math.round((it.total || 0) * ratio);
+    });
+  });
+  const prodTotalRev = Math.max(1, Array.from(prodAgg.values()).reduce((a, x) => a + x.rev, 0));
+  let starCount = 0, lowMarginCount = 0;
+  const prodList = Array.from(prodAgg.values()).sort((a,b) => b.rev - a.rev).slice(0, 40).map(p => {
+    const prof = p.rev - p.cogs;
+    const margin = p.rev > 0 ? (prof / p.rev) * 100 : 0;
+    const share = (p.rev / prodTotalRev) * 100;
+    let tier = 'SLOW_MOVING', tierLbl = 'Perlu Dorongan', rec = 'Tawarkan dalam paket bundling bersama produk terlaris.';
+    if (margin < 10 && p.rev > 0) {
+      tier = 'VOLUME_LOW_MARGIN'; tierLbl = 'Margin Tipis (<10%)'; lowMarginCount++;
+      rec = 'Evaluasi ulang harga jual atau negosiasi HPP supplier agar laba tidak tergerus.';
+    } else if (share >= 5 || p.freq >= 3) {
+      tier = 'STAR'; tierLbl = 'Produk Bintang'; starCount++;
+      rec = 'Jaga ketersediaan stok & jadikan produk utama untuk penawaran kontrak tahunan.';
+    } else if (margin >= 20) {
+      tier = 'HIGH_MARGIN_POTENTIAL'; tierLbl = 'Margin Tinggi';
+      rec = 'Dorong sebagai produk upsell/cross-sell ke customer VIP untuk mendongkrak profit.';
+    }
+    return { ...p, prof, margin, share, tier, tierLbl, rec };
+  });
+
+  // Collection Queue & Hot Prospects
+  const colQueue = poOrders.filter(o => o.payment_status !== 'PAID' && o.remaining_amount > 0).map(o => {
+    const refD = o.invoice_date || o.order_date;
+    const days = daysBetween(refD);
+    const risk = days > 60 ? 'KRITIS' : days > 30 ? 'WASPADA' : 'NORMAL';
+    const rec = risk === 'KRITIS' ? 'Eskalasi penagihan langsung ke manajemen/PIC & tahan kredit PO baru sampai lunas.'
+      : risk === 'WASPADA' ? 'Kirim pengingat invoice ulang + lampiran surat jalan via WhatsApp/Email.'
+      : 'Pantau sesuai jatuh tempo pembayaran.';
+    return { id: o.id, doc: o.invoice_no || o.quotation_no, cust: o.customer_name, refD, days, rem: o.remaining_amount, risk, rec };
+  }).sort((a,b) => b.rem - a.rem);
+  const overdue30 = colQueue.filter(x => x.days > 30);
+  const overdue30Sum = overdue30.reduce((a, x) => a + x.rem, 0);
+
+  const hotProsp = openOrders.map(o => ({
+    id: o.id, doc: o.quotation_no, cust: o.customer_name, refD: o.order_date,
+    days: daysBetween(o.order_date), amt: o.grand_total
+  })).sort((a,b) => b.amt - a.amt).slice(0, 15);
+
+  const score = Math.round(
+    Math.min(1, convPct / 75) * 25 +
+    Math.min(1, collPct / 95) * 30 +
+    Math.min(1, avgMargin / 20) * 25 +
+    Math.min(1, repeatPct / 60) * 20
+  );
+  const healthLbl = score >= 80 ? 'Sangat Sehat' : score >= 60 ? 'Baik — Ada Ruang Optimasi' : score >= 40 ? 'Perlu Perhatian' : 'Kritis — Butuh Tindakan Cepat';
+
+  const recs = [];
+  if (overdue30.length > 0) recs.push({ prio: 'URGENT', cat: 'KEUANGAN', title: `Tagih ${overdue30.length} Invoice Jatuh Tempo (>30 Hari)`, desc: `Piutang melewati 30 hari senilai ${idr(overdue30Sum)}. Mempercepat penagihan langsung memperkuat arus kas.`, impact: `Arus kas +${idr(overdue30Sum)}`, act: `orderFilter='UNPAID';nav('orders')`, actLbl: 'Buka Daftar Piutang' });
+  if (openOrders.length > 0) recs.push({ prio: 'OPPORTUNITY', cat: 'CRM', title: `Follow-Up ${openOrders.length} Prospek Terbuka Bernilai Besar`, desc: `Nilai penawaran belum PO mencapai ${idr(openVal)}. Dengan rasio konversi ${pct(convPct)}, potensi closing sekitar ${idr(projPipe)}.`, impact: `Potensi +${idr(projPipe)}`, act: `orderFilter='PROSPECT';nav('orders')`, actLbl: 'Follow-Up Prospek' });
+  if (churnCount > 0) recs.push({ prio: 'URGENT', cat: 'CRM', title: `Aktifkan Kembali ${churnCount} Pelanggan Berisiko Churn`, desc: 'Pelanggan yang sebelumnya rutin order sudah >45 hari belum memesan lagi. Hubungi PIC dengan penawaran harga khusus.', impact: 'Jaga retensi omzet', act: `nav('customers')`, actLbl: 'Atur Harga Khusus' });
+  if (canProfit && lowMarginCount > 0) recs.push({ prio: 'STRATEGY', cat: 'PRODUK', title: `Audit Margin ${lowMarginCount} Produk (<10%)`, desc: 'Produk margin tipis berisiko menggerus laba bersih. Evaluasi harga jual default atau negosiasi HPP supplier.', impact: 'Kenaikan profit bersih', act: `nav('products')`, actLbl: 'Cek Master Barang' });
+  if (top3Conc >= 55) recs.push({ prio: 'STRATEGY', cat: 'PERTUMBUHAN', title: `Diversifikasi Pelanggan (Top 3 = ${pct(top3Conc)} Omzet)`, desc: 'Ketergantungan pada 3 pelanggan terbesar cukup tinggi. Perluas prospek baru agar pertumbuhan lebih stabil.', impact: 'Kurangi risiko bisnis', act: `openNewOrderModal()`, actLbl: 'Buat Penawaran Baru' });
+
+  const pipeGain = Math.round(openVal * (simConv / 100));
+  const simNewRev = Math.round(totalRev * (1 + simPrice / 100)) + pipeGain;
+  const baseMarginRatio = totalRev > 0 ? (totalProfit / totalRev) : 0.15;
+  const simNewCogs = Math.round(totalCogs * (1 - simCogs / 100)) + Math.round(pipeGain * (1 - baseMarginRatio));
+  const simNewProf = simNewRev - simNewCogs;
+
+  let tabBody = '';
+  if (aiTab === 'overview') {
+    tabBody = `
+      <div class="card">
+        <h2>Rekomendasi Keputusan Bisnis Prioritas</h2>
+        <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Disusun otomatis dari pola penjualan, piutang, retensi pelanggan, dan margin produk aktual.</div>
+        ${recs.length === 0 ? '<div class="muted">Semua indikator bisnis berada dalam kondisi optimal.</div>' : `
+        <div class="ai-rec-grid">
+          ${recs.map(r => `
+          <div class="ai-rec-card ai-prio-${r.prio}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <span class="badge ${r.prio==='URGENT'?'b-unpaid':r.prio==='OPPORTUNITY'?'b-sent':'b-po'}">${r.cat} • ${r.prio}</span>
+              <span style="font-size:12px;font-weight:700;color:var(--primary);">${esc(r.impact)}</span>
+            </div>
+            <strong style="display:block;font-size:14px;color:var(--text);margin-bottom:4px;">${esc(r.title)}</strong>
+            <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">${esc(r.desc)}</p>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="${r.act}">${esc(r.actLbl)} &rarr;</button>
+          </div>`).join('')}
+        </div>`}
+      </div>
+      <div class="grid grid-2">
+        <div class="card">
+          <h2>Ringkasan Smart CRM</h2>
+          <div class="grid grid-2" style="margin-bottom:14px;">
+            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Pelanggan VIP / Loyal</div><div class="kpi-val" style="font-size:20px;color:var(--ok);">${vipCount}</div></div>
+            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Berisiko Churn (&gt;45 hr)</div><div class="kpi-val" style="font-size:20px;color:var(--danger);">${churnCount}</div></div>
+          </div>
+          <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Konsentrasi Top 3 Customer menyumbang <strong>${pct(top3Conc)}</strong> dari total omzet periode ini.</div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='crm';render()">Buka Analisa Smart CRM &rarr;</button>
+        </div>
+        <div class="card">
+          <h2>Ringkasan Smart Produk</h2>
+          <div class="grid grid-2" style="margin-bottom:14px;">
+            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Produk Bintang</div><div class="kpi-val" style="font-size:20px;color:var(--primary);">${starCount}</div></div>
+            <div class="kpi-card" style="padding:12px;"><div class="kpi-label">Margin Tipis (&lt;10%)</div><div class="kpi-val" style="font-size:20px;color:var(--warn);">${lowMarginCount}</div></div>
+          </div>
+          <div class="muted" style="font-size:12.5px;margin-bottom:12px;">${canProfit ? `Rata-rata margin laba kotor pada periode ini: <strong>${pct(avgMargin)}</strong> (${idr(totalProfit)}).` : 'Fokuskan penawaran ke produk bintang untuk mempercepat perputaran transaksi.'}</div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="aiTab='products';render()">Buka Analisa Smart Produk &rarr;</button>
+        </div>
+      </div>`;
+  } else if (aiTab === 'crm') {
+    tabBody = `
+      <div class="card">
+        <h2>Segmentasi Pelanggan Otomatis (Smart CRM)</h2>
+        <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Pengelompokan pelanggan berdasarkan total belanja, frekuensi PO, dan jarak order terakhir.</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Customer</th><th>Segmen AI</th><th class="num">PO</th><th class="num">Total Belanja</th><th class="num">Rata-rata PO</th><th class="num">Piutang</th><th>Order Terakhir</th><th>Rekomendasi Aksi AI</th></tr></thead>
+          <tbody>${crmList.slice(0, 40).map(c => `<tr>
+            <td><div><strong>${esc(c.name)}</strong></div><div class="muted" style="font-size:11px;">${esc(c.code)}${c.pic ? ' • PIC: '+esc(c.pic) : ''}</div></td>
+            <td><span class="badge ${c.seg==='VIP_LOYAL'?'b-paid':c.seg==='CHURN_RISK'?'b-unpaid':c.seg==='GROWING'?'b-sent':'b-draft'}">${esc(c.segLbl)}</span></td>
+            <td class="num">${c.poCount}</td>
+            <td class="num"><strong>${idr(c.spend)}</strong></td>
+            <td class="num">${idr(c.aov)}</td>
+            <td class="num" style="${c.unpaid>0?'color:var(--danger);font-weight:600;':''}">${idr(c.unpaid)}</td>
+            <td style="white-space:nowrap;">${esc(c.lastDate)}${c.days>0?`<div class="muted" style="font-size:11px;">${c.days} hari lalu</div>`:''}</td>
+            <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">${esc(c.rec)}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <h2>Prioritas Follow-Up Prospek Terbesar (Hot Prospects)</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>No Penawaran</th><th>Customer</th><th>Tanggal</th><th class="num">Umur</th><th class="num">Potensi Nilai</th><th>Aksi</th></tr></thead>
+          <tbody>${hotProsp.length ? hotProsp.map(p => `<tr>
+            <td class="mono"><strong>${esc(p.doc)}</strong></td><td>${esc(p.cust)}</td><td style="white-space:nowrap;">${esc(p.refD)}</td>
+            <td class="num">${p.days} hr</td><td class="num"><strong>${idr(p.amt)}</strong></td>
+            <td><button class="btn btn-secondary btn-sm" onclick="openOrder('${p.id}')">Tindak Lanjuti</button></td>
+          </tr>`).join('') : '<tr><td colspan="6" class="muted">Tidak ada prospek terbuka saat ini.</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+  } else if (aiTab === 'products') {
+    tabBody = `
+      <div class="card">
+        <h2>Smart Produk, Kontribusi Omzet &amp; Optimasi Margin</h2>
+        <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Identifikasi produk pendorong omzet utama, peluang upsell margin tinggi, dan produk margin tipis.</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Nama Produk</th><th>Kategori AI</th><th class="num">Qty</th><th class="num">Frek</th><th class="num">Total Omzet</th><th class="num">Share</th>${canProfit?'<th class="num">Profit</th><th class="num">Margin</th>':''}<th>Saran Keputusan AI</th></tr></thead>
+          <tbody>${prodList.map(p => `<tr>
+            <td><strong>${esc(p.name)}</strong> <span class="muted">(${esc(p.unit)})</span></td>
+            <td><span class="badge ${p.tier==='STAR'?'b-paid':p.tier==='VOLUME_LOW_MARGIN'?'b-unpaid':p.tier==='HIGH_MARGIN_POTENTIAL'?'b-sent':'b-draft'}">${esc(p.tierLbl)}</span></td>
+            <td class="num">${p.qty}</td>
+            <td class="num">${p.freq}x</td>
+            <td class="num"><strong>${idr(p.rev)}</strong></td>
+            <td class="num">${pct(p.share)}</td>
+            ${canProfit ? `<td class="num" style="color:var(--ok);">${idr(p.prof)}</td><td class="num" style="${p.margin<10?'color:var(--danger);font-weight:700;':''}">${pct(p.margin)}</td>` : ''}
+            <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">${esc(p.rec)}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
+  } else {
+    tabBody = `
+      <div class="card">
+        <h2>Simulator Keputusan Bisnis (What-If Growth Simulator)</h2>
+        <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Geser skenario perubahan harga jual, efisiensi HPP, dan closing prospek untuk melihat dampaknya terhadap pertumbuhan omzet &amp; profit.</div>
+        <div class="grid grid-3" style="margin-bottom:16px;">
+          <div><label>Penyesuaian Harga Jual: <strong>${simPrice>=0?'+':''}${simPrice}%</strong></label><input type="range" min="-10" max="20" step="1" value="${simPrice}" oninput="simPrice=Number(this.value);render()"></div>
+          <div><label>Efisiensi HPP / Pembelian: <strong>-${simCogs}%</strong></label><input type="range" min="0" max="15" step="1" value="${simCogs}" oninput="simCogs=Number(this.value);render()"></div>
+          <div><label>Target Closing Prospek Aktif: <strong>${simConv}%</strong></label><input type="range" min="10" max="100" step="5" value="${simConv}" oninput="simConv=Number(this.value);render()"></div>
+        </div>
+        <div class="grid grid-3">
+          <div class="kpi-card"><div class="kpi-label">Estimasi Omzet Baru</div><div class="kpi-val" style="color:var(--primary);">${idr(simNewRev)}</div><div class="kpi-sub">Selisih: +${idr(simNewRev - totalRev)}</div></div>
+          ${canProfit ? `<div class="kpi-card"><div class="kpi-label">Estimasi Profit Baru</div><div class="kpi-val" style="color:var(--ok);">${idr(simNewProf)}</div><div class="kpi-sub">Selisih: ${simNewProf>=totalProfit?'+':''}${idr(simNewProf - totalProfit)}</div></div>` : ''}
+          <div class="kpi-card"><div class="kpi-label">Tambahan Closing Prospek</div><div class="kpi-val">${idr(pipeGain)}</div><div class="kpi-sub">Dari pipeline ${idr(openVal)}</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Antrean Prioritas Penagihan Piutang (Smart Collection)</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>No Invoice</th><th>Customer</th><th>Tanggal</th><th class="num">Umur</th><th>Risiko</th><th class="num">Sisa Tagihan</th><th>Rekomendasi Tindakan</th><th>Aksi</th></tr></thead>
+          <tbody>${colQueue.length ? colQueue.slice(0,20).map(item => `<tr>
+            <td class="mono"><strong>${esc(item.doc)}</strong></td><td>${esc(item.cust)}</td><td style="white-space:nowrap;">${esc(item.refD)}</td>
+            <td class="num">${item.days} hr</td>
+            <td><span class="badge ${item.risk==='KRITIS'?'b-unpaid':item.risk==='WASPADA'?'b-po':'b-draft'}">${item.risk}</span></td>
+            <td class="num" style="color:var(--danger);font-weight:700;">${idr(item.rem)}</td>
+            <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">${esc(item.rec)}</td>
+            <td><button class="btn btn-secondary btn-sm" onclick="openOrder('${item.id}','INVOICE')">Catat Bayar</button></td>
+          </tr>`).join('') : '<tr><td colspan="8" class="muted">Tidak ada piutang tertunggak.</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+  }
+
+  return `
+    <div class="topbar">
+      <div>
+        <h1>Smart Bisnis AI</h1>
+        <div class="subtitle">Analisa cerdas CRM, Produk, Margin, Piutang &amp; Simulasi Pertumbuhan • Periode: <strong>${esc(period.label)}</strong></div>
+      </div>
+      <div class="period-bar">
+        <select onchange="aiPreset=this.value;if(aiPreset!=='custom'){const r=resolveDemoPeriod(aiPreset,'','');aiDf=r.df;aiDt=r.dt;}render()">
+          ${renderPresetOptionsDemo(aiPreset)}
+        </select>
+        <input type="date" value="${esc(aiDf || period.df)}" onchange="aiPreset='custom';aiDf=this.value;render()">
+        <input type="date" value="${esc(aiDt || period.dt)}" onchange="aiPreset='custom';aiDt=this.value;render()">
+      </div>
+    </div>
+    <div class="tabs">
+      ${[['overview','Ringkasan & Rekomendasi AI'],['crm',`Smart CRM (${crmList.length})`],['products',`Smart Produk & Margin (${prodList.length})`],['finance','Cashflow & Simulator Pertumbuhan']].map(([k,l])=>
+        `<button class="tab ${aiTab===k?'active':''}" onclick="aiTab='${k}';render()">${l}</button>`
+      ).join('')}
+    </div>
+    <div class="grid grid-4" style="margin-bottom:18px;">
+      <div class="kpi-card"><div class="kpi-label">Skor Kesehatan Bisnis</div><div class="kpi-val" style="color:var(--primary);">${score}<span style="font-size:14px;color:var(--muted);font-weight:600;"> / 100</span></div><div class="kpi-sub">${esc(healthLbl)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Rasio Konversi Prospek</div><div class="kpi-val">${pct(convPct)}</div><div class="kpi-sub">Repeat customer: ${pct(repeatPct)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Proyeksi Omzet Bulan Depan</div><div class="kpi-val" style="color:var(--ok);">${idr(projNext)}</div><div class="kpi-sub">Potensi closing prospek: ${idr(projPipe)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Efisiensi Penagihan (AR)</div><div class="kpi-val">${pct(collPct)}</div><div class="kpi-sub">Sisa piutang aktif: ${idr(totalUnpaid)}</div></div>
+    </div>
+    ${tabBody}
   `;
 }
 

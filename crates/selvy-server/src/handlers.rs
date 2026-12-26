@@ -15,7 +15,7 @@ use selvy_domain::{
 };
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo,
-    ProductRepo, RoleRepo, SettingsRepo, SyncLogRepo, export_orders_xlsx,
+    ProductRepo, RoleRepo, SettingsRepo, SmartAiRepo, SyncLogRepo, export_orders_xlsx,
     generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf,
     sync_backup_to_google_sheets,
 };
@@ -1563,6 +1563,82 @@ pub async fn reports_export_xlsx(
                 .into_response()
         }
     }
+}
+
+// ==================== SMART BISNIS AI ====================
+
+#[derive(Deserialize, Default)]
+pub struct SmartAiQuery {
+    pub tab: Option<String>,
+    pub preset: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+}
+
+pub async fn smart_ai_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<SmartAiQuery>,
+) -> Response {
+    if !user.has_perm("dashboard.view") {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Smart Bisnis AI",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let period = resolve_period(
+        q.preset.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        None,
+        None,
+        "all_time",
+    );
+    let can_view_profit = user.can_view_cost_and_profit();
+    let ai = match SmartAiRepo::get_overview(
+        &state.pool,
+        period.date_from.as_deref(),
+        period.date_to.as_deref(),
+        can_view_profit,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!(error = %e, "Smart Bisnis AI query error");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Gagal memuat analisa Smart Bisnis AI",
+            )
+                .into_response();
+        }
+    };
+    let active_tab = match q.tab.as_deref() {
+        Some("crm") => "crm",
+        Some("products") => "products",
+        Some("finance") => "finance",
+        _ => "overview",
+    }
+    .to_string();
+
+    HtmlTemplate(SmartAiTemplate {
+        active_nav: "smart_ai",
+        active_tab,
+        user,
+        company,
+        ai,
+        can_view_profit,
+        preset: period.preset,
+        date_from: period.date_from.unwrap_or_default(),
+        date_to: period.date_to.unwrap_or_default(),
+        period_label: period.label,
+    })
+    .into_response()
 }
 
 // ==================== DOCUMENTATION & TUTORIAL ====================

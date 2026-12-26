@@ -5,8 +5,8 @@ use axum::{
 };
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
-    Order, OrderDetail, PermissionMeta, Product, RoleDefinition, SyncLog, Unit, User,
-    format_bps_percent, format_idr,
+    Order, OrderDetail, PermissionMeta, Product, RoleDefinition, SmartBusinessOverview, SyncLog,
+    Unit, User, format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -280,6 +280,21 @@ pub struct DocsTemplate {
     pub user: User,
     pub company: CompanySettings,
     pub roles: Vec<RoleDefinition>,
+}
+
+#[derive(Template)]
+#[template(path = "smart_ai.html")]
+pub struct SmartAiTemplate {
+    pub active_nav: &'static str,
+    pub active_tab: String,
+    pub user: User,
+    pub company: CompanySettings,
+    pub ai: SmartBusinessOverview,
+    pub can_view_profit: bool,
+    pub preset: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub period_label: String,
 }
 
 #[derive(Template)]

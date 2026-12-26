@@ -7,6 +7,7 @@ pub mod pdf;
 pub mod repo_dashboard;
 pub mod repo_master;
 pub mod repo_orders;
+pub mod repo_smart_ai;
 
 pub use auth::{AuthRepo, RoleRepo};
 pub use db::{backup_database, create_pool, run_verified_backup, spawn_daily_backup_worker};
@@ -21,3 +22,4 @@ pub use repo_master::{
     AuditRepo, CustomerPriceRepo, CustomerRepo, ProductRepo, SettingsRepo, SyncLogRepo,
 };
 pub use repo_orders::{OrderFilter, OrderRepo};
+pub use repo_smart_ai::SmartAiRepo;
