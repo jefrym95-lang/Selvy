@@ -181,9 +181,15 @@ const dd = document.getElementById('floatingItemDropdown');
 
 function positionDropdown(inp) {
   const rect = inp.getBoundingClientRect();
-  dd.style.left = rect.left + 'px';
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const w = Math.min(Math.max(rect.width, 280), vw - 24);
+  const left = Math.max(12, Math.min(rect.left, vw - w - 12));
+  const spaceBelow = vh - rect.bottom - 12;
+  dd.style.left = left + 'px';
   dd.style.top = (rect.bottom + 4) + 'px';
-  dd.style.width = Math.max(rect.width, 320) + 'px';
+  dd.style.width = w + 'px';
+  dd.style.maxHeight = Math.max(140, Math.min(280, spaceBelow)) + 'px';
 }
 
 function closeDropdown() {

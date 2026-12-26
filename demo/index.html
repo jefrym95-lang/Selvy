@@ -320,9 +320,9 @@
     .muted { color: var(--muted); }
     .flash { background: var(--ok-soft); border: 1px solid var(--ok-border); color: #065f46; padding: 11px 15px; border-radius: var(--radius-sm); margin-bottom: 18px; font-weight: 500; font-size: 13px; }
 
-    .modal-bg { position: fixed; inset: 0; background: rgba(11, 17, 32, 0.6); backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(11, 17, 32, 0.6); backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center; padding: 12px; z-index: 50; }
     .modal-bg.open { display: flex; }
-    .modal { background: #fff; border-radius: 14px; max-width: 920px; width: 100%; max-height: 92vh; overflow-y: auto; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+    .modal { background: #fff; border-radius: 14px; max-width: 920px; width: 100%; max-height: 90vh; max-height: 90dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
     .print-sheet { border: 1px solid var(--border-strong); padding: 26px 28px; background: #fff; margin-top: 14px; border-radius: 6px; overflow-x: auto; }
     .kop { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
     .doc-badge { font-family: var(--font-display); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; padding: 5px 10px; border: 1.5px solid #0f172a; border-radius: 4px; white-space: nowrap; }
@@ -344,6 +344,9 @@
       .print-sheet { border: none !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; }
     }
 
+    @media (hover: none), (max-width: 960px) {
+      input, select, textarea { font-size: 16px; }
+    }
     @media (max-width: 960px) {
       .login-left { display: none; }
       .menu-btn { display: inline-flex; }
@@ -363,9 +366,11 @@
       .grid-5, .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .topbar { flex-direction: column; align-items: stretch; }
       .card { padding: 14px; }
+      .modal { padding: 14px; }
+      .period-bar { width: 100%; }
+      .period-bar > * { flex: 1 1 100%; min-width: 0 !important; }
       th, td { padding: 8px; font-size: 12px; }
       .kpi-val { font-size: 20px; }
-      input, select, textarea { font-size: 16px; }
     }
   </style>
 </head>
@@ -1455,19 +1460,20 @@ function renderSmartAi() {
       </div>`;
   } else {
     const filteredCol = colQueue.filter(i => colFilter === 'all' || i.risk === colFilter);
+    window.__demoSimBase = { totalRev, totalCogs, totalProfit, openVal, baseMarginRatio };
     tabBody = `
       <div class="card">
         <h2>Simulator Keputusan Bisnis (What-If Growth Simulator)</h2>
         <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Geser skenario perubahan harga jual, efisiensi HPP, dan closing prospek untuk melihat dampaknya terhadap pertumbuhan omzet &amp; profit.</div>
         <div class="grid grid-3" style="margin-bottom:16px;">
-          <div><label>Penyesuaian Harga Jual: <strong>${simPrice>=0?'+':''}${simPrice}%</strong></label><input type="range" min="-10" max="20" step="1" value="${simPrice}" oninput="simPrice=Number(this.value);render()"></div>
-          <div><label>Efisiensi HPP / Pembelian: <strong>-${simCogs}%</strong></label><input type="range" min="0" max="15" step="1" value="${simCogs}" oninput="simCogs=Number(this.value);render()"></div>
-          <div><label>Target Closing Prospek Aktif: <strong>${simConv}%</strong></label><input type="range" min="10" max="100" step="5" value="${simConv}" oninput="simConv=Number(this.value);render()"></div>
+          <div><label>Penyesuaian Harga Jual: <strong id="simPriceLbl">${simPrice>=0?'+':''}${simPrice}%</strong></label><input type="range" min="-10" max="20" step="1" value="${simPrice}" oninput="simPrice=Number(this.value);updateDemoSim()"></div>
+          <div><label>Efisiensi HPP / Pembelian: <strong id="simCogsLbl">-${simCogs}%</strong></label><input type="range" min="0" max="15" step="1" value="${simCogs}" oninput="simCogs=Number(this.value);updateDemoSim()"></div>
+          <div><label>Target Closing Prospek Aktif: <strong id="simConvLbl">${simConv}%</strong></label><input type="range" min="10" max="100" step="5" value="${simConv}" oninput="simConv=Number(this.value);updateDemoSim()"></div>
         </div>
         <div class="grid grid-3">
-          <div class="kpi-card"><div class="kpi-label">Estimasi Omzet Baru</div><div class="kpi-val" style="color:var(--primary);">${idr(simNewRev)}</div><div class="kpi-sub">Selisih: +${idr(simNewRev - totalRev)}</div></div>
-          ${canProfit ? `<div class="kpi-card"><div class="kpi-label">Estimasi Profit Baru</div><div class="kpi-val" style="color:var(--ok);">${idr(simNewProf)}</div><div class="kpi-sub">Selisih: ${simNewProf>=totalProfit?'+':''}${idr(simNewProf - totalProfit)}</div></div>` : ''}
-          <div class="kpi-card"><div class="kpi-label">Tambahan Closing Prospek</div><div class="kpi-val">${idr(pipeGain)}</div><div class="kpi-sub">Dari pipeline ${idr(openVal)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Estimasi Omzet Baru</div><div class="kpi-val" id="simNewRevVal" style="color:var(--primary);">${idr(simNewRev)}</div><div class="kpi-sub" id="simNewRevSub">Selisih: +${idr(simNewRev - totalRev)}</div></div>
+          ${canProfit ? `<div class="kpi-card"><div class="kpi-label">Estimasi Profit Baru</div><div class="kpi-val" id="simNewProfVal" style="color:var(--ok);">${idr(simNewProf)}</div><div class="kpi-sub" id="simNewProfSub">Selisih: ${simNewProf>=totalProfit?'+':''}${idr(simNewProf - totalProfit)}</div></div>` : ''}
+          <div class="kpi-card"><div class="kpi-label">Tambahan Closing Prospek</div><div class="kpi-val" id="simPipeGainVal">${idr(pipeGain)}</div><div class="kpi-sub">Dari pipeline ${idr(openVal)}</div></div>
         </div>
       </div>
       <div class="card">
@@ -1525,24 +1531,64 @@ function renderSmartAi() {
   `;
 }
 
-function renderOrders() {
+function getFilteredOrdersDemo() {
   const q = orderSearch.trim().toLowerCase();
   const period = resolveDemoPeriod(orderPreset, orderDf, orderDt);
-  const allRows = filterOrdersByDate(D.orders, period.df, period.dt, false).filter(o => {
+  return filterOrdersByDate(D.orders, period.df, period.dt, false).filter(o => {
     if (orderFilter === 'PROSPECT' && hasPo(o)) return false;
     if (orderFilter === 'PO' && !hasPo(o)) return false;
     if (orderFilter === 'UNPAID' && (!hasPo(o) || o.payment_status === 'PAID')) return false;
     if (orderFilter === 'PAID' && o.payment_status !== 'PAID') return false;
-    if (q && !`${o.quotation_no} ${o.invoice_no||''} ${o.po_number} ${o.customer_name}`.toLowerCase().includes(q)) return false;
+    if (q && !`${o.quotation_no} ${o.invoice_no||''} ${o.do_no||''} ${o.po_number||''} ${o.customer_name}`.toLowerCase().includes(q)) return false;
     return true;
   });
+}
+
+function renderOrdersResults() {
+  const allRows = getFilteredOrdersDemo();
   const pg = paginateDemo(allRows, orderPerPage, orderPage);
   orderPage = pg.page;
+  const cntEl = document.getElementById('ordersCountLbl');
+  if (cntEl) cntEl.textContent = allRows.length;
+  return `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>No PO</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th>Aksi</th></tr></thead>
+          <tbody>
+            ${pg.slice.length ? pg.slice.map(o=>`<tr>
+              <td style="white-space:nowrap;">${o.order_date}</td>
+              <td><div class="mono"><strong>${esc(o.quotation_no)}</strong></div>${o.invoice_no?`<div class="mono muted" style="font-size:11px;">${esc(o.invoice_no)}</div>`:''}</td>
+              <td><div>${esc(o.customer_name)}</div><div class="muted" style="font-size:11.5px;">${o.items.length} item</div></td>
+              <td class="mono">${esc(o.po_number)}</td>
+              <td>${statusBadge(o.status)}</td>
+              <td>${payBadge(o.payment_status)}</td>
+              <td class="num"><strong>${idr(o.grand_total)}</strong></td>
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${o.id}','${hasPo(o)?'INVOICE':'QUOTATION'}')">WA</button>
+                  <button class="btn btn-secondary btn-sm" onclick="openOrder('${o.id}')">Detail &amp; Print</button>
+                </div>
+              </td>
+            </tr>`).join('') : '<tr><td colspan="8" class="muted">Tidak ada order yang cocok dengan pencarian.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      ${renderPagerDemo(pg, 'orderPage', 'order')}`;
+}
+
+function refreshOrdersResults() {
+  const el = document.getElementById('ordersResults');
+  if (el) el.innerHTML = renderOrdersResults();
+}
+
+function renderOrders() {
+  const period = resolveDemoPeriod(orderPreset, orderDf, orderDt);
+  const allRows = getFilteredOrdersDemo();
 
   return `
     <div class="topbar">
       <div>
-        <h1>Pipeline Prospek &amp; Order (${allRows.length})</h1>
+        <h1>Pipeline Prospek &amp; Order (<span id="ordersCountLbl">${allRows.length}</span>)</h1>
         <div class="subtitle">Kelola penawaran, penerimaan PO, pengiriman, dan status pembayaran dalam satu alur.</div>
       </div>
       ${hasPerm('orders.create') ? `<button class="btn" onclick="openNewOrderModal()">+ Penawaran Baru</button>` : ''}
@@ -1561,32 +1607,10 @@ function renderOrders() {
           </select>
           <input type="date" value="${esc(orderDf || period.df)}" onchange="orderPreset='custom';orderDf=this.value;orderPage=1;render()">
           <input type="date" value="${esc(orderDt || period.dt)}" onchange="orderPreset='custom';orderDt=this.value;orderPage=1;render()">
-          <input type="text" value="${esc(orderSearch)}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." style="min-width:210px;" oninput="orderSearch=this.value;orderPage=1;render()">
+          <input type="text" value="${esc(orderSearch)}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." style="min-width:210px;" oninput="orderSearch=this.value;orderPage=1;refreshOrdersResults()">
         </div>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>No PO</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th>Aksi</th></tr></thead>
-          <tbody>
-            ${pg.slice.map(o=>`<tr>
-              <td style="white-space:nowrap;">${o.order_date}</td>
-              <td><div class="mono"><strong>${esc(o.quotation_no)}</strong></div>${o.invoice_no?`<div class="mono muted" style="font-size:11px;">${esc(o.invoice_no)}</div>`:''}</td>
-              <td><div>${esc(o.customer_name)}</div><div class="muted" style="font-size:11.5px;">${o.items.length} item</div></td>
-              <td class="mono">${esc(o.po_number)}</td>
-              <td>${statusBadge(o.status)}</td>
-              <td>${payBadge(o.payment_status)}</td>
-              <td class="num"><strong>${idr(o.grand_total)}</strong></td>
-              <td style="white-space:nowrap;">
-                <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                  <button class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="waOrder('${o.id}','${hasPo(o)?'INVOICE':'QUOTATION'}')">WA</button>
-                  <button class="btn btn-secondary btn-sm" onclick="openOrder('${o.id}')">Detail &amp; Print</button>
-                </div>
-              </td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
-      ${renderPagerDemo(pg, 'orderPage', 'order')}
+      <div id="ordersResults">${renderOrdersResults()}</div>
     </div>
   `;
 }
@@ -1679,24 +1703,54 @@ function renderCustomers() {
     <div class="card">
       <div class="table-toolbar">
         ${renderEntriesDemo(custPerPage, 'custPerPage', 'custPage')}
-        <input type="text" style="max-width:420px;" value="${esc(custSearch)}" placeholder="Cari kode ID, nama customer, kota, atau PIC..." oninput="custSearch=this.value;custPage=1;render()">
+        <input type="text" style="max-width:420px;" value="${esc(custSearch)}" placeholder="Cari kode ID, nama customer, kota, atau PIC..." oninput="custSearch=this.value;custPage=1;refreshCustResults()">
       </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th></tr></thead>
-        <tbody>${pg.slice.map(c=>`<tr><td class="mono"><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11.5px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td>${esc(c.pic_phone||c.phone)}</td></tr>`).join('')}</tbody>
-      </table></div>
-      ${renderPagerDemo(pg, 'custPage', 'customer')}
+      <div id="custResults">${renderCustResults()}</div>
     </div>
   `;
+}
+
+function renderCustResults() {
+  const q = custSearch.trim().toLowerCase();
+  const allRows = D.customers.filter(c => !q || `${c.code} ${c.name} ${c.city} ${c.pic_name}`.toLowerCase().includes(q));
+  const pg = paginateDemo(allRows, custPerPage, custPage);
+  custPage = pg.page;
+  return `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th></tr></thead>
+        <tbody>${pg.slice.length ? pg.slice.map(c=>`<tr><td class="mono"><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11.5px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td>${esc(c.pic_phone||c.phone)}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Tidak ada customer yang cocok.</td></tr>'}</tbody>
+      </table></div>
+      ${renderPagerDemo(pg, 'custPage', 'customer')}`;
+}
+function refreshCustResults() {
+  const el = document.getElementById('custResults');
+  if (el) el.innerHTML = renderCustResults();
+}
+
+function renderProdResults() {
+  const canProfit = hasPerm('profit.view');
+  const q = prodSearch.trim().toLowerCase();
+  const allRows = D.products.filter(p => !q || `${p.sku} ${p.name} ${p.unit_code}`.toLowerCase().includes(q));
+  const pg = paginateDemo(allRows, prodPerPage, prodPage);
+  prodPage = pg.page;
+  return `
+      <div class="table-wrap"><table>
+        <thead><tr><th>SKU</th><th>Nama Barang</th><th>Unit</th><th class="num">Default (Termahal)</th>${canProfit ? '<th class="num">HPP</th><th class="num">Profit</th>' : ''}</tr></thead>
+        <tbody>${pg.slice.length ? pg.slice.map(p=>{
+          const defHigh = Math.max(p.sell_price||0, p.default_highest_price||0);
+          return `<tr><td class="mono"><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(defHigh)}</strong></td>${canProfit ? `<td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(defHigh-p.buy_price)}</td>` : ''}</tr>`;
+        }).join('') : `<tr><td colspan="${canProfit?6:4}" class="muted">Tidak ada barang yang cocok.</td></tr>`}</tbody>
+      </table></div>
+      ${renderPagerDemo(pg, 'prodPage', 'barang')}`;
+}
+function refreshProdResults() {
+  const el = document.getElementById('prodResults');
+  if (el) el.innerHTML = renderProdResults();
 }
 
 function renderProducts() {
   const canProfit = hasPerm('profit.view');
   const canProd = hasPerm('products.manage');
-  const q = prodSearch.trim().toLowerCase();
-  const allRows = D.products.filter(p => !q || `${p.sku} ${p.name} ${p.unit_code}`.toLowerCase().includes(q));
-  const pg = paginateDemo(allRows, prodPerPage, prodPage);
-  prodPage = pg.page;
   return `
     <div class="topbar"><div><h1>Master Barang &amp; Jasa (${D.products.length})</h1><div class="subtitle">Kelola katalog barang, satuan, dan harga jual default (termahal)</div></div></div>
     ${canProd ? `
@@ -1716,16 +1770,9 @@ function renderProducts() {
     <div class="card">
       <div class="table-toolbar">
         ${renderEntriesDemo(prodPerPage, 'prodPerPage', 'prodPage')}
-        <input type="text" style="max-width:420px;" value="${esc(prodSearch)}" placeholder="Cari nama barang, SKU, atau unit..." oninput="prodSearch=this.value;prodPage=1;render()">
+        <input type="text" style="max-width:420px;" value="${esc(prodSearch)}" placeholder="Cari nama barang, SKU, atau unit..." oninput="prodSearch=this.value;prodPage=1;refreshProdResults()">
       </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>SKU</th><th>Nama Barang</th><th>Unit</th><th class="num">Default (Termahal)</th>${canProfit ? '<th class="num">HPP</th><th class="num">Profit</th>' : ''}</tr></thead>
-        <tbody>${pg.slice.map(p=>{
-          const defHigh = Math.max(p.sell_price||0, p.default_highest_price||0);
-          return `<tr><td class="mono"><strong>${esc(p.sku)}</strong></td><td>${esc(p.name)}</td><td><span class="badge b-draft">${esc(p.unit_code)}</span></td><td class="num"><strong>${idr(defHigh)}</strong></td>${canProfit ? `<td class="num">${idr(p.buy_price)}</td><td class="num" style="color:var(--ok);">${idr(defHigh-p.buy_price)}</td>` : ''}</tr>`;
-        }).join('')}</tbody>
-      </table></div>
-      ${renderPagerDemo(pg, 'prodPage', 'barang')}
+      <div id="prodResults">${renderProdResults()}</div>
     </div>
   `;
 }
@@ -2208,6 +2255,31 @@ function recalcModalTotal() {
   }
 }
 
+function updateDemoSim() {
+  const b = window.__demoSimBase;
+  if (!b) return;
+  const pL = document.getElementById('simPriceLbl');
+  const cL = document.getElementById('simCogsLbl');
+  const vL = document.getElementById('simConvLbl');
+  if (pL) pL.textContent = (simPrice >= 0 ? '+' : '') + simPrice + '%';
+  if (cL) cL.textContent = '-' + simCogs + '%';
+  if (vL) vL.textContent = simConv + '%';
+  const pipeGain = Math.round(b.openVal * (simConv / 100));
+  const newRev = Math.round(b.totalRev * (1 + simPrice / 100)) + pipeGain;
+  const newCogs = Math.round(b.totalCogs * (1 - simCogs / 100)) + Math.round(pipeGain * (1 - b.baseMarginRatio));
+  const newProf = newRev - newCogs;
+  const rVal = document.getElementById('simNewRevVal');
+  const rSub = document.getElementById('simNewRevSub');
+  const pVal = document.getElementById('simNewProfVal');
+  const pSub = document.getElementById('simNewProfSub');
+  const gVal = document.getElementById('simPipeGainVal');
+  if (rVal) rVal.textContent = idr(newRev);
+  if (rSub) rSub.textContent = 'Selisih: +' + idr(newRev - b.totalRev);
+  if (pVal) pVal.textContent = idr(newProf);
+  if (pSub) pSub.textContent = 'Selisih: ' + (newProf >= b.totalProfit ? '+' : '') + idr(newProf - b.totalProfit);
+  if (gVal) gVal.textContent = idr(pipeGain);
+}
+
 function renderDemoItemDropdown() {
   const inp = document.getElementById('moProdSearch');
   const dd = document.getElementById('demoItemDropdown');
@@ -2223,7 +2295,7 @@ function renderDemoItemDropdown() {
   } else {
     dd.innerHTML = matches.map(p => {
       const info = resolveProductPrice(cid, p.id);
-      return `<div class="item-opt" onmousedown="event.preventDefault();pickDemoModalProduct('${p.id}')">
+      return `<div class="item-opt" onmousedown="event.preventDefault();pickDemoModalProduct('${p.id}')" onclick="pickDemoModalProduct('${p.id}')">
         <div class="item-opt-main">
           <strong>${esc(p.name)}</strong>
           <span>${esc(p.sku)} • ${esc(p.unit_code)}</span>
@@ -2236,9 +2308,15 @@ function renderDemoItemDropdown() {
     }).join('');
   }
   const rect = inp.getBoundingClientRect();
-  dd.style.left = rect.left + 'px';
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const w = Math.min(Math.max(rect.width, 280), vw - 24);
+  const left = Math.max(12, Math.min(rect.left, vw - w - 12));
+  const spaceBelow = vh - rect.bottom - 12;
+  dd.style.left = left + 'px';
+  dd.style.width = w + 'px';
+  dd.style.maxHeight = Math.max(140, Math.min(260, spaceBelow)) + 'px';
   dd.style.top = (rect.bottom + 4) + 'px';
-  dd.style.width = Math.max(rect.width, 300) + 'px';
   dd.classList.add('open');
 }
 

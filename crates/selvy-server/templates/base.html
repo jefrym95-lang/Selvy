@@ -399,6 +399,9 @@
     .ai-rec-card.ai-prio-STRATEGY { border-left-color: var(--warn); }
 
     /* Responsive Breakpoints */
+    @media (hover: none), (max-width: 960px) {
+      input, select, textarea { font-size: 16px; }
+    }
     @media (max-width: 960px) {
       .menu-btn { display: inline-flex; }
       .global-header { padding: 8px 14px; }
@@ -417,9 +420,10 @@
       .grid-5, .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .topbar { flex-direction: column; align-items: stretch; }
       .card { padding: 14px; }
+      .period-bar { width: 100%; }
+      .period-bar > * { flex: 1 1 100%; min-width: 0 !important; }
       th, td { padding: 8px; font-size: 12px; }
       .kpi-val { font-size: 20px; }
-      input, select, textarea { font-size: 16px; }
     }
   </style>
 </head>
