@@ -458,6 +458,58 @@ impl AuthRepo {
             .bind(user_id)
             .execute(pool)
             .await?;
+        if !active {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+                .bind(user_id)
+                .execute(pool)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn change_password(
+        pool: &SqlitePool,
+        user_id: &str,
+        current_password: &str,
+        new_password: &str,
+        keep_session_token: Option<&str>,
+    ) -> anyhow::Result<()> {
+        if new_password.len() < 8 {
+            return Err(anyhow!("Password baru minimal 8 karakter"));
+        }
+        let existing_hash: Option<String> =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ? AND is_active = 1")
+                .bind(user_id)
+                .fetch_optional(pool)
+                .await?;
+        let Some(hash) = existing_hash else {
+            return Err(anyhow!("User tidak ditemukan atau tidak aktif"));
+        };
+        if !verify_password(current_password, &hash) {
+            return Err(anyhow!("Password saat ini salah"));
+        }
+        let new_hash = hash_password(new_password)?;
+        sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+            .bind(&new_hash)
+            .bind(Utc::now().to_rfc3339())
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+
+        // Revoke other active sessions after password change
+        if let Some(tok) = keep_session_token {
+            let keep_hash = hash_token(tok);
+            sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
+                .bind(user_id)
+                .bind(keep_hash)
+                .execute(pool)
+                .await?;
+        } else {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+                .bind(user_id)
+                .execute(pool)
+                .await?;
+        }
         Ok(())
     }
 }

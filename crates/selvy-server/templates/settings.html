@@ -506,6 +506,16 @@
         </div>
         <button type="submit" class="btn btn-sm">+ Tambah User Baru</button>
       </form>
+
+      <h3 style="margin-top:22px;">Ganti Password Akun Saya ({{ user.username }})</h3>
+      <form method="post" action="/account/password">
+        <div class="form-row">
+          <div><label>Password Saat Ini *</label><input type="password" name="current_password" required></div>
+          <div><label>Password Baru (min. 8 karakter) *</label><input type="password" name="new_password" minlength="8" required></div>
+          <div><label>Konfirmasi Password Baru *</label><input type="password" name="confirm_password" minlength="8" required></div>
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm">Perbarui Password</button>
+      </form>
     </div>
 
     {% else if active_tab == "backup" %}

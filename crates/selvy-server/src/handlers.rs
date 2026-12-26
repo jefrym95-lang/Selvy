@@ -1,7 +1,7 @@
 use axum::{
     Form, Json,
     extract::{Path, Query, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::{
@@ -10,8 +10,8 @@ use axum_extra::extract::{
 };
 use chrono::{Datelike, NaiveDate, Utc};
 use selvy_domain::{
-    ALL_PERMISSIONS, CreateOrderInput, CreateOrderItemInput, PaymentType, RecordPaymentInput,
-    format_date_id, parse_percent_to_bps,
+    ALL_PERMISSIONS, CompanySettings, CreateOrderInput, CreateOrderItemInput, PaymentType,
+    RecordPaymentInput, format_date_id, parse_percent_to_bps,
 };
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo,
@@ -22,7 +22,19 @@ use selvy_infra::{
 use serde::Deserialize;
 
 use crate::auth_mw::{AppState, AuthUser, SESSION_COOKIE_NAME};
+use crate::security::is_cookie_secure;
 use crate::views::*;
+
+async fn load_company(pool: &sqlx::SqlitePool) -> Result<CompanySettings, Response> {
+    SettingsRepo::get_company(pool).await.map_err(|e| {
+        tracing::error!(error = %e, "Gagal memuat konfigurasi perusahaan");
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Terjadi kesalahan internal saat memuat konfigurasi.",
+        )
+            .into_response()
+    })
+}
 
 fn bps_to_input_str(bps: i32) -> String {
     if bps % 100 == 0 {
@@ -53,14 +65,48 @@ pub async fn health_ready(State(state): State<AppState>) -> impl IntoResponse {
             StatusCode::OK,
             Json(serde_json::json!({ "status": "ready", "db": "sqlite_wal_ok" })),
         ),
-        Err(e) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "status": "error", "detail": e.to_string() })),
-        ),
+        Err(e) => {
+            tracing::error!(error = %e, "Readiness probe failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "status": "error" })),
+            )
+        }
     }
 }
 
-pub async fn prometheus_metrics(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn prometheus_metrics(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> Response {
+    let mut authorized = false;
+    if let Ok(expected) = std::env::var("SELVY_METRICS_TOKEN")
+        && !expected.trim().is_empty()
+        && let Some(auth) = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+        && let Some(bearer) = auth.strip_prefix("Bearer ")
+        && bearer.trim() == expected.trim()
+    {
+        authorized = true;
+    }
+
+    if !authorized
+        && let Some(cookie) = jar.get(SESSION_COOKIE_NAME)
+        && let Ok(Some(user)) = AuthRepo::get_user_by_session(&state.pool, cookie.value()).await
+    {
+        if user.can_manage_settings() {
+            authorized = true;
+        } else {
+            return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+        }
+    }
+
+    if !authorized {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+
     let orders_total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders")
         .fetch_one(&state.pool)
         .await
@@ -83,13 +129,14 @@ pub async fn prometheus_metrics(State(state): State<AppState>) -> impl IntoRespo
     .unwrap_or(0);
 
     let body = format!(
-        "# TYPE selvy_orders_total gauge\nselvy_orders_total {orders_total}\n# TYPE selvy_customers_total gauge\nselvy_customers_total {customers_total}\n# TYPE selvy_products_total gauge\nselvy_products_total {products_total}\n# TYPE selvy_unpaid_ar_idr gauge\nselvy_unpaid_ar_idr {unpaid_ar}\n"
+        "# TYPE app_orders_total gauge\napp_orders_total {orders_total}\n# TYPE app_customers_total gauge\napp_customers_total {customers_total}\n# TYPE app_products_total gauge\napp_products_total {products_total}\n# TYPE app_unpaid_ar_idr gauge\napp_unpaid_ar_idr {unpaid_ar}\n"
     );
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/plain; version=0.0.4")],
         body,
     )
+        .into_response()
 }
 
 // ==================== AUTH ====================
@@ -116,18 +163,60 @@ pub struct LoginForm {
     pub password: String,
 }
 
+fn client_ip_key(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| format!("ip:{}", s.trim()))
+        .unwrap_or_else(|| "ip:direct".to_string())
+}
+
 pub async fn login_submit(
     State(state): State<AppState>,
+    headers: HeaderMap,
     jar: CookieJar,
     Form(form): Form<LoginForm>,
 ) -> Response {
+    let ip_key = client_ip_key(&headers);
+    let user_key = format!("user:{}", form.username.trim().to_ascii_lowercase());
+
+    if let Err(wait) = state
+        .rate_limiter
+        .check(&user_key)
+        .and_then(|_| state.rate_limiter.check(&ip_key))
+    {
+        let company = SettingsRepo::get_company(&state.pool).await.ok();
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            HtmlTemplate(LoginTemplate {
+                error: Some(format!(
+                    "Terlalu banyak percobaan login gagal. Coba lagi dalam {wait} detik."
+                )),
+                company_name: company
+                    .as_ref()
+                    .map(|s| s.company_name.clone())
+                    .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+                theme_palette: company
+                    .as_ref()
+                    .map(|s| s.theme_palette.clone())
+                    .unwrap_or_else(|| "cobalt-navy".to_string()),
+                theme_custom_primary: company.map(|s| s.theme_custom_primary).unwrap_or_default(),
+            }),
+        )
+            .into_response();
+    }
+
     match AuthRepo::authenticate(&state.pool, &form.username, &form.password).await {
         Ok(Some(user)) => match AuthRepo::create_session(&state.pool, &user.id, 72).await {
             Ok(token) => {
+                state.rate_limiter.reset(&user_key);
+                state.rate_limiter.reset(&ip_key);
                 let mut cookie = Cookie::new(SESSION_COOKIE_NAME, token);
                 cookie.set_path("/");
                 cookie.set_http_only(true);
                 cookie.set_same_site(SameSite::Lax);
+                cookie.set_secure(is_cookie_secure());
                 let _ = AuditRepo::log(
                     &state.pool,
                     "AUTH",
@@ -146,20 +235,27 @@ pub async fn login_submit(
             }
         },
         _ => {
+            state.rate_limiter.record_failure(&user_key);
+            state.rate_limiter.record_failure(&ip_key);
             let company = SettingsRepo::get_company(&state.pool).await.ok();
-            HtmlTemplate(LoginTemplate {
-                error: Some("Username atau password salah.".to_string()),
-                company_name: company
-                    .as_ref()
-                    .map(|s| s.company_name.clone())
-                    .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
-                theme_palette: company
-                    .as_ref()
-                    .map(|s| s.theme_palette.clone())
-                    .unwrap_or_else(|| "cobalt-navy".to_string()),
-                theme_custom_primary: company.map(|s| s.theme_custom_primary).unwrap_or_default(),
-            })
-            .into_response()
+            (
+                StatusCode::UNAUTHORIZED,
+                HtmlTemplate(LoginTemplate {
+                    error: Some("Username atau password salah.".to_string()),
+                    company_name: company
+                        .as_ref()
+                        .map(|s| s.company_name.clone())
+                        .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+                    theme_palette: company
+                        .as_ref()
+                        .map(|s| s.theme_palette.clone())
+                        .unwrap_or_else(|| "cobalt-navy".to_string()),
+                    theme_custom_primary: company
+                        .map(|s| s.theme_custom_primary)
+                        .unwrap_or_default(),
+                }),
+            )
+                .into_response()
         }
     }
 }
@@ -233,7 +329,10 @@ pub async fn orders_page(
     State(state): State<AppState>,
     Query(q): Query<OrdersQuery>,
 ) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let filter = OrderFilter {
         status: q.status.clone().filter(|s| !s.is_empty()),
         payment_status: q.payment.clone().filter(|s| !s.is_empty()),
@@ -258,7 +357,10 @@ pub async fn orders_page(
 }
 
 pub async fn order_new_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let customers = CustomerRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
@@ -408,7 +510,10 @@ pub async fn order_detail_page(
     Path(id): Path<String>,
     Query(q): Query<FlashQuery>,
 ) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let banks = SettingsRepo::list_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
@@ -601,6 +706,7 @@ pub struct PaymentForm {
     pub bank_account_id: Option<String>,
     pub reference_no: Option<String>,
     pub notes: Option<String>,
+    pub idempotency_key: Option<String>,
 }
 
 pub async fn order_record_payment(
@@ -626,6 +732,7 @@ pub async fn order_record_payment(
         bank_account_id: form.bank_account_id,
         reference_no: form.reference_no.unwrap_or_default(),
         notes: form.notes.unwrap_or_default(),
+        idempotency_key: form.idempotency_key,
     };
     match OrderRepo::record_payment(&state.pool, input, Some(&user.id), &user.full_name).await {
         Ok(_) => {
@@ -674,7 +781,10 @@ pub async fn order_pdf(
     State(state): State<AppState>,
     Path((id, kind)): Path<(String, String)>,
 ) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let banks = SettingsRepo::list_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
@@ -746,7 +856,10 @@ pub async fn order_print_preview(
     State(state): State<AppState>,
     Path((id, kind)): Path<(String, String)>,
 ) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let banks = SettingsRepo::list_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
@@ -806,7 +919,10 @@ pub async fn customers_page(
     State(state): State<AppState>,
     Query(q): Query<SearchFlashQuery>,
 ) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let customers = CustomerRepo::list(&state.pool, q.q.as_deref())
         .await
         .unwrap_or_default();
@@ -959,7 +1075,10 @@ pub async fn products_page(
     State(state): State<AppState>,
     Query(q): Query<SearchFlashQuery>,
 ) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let products = ProductRepo::list(&state.pool, q.q.as_deref(), 200)
         .await
         .unwrap_or_default();
@@ -1058,7 +1177,10 @@ pub async fn reports_page(
     let mode = q.mode.unwrap_or_else(|| "po".to_string());
     let customer_id = q.customer_id.unwrap_or_default();
 
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let customers = CustomerRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
@@ -1140,7 +1262,7 @@ pub async fn reports_export_xlsx(
         .await
         .unwrap_or_default();
 
-    match export_orders_xlsx("Laporan Selvy KKM", &orders) {
+    match export_orders_xlsx("Laporan Penjualan KKM", &orders) {
         Ok(bytes) => (
             StatusCode::OK,
             [
@@ -1150,20 +1272,30 @@ pub async fn reports_export_xlsx(
                 ),
                 (
                     header::CONTENT_DISPOSITION,
-                    "attachment; filename=\"Laporan_Selvy_KKM.xlsx\"",
+                    "attachment; filename=\"Laporan_Penjualan_KKM.xlsx\"",
                 ),
             ],
             bytes,
         )
             .into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "Gagal mengekspor XLSX");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Gagal mengekspor laporan",
+            )
+                .into_response()
+        }
     }
 }
 
 // ==================== DOCUMENTATION & TUTORIAL ====================
 
 pub async fn docs_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let roles = RoleRepo::list_roles(&state.pool).await.unwrap_or_default();
     HtmlTemplate(DocsTemplate {
         active_nav: "docs",
@@ -1208,7 +1340,10 @@ pub async fn settings_page(
         }
     };
 
-    let company = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let banks = SettingsRepo::list_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
@@ -1294,7 +1429,10 @@ pub async fn settings_update(
         )
             .into_response();
     }
-    let mut current = SettingsRepo::get_company(&state.pool).await.unwrap();
+    let mut current = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let section = f.section.as_deref().unwrap_or("all");
 
     if let Some(v) = f.company_name {
@@ -1706,38 +1844,111 @@ pub async fn trigger_gsheets_sync(
     }
 }
 
+#[derive(Deserialize)]
+pub struct ChangePasswordForm {
+    pub current_password: String,
+    pub new_password: String,
+    pub confirm_password: String,
+}
+
+pub async fn account_change_password(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(f): Form<ChangePasswordForm>,
+) -> Response {
+    if f.new_password != f.confirm_password {
+        return Redirect::to(
+            "/settings?tab=users&flash=Error:+Konfirmasi+password+baru+tidak+cocok",
+        )
+        .into_response();
+    }
+    let current_tok = jar.get(SESSION_COOKIE_NAME).map(|c| c.value().to_string());
+    match AuthRepo::change_password(
+        &state.pool,
+        &user.id,
+        &f.current_password,
+        &f.new_password,
+        current_tok.as_deref(),
+    )
+    .await
+    {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AUTH",
+                &user.id,
+                "CHANGE_PASSWORD",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "username": user.username }),
+            )
+            .await;
+            Redirect::to("/settings?tab=users&flash=Password+berhasil+diperbarui").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/settings?tab=users&flash=Error:+{e}")).into_response(),
+    }
+}
+
 // ==================== REST JSON API (/api/v1) ====================
 
 pub async fn api_dashboard(
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
     Query(q): Query<DashboardQuery>,
 ) -> impl IntoResponse {
+    if !user.has_perm("dashboard.view") {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     let now = Utc::now() + chrono::Duration::hours(8);
     let year = q.year.unwrap_or_else(|| now.year());
     let month = q.month.unwrap_or_else(|| now.month()).clamp(1, 12);
     match DashboardRepo::get_overview(&state.pool, year, month).await {
-        Ok(o) => (StatusCode::OK, Json(o)).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(mut o) => {
+            if !user.can_view_cost_and_profit() {
+                o.profit.current = 0;
+                o.profit.previous = 0;
+                o.profit.growth_pct = None;
+                o.annual_cogs = 0;
+                o.annual_profit = 0;
+                o.annual_margin_pct = 0.0;
+                for m in &mut o.monthly_performance {
+                    m.cogs = 0;
+                    m.profit = 0;
+                    m.margin_pct = 0.0;
+                }
+            }
+            (StatusCode::OK, Json(o)).into_response()
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "API dashboard error");
+            (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+        }
     }
 }
 
 pub async fn api_products(
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
     Query(q): Query<SearchFlashQuery>,
 ) -> impl IntoResponse {
+    if !user.has_perm("orders.view") && !user.can_manage_products() && !user.can_manage_orders() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     let products = ProductRepo::list(&state.pool, q.q.as_deref(), 50)
         .await
         .unwrap_or_default();
-    Json(products)
+    Json(products).into_response()
 }
 
 pub async fn api_orders(
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
     Query(q): Query<OrdersQuery>,
 ) -> impl IntoResponse {
+    if !user.has_perm("orders.view") {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     let filter = OrderFilter {
         status: q.status.filter(|s| !s.is_empty()),
         payment_status: q.payment.filter(|s| !s.is_empty()),
@@ -1748,27 +1959,36 @@ pub async fn api_orders(
     let orders = OrderRepo::list_orders(&state.pool, &filter)
         .await
         .unwrap_or_default();
-    Json(orders)
+    Json(orders).into_response()
 }
 
 pub async fn api_trigger_sync(
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     match sync_backup_to_google_sheets(&state.pool).await {
         Ok(log) => (StatusCode::OK, Json(log)).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "API sync error");
+            (StatusCode::INTERNAL_SERVER_ERROR, "Sync gagal").into_response()
+        }
     }
 }
 
 pub async fn api_customer_catalog(
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
     Path(customer_id): Path<String>,
 ) -> impl IntoResponse {
+    if !user.can_manage_orders() && !user.can_manage_pricing() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
     let catalog =
         CustomerPriceRepo::effective_catalog_for_customer(&state.pool, Some(&customer_id))
             .await
             .unwrap_or_default();
-    Json(catalog)
+    Json(catalog).into_response()
 }

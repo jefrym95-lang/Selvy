@@ -7,12 +7,16 @@ use axum_extra::extract::CookieJar;
 use selvy_domain::User;
 use selvy_infra::AuthRepo;
 use sqlx::SqlitePool;
+use std::sync::Arc;
+
+use crate::security::LoginRateLimiter;
 
 pub const SESSION_COOKIE_NAME: &str = "selvy_session";
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: SqlitePool,
+    pub rate_limiter: Arc<LoginRateLimiter>,
 }
 
 impl FromRef<AppState> for SqlitePool {

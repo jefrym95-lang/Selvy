@@ -2019,6 +2019,8 @@ dependencies = [
  "axum-extra",
  "chrono",
  "dotenvy",
+ "hex",
+ "rand 0.8.8",
  "selvy-domain",
  "selvy-infra",
  "serde",

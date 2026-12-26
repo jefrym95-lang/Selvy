@@ -463,6 +463,44 @@
 </div>
 
 <script>
+function getCsrfToken() {
+  const m = document.cookie.match(/(?:^|;\s*)app_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+function injectCsrfIntoForms() {
+  const tok = getCsrfToken();
+  if (!tok) return;
+  document.querySelectorAll('form').forEach(function(form) {
+    if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+    let input = form.querySelector('input[name="csrf_token"]');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'csrf_token';
+      form.appendChild(input);
+    }
+    input.value = tok;
+  });
+}
+(function() {
+  if (window.fetch) {
+    const origFetch = window.fetch;
+    window.fetch = function(resource, init) {
+      const opts = init ? Object.assign({}, init) : {};
+      const method = (opts.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        const headers = new Headers(opts.headers || {});
+        if (!headers.has('X-CSRF-Token')) {
+          headers.set('X-CSRF-Token', getCsrfToken());
+        }
+        opts.headers = headers;
+      }
+      return origFetch.call(this, resource, opts);
+    };
+  }
+  document.addEventListener('DOMContentLoaded', injectCsrfIntoForms);
+  document.addEventListener('submit', injectCsrfIntoForms);
+})();
 function toggleSidebar() {
   document.getElementById('appSidebar').classList.toggle('open');
   document.getElementById('sidebarBackdrop').classList.toggle('open');
@@ -470,11 +508,11 @@ function toggleSidebar() {
 function dismissGuide() {
   const el = document.getElementById('quickGuideBox');
   if (el) el.style.display = 'none';
-  try { localStorage.setItem('selvy_guide_dismissed', '1'); } catch (e) {}
+  try { localStorage.setItem('app_guide_dismissed', '1'); } catch (e) {}
 }
 (function() {
   try {
-    if (localStorage.getItem('selvy_guide_dismissed') === '1') {
+    if (localStorage.getItem('app_guide_dismissed') === '1') {
       const el = document.getElementById('quickGuideBox');
       if (el) el.style.display = 'none';
     }

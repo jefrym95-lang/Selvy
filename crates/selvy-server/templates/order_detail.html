@@ -149,8 +149,17 @@
         <div><label>No Referensi / Bukti</label><input type="text" name="reference_no" placeholder="No transfer (opsional)"></div>
       </div>
       <div style="margin-bottom:8px;"><label>Catatan Pembayaran</label><input type="text" name="notes" placeholder="Catatan"></div>
+      <input type="hidden" name="idempotency_key" id="payIdempotencyKey" value="">
       <button type="submit" class="btn btn-sm">Simpan Pembayaran</button>
     </form>
+    <script>
+      (function() {
+        var el = document.getElementById('payIdempotencyKey');
+        if (el && !el.value) {
+          el.value = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('pay-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+        }
+      })();
+    </script>
     {% endif %}
 
     <div class="table-wrap">

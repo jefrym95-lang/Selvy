@@ -69,7 +69,8 @@
         {% match error %}
           {% when Some with (msg) %}<div class="err">{{ msg }}</div>{% when None %}
         {% endmatch %}
-        <form method="post" action="/login">
+        <form method="post" action="/login" id="loginForm">
+          <input type="hidden" name="csrf_token" id="loginCsrf" value="">
           <label for="username">Username</label>
           <input id="username" type="text" name="username" required autofocus placeholder="Masukkan username">
           <label for="password">Password</label>
@@ -79,5 +80,15 @@
       </div>
     </section>
   </div>
+  <script>
+    (function() {
+      function syncCsrf() {
+        var m = document.cookie.match(/(?:^|;\s*)app_csrf=([^;]+)/);
+        if (m) document.getElementById('loginCsrf').value = decodeURIComponent(m[1]);
+      }
+      syncCsrf();
+      document.getElementById('loginForm').addEventListener('submit', syncCsrf);
+    })();
+  </script>
 </body>
 </html>

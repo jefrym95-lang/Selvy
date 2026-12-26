@@ -323,6 +323,8 @@ pub struct RecordPaymentInput {
     pub bank_account_id: Option<String>,
     pub reference_no: String,
     pub notes: String,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -438,24 +438,53 @@ impl OrderRepo {
         if input.amount <= 0 {
             return Err(anyhow!("Nominal pembayaran harus lebih dari Rp0"));
         }
-        let detail = Self::get_detail(pool, &input.order_id)
-            .await?
-            .context("Order tidak ditemukan")?;
-        if detail.order.status == OrderStatus::Cancelled {
-            return Err(anyhow!(
-                "Tidak bisa mencatat pembayaran untuk order yang dibatalkan"
-            ));
-        }
+
+        let idem_key = input
+            .idempotency_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
 
         let now = Utc::now().to_rfc3339();
         let pay_id = Uuid::new_v4().to_string();
 
         let mut tx = pool.begin().await?;
+
+        if let Some(ref key) = idem_key {
+            let existing: Option<String> =
+                sqlx::query_scalar("SELECT id FROM payments WHERE idempotency_key = ? LIMIT 1")
+                    .bind(key)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if existing.is_some() {
+                tx.commit().await?;
+                return Self::get_detail(pool, &input.order_id)
+                    .await?
+                    .context("Order tidak ditemukan");
+            }
+        }
+
+        let order_row = sqlx::query("SELECT grand_total, status FROM orders WHERE id = ?")
+            .bind(&input.order_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .context("Order tidak ditemukan")?;
+
+        let grand_total: i64 = order_row.get("grand_total");
+        let status_str: String = order_row.get("status");
+        let current_status = OrderStatus::parse(&status_str)?;
+        if current_status == OrderStatus::Cancelled {
+            return Err(anyhow!(
+                "Tidak bisa mencatat pembayaran untuk order yang dibatalkan"
+            ));
+        }
+
         sqlx::query(
             "INSERT INTO payments (
                 id, order_id, payment_date, amount, payment_type, method,
-                bank_account_id, reference_no, notes, recorded_by, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                bank_account_id, reference_no, notes, recorded_by, created_at, idempotency_key
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&pay_id)
         .bind(&input.order_id)
@@ -468,6 +497,7 @@ impl OrderRepo {
         .bind(input.notes.trim())
         .bind(actor_id)
         .bind(&now)
+        .bind(idem_key.as_deref())
         .execute(&mut *tx)
         .await?;
 
@@ -477,14 +507,13 @@ impl OrderRepo {
                 .fetch_one(&mut *tx)
                 .await?;
 
-        let remaining = (detail.order.grand_total - total_paid).max(0);
-        let payment_status = PaymentStatus::from_amounts(detail.order.grand_total, total_paid);
-        let new_order_status =
-            if payment_status == PaymentStatus::Paid && detail.order.status.has_po() {
-                OrderStatus::Paid
-            } else {
-                detail.order.status
-            };
+        let remaining = (grand_total - total_paid).max(0);
+        let payment_status = PaymentStatus::from_amounts(grand_total, total_paid);
+        let new_order_status = if payment_status == PaymentStatus::Paid && current_status.has_po() {
+            OrderStatus::Paid
+        } else {
+            current_status
+        };
 
         sqlx::query(
             "UPDATE orders SET
@@ -532,21 +561,33 @@ impl OrderRepo {
         actor_id: Option<&str>,
         actor_name: &str,
     ) -> anyhow::Result<OrderDetail> {
-        let detail = Self::get_detail(pool, order_id)
+        let mut tx = pool.begin().await?;
+        let row = sqlx::query("SELECT status, paid_amount, notes FROM orders WHERE id = ?")
+            .bind(order_id)
+            .fetch_optional(&mut *tx)
             .await?
             .context("Order tidak ditemukan")?;
-        detail
-            .order
-            .status
-            .validate_transition(OrderStatus::Cancelled)?;
+
+        let status_str: String = row.get("status");
+        let paid_amount: i64 = row.get("paid_amount");
+        let existing_notes: String = row.get("notes");
+
+        let current_status = OrderStatus::parse(&status_str)?;
+        current_status.validate_transition(OrderStatus::Cancelled)?;
+
+        if paid_amount > 0 {
+            return Err(anyhow!(
+                "Order sudah memiliki pembayaran tercatat (Rp {paid_amount}). Lakukan refund/reversal terlebih dahulu sebelum membatalkan."
+            ));
+        }
 
         let now = Utc::now().to_rfc3339();
         let note = if reason.trim().is_empty() {
-            detail.order.notes.clone()
-        } else if detail.order.notes.is_empty() {
+            existing_notes
+        } else if existing_notes.is_empty() {
             format!("BATAL: {}", reason.trim())
         } else {
-            format!("{} | BATAL: {}", detail.order.notes, reason.trim())
+            format!("{existing_notes} | BATAL: {}", reason.trim())
         };
 
         sqlx::query(
@@ -555,8 +596,10 @@ impl OrderRepo {
         .bind(&note)
         .bind(&now)
         .bind(order_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         let _ = AuditRepo::log(
             pool,

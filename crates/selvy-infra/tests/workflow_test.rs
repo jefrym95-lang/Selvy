@@ -154,6 +154,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
             bank_account_id: Some("bank-bca-1".to_string()),
             reference_no: "TRF-001".to_string(),
             notes: "DP 30%".to_string(),
+            idempotency_key: Some("idem-dp-001".to_string()),
         },
         None,
         "Test Runner",
@@ -162,6 +163,28 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     .unwrap();
     assert_eq!(detail.order.payment_status, PaymentStatus::Partial);
     assert_eq!(detail.order.remaining_amount, 24_087_000);
+
+    // Retry with same idempotency_key must NOT double-insert payment
+    let retry_detail = OrderRepo::record_payment(
+        &pool,
+        RecordPaymentInput {
+            order_id: detail.order.id.clone(),
+            payment_date: "2026-01-19".to_string(),
+            amount: 10_323_000,
+            payment_type: PaymentType::Dp,
+            method: "TRANSFER".to_string(),
+            bank_account_id: Some("bank-bca-1".to_string()),
+            reference_no: "TRF-001".to_string(),
+            notes: "DP 30%".to_string(),
+            idempotency_key: Some("idem-dp-001".to_string()),
+        },
+        None,
+        "Test Runner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(retry_detail.order.paid_amount, 10_323_000);
+    assert_eq!(retry_detail.payments.len(), 1);
 
     let detail = OrderRepo::record_payment(
         &pool,
@@ -174,6 +197,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
             bank_account_id: Some("bank-bca-1".to_string()),
             reference_no: "TRF-002".to_string(),
             notes: "Pelunasan".to_string(),
+            idempotency_key: None,
         },
         None,
         "Test Runner",
@@ -371,4 +395,140 @@ async fn test_expanded_settings_and_granular_rbac_roles() {
     assert_eq!(updated.ui_density, "compact");
     assert!(!updated.print_show_letterhead);
     assert_eq!(updated.quotation_notes, "Harga loco Samarinda.");
+}
+
+#[tokio::test]
+async fn test_phase0_cancel_guard_password_change_and_verified_backup() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    // 1. Password change revokes other sessions
+    let user = selvy_infra::AuthRepo::create_user_with_role_code(
+        &pool,
+        "budi",
+        "Budi Finance",
+        "budi@example.com",
+        "passwordAwal1",
+        "FINANCE",
+    )
+    .await
+    .unwrap();
+    let s1 = selvy_infra::AuthRepo::create_session(&pool, &user.id, 24)
+        .await
+        .unwrap();
+    let s2 = selvy_infra::AuthRepo::create_session(&pool, &user.id, 24)
+        .await
+        .unwrap();
+    selvy_infra::AuthRepo::change_password(
+        &pool,
+        &user.id,
+        "passwordAwal1",
+        "passwordBaru2",
+        Some(&s1),
+    )
+    .await
+    .unwrap();
+    assert!(
+        selvy_infra::AuthRepo::get_user_by_session(&pool, &s1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        selvy_infra::AuthRepo::get_user_by_session(&pool, &s2)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // 2. Cancel order blocked when payment exists
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        Some("ID901"),
+        "PT Uji Batal",
+        "Jl. Uji",
+        "Samarinda Kota",
+        "Samarinda",
+        "08123",
+        "PIC",
+        "08123",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        Some("PRD-901"),
+        "Barang Uji",
+        "PCS",
+        100_000,
+        80_000,
+    )
+    .await
+    .unwrap();
+    let order = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id,
+            order_date: "2026-02-01".to_string(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: String::new(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id),
+                product_name: prod.name,
+                unit_code: "PCS".to_string(),
+                qty: 2.0,
+                unit_price: 100_000,
+                unit_cost: 80_000,
+                item_note: String::new(),
+            }],
+        },
+        None,
+        "Test",
+    )
+    .await
+    .unwrap();
+    OrderRepo::record_payment(
+        &pool,
+        RecordPaymentInput {
+            order_id: order.order.id.clone(),
+            payment_date: "2026-02-01".to_string(),
+            amount: 50_000,
+            payment_type: PaymentType::Dp,
+            method: "TRANSFER".to_string(),
+            bank_account_id: None,
+            reference_no: "DP".to_string(),
+            notes: String::new(),
+            idempotency_key: None,
+        },
+        None,
+        "Test",
+    )
+    .await
+    .unwrap();
+    let cancel_err =
+        OrderRepo::cancel_order(&pool, &order.order.id, "Coba batal", None, "Test").await;
+    assert!(
+        cancel_err.is_err(),
+        "Cancelling an order with recorded payment must fail"
+    );
+
+    // 3. Verified backup creates and integrity-checks a file-backed SQLite DB
+    let tmp_dir = std::env::temp_dir().join(format!("selvy-backup-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let src_db = tmp_dir.join("source.db");
+    let file_pool = create_pool(&format!("sqlite://{}", src_db.display()))
+        .await
+        .unwrap();
+    let backup_dir = tmp_dir.join("backups");
+    let backup_path = selvy_infra::run_verified_backup(&file_pool, backup_dir.to_str().unwrap(), 2)
+        .await
+        .unwrap();
+    assert!(std::path::Path::new(&backup_path).exists());
+    file_pool.close().await;
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }

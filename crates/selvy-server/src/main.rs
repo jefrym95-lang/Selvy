@@ -1,17 +1,22 @@
 mod auth_mw;
 mod handlers;
+mod security;
 mod views;
 
 use axum::{
-    Router,
+    Router, middleware,
     routing::{get, post},
 };
-use selvy_infra::{AuthRepo, create_pool, spawn_backup_sync_worker};
-use std::net::SocketAddr;
-use tower_http::{compression::CompressionLayer, trace::TraceLayer};
+use selvy_infra::{AuthRepo, create_pool, spawn_backup_sync_worker, spawn_daily_backup_worker};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tower_http::{
+    compression::CompressionLayer, limit::RequestBodyLimitLayer, timeout::TimeoutLayer,
+    trace::TraceLayer,
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::auth_mw::AppState;
+use crate::security::{LoginRateLimiter, csrf_middleware, security_headers_middleware};
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
@@ -102,7 +107,8 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/sync-sheets",
             post(handlers::trigger_gsheets_sync),
         )
-        // Documentation & Interactive User Tutorial
+        // Account & Documentation
+        .route("/account/password", post(handlers::account_change_password))
         .route("/docs", get(handlers::docs_page))
         // REST JSON API v1
         .route("/api/v1/dashboard", get(handlers::api_dashboard))
@@ -113,6 +119,13 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::api_customer_catalog),
         )
         .route("/api/v1/sync/gsheets", post(handlers::api_trigger_sync))
+        .layer(middleware::from_fn(csrf_middleware))
+        .layer(middleware::from_fn(security_headers_middleware))
+        .layer(RequestBodyLimitLayer::new(4 * 1024 * 1024))
+        .layer(TimeoutLayer::with_status_code(
+            axum::http::StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -137,8 +150,25 @@ async fn main() -> anyhow::Result<()> {
         std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://data/selvy.db".into());
     let bind_addr = std::env::var("SELVY_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let admin_user = std::env::var("SELVY_ADMIN_USER").unwrap_or_else(|_| "admin".into());
-    let admin_pass =
-        std::env::var("SELVY_ADMIN_PASSWORD").unwrap_or_else(|_| "SelvyKKM2026!".into());
+    let admin_pass_env = std::env::var("SELVY_ADMIN_PASSWORD").ok();
+    let is_prod = std::env::var("SELVY_ENV")
+        .map(|v| v.eq_ignore_ascii_case("production"))
+        .unwrap_or(false);
+
+    let admin_pass = match admin_pass_env {
+        Some(p) if !p.trim().is_empty() && p != "SelvyKKM2026!" => p,
+        _ if is_prod => {
+            anyhow::bail!(
+                "SELVY_ADMIN_PASSWORD wajib diisi dengan password kuat (bukan default) saat SELVY_ENV=production"
+            );
+        }
+        _ => {
+            tracing::warn!(
+                "SELVY_ADMIN_PASSWORD belum diset atau memakai default; segera set password kuat di .env sebelum produksi"
+            );
+            "SelvyKKM2026!".to_string()
+        }
+    };
 
     let pool = create_pool(&database_url).await?;
     let seeded =
@@ -148,12 +178,16 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(username = %admin_user, "Akun OWNER default dibuat");
     }
 
-    // Start non-blocking background worker for 3rd-party Google Sheets read-only backup mirror
+    // Start non-blocking background workers (Google Sheets read-only backup & verified daily SQLite backup)
     spawn_backup_sync_worker(pool.clone());
+    spawn_daily_backup_worker(pool.clone());
 
-    let app = build_router(AppState { pool });
+    let app = build_router(AppState {
+        pool,
+        rate_limiter: Arc::new(LoginRateLimiter::default()),
+    });
     let addr: SocketAddr = bind_addr.parse()?;
-    tracing::info!(%addr, %database_url, "Selvy server aktif");
+    tracing::info!(%addr, %database_url, "ERP server aktif");
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)
