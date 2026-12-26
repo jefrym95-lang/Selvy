@@ -9,14 +9,14 @@
     </div>
   </div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;">
-    <a href="{{ wa_quotation_url }}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16a34a;color:#fff;">Kirim WA Penawaran</a>
+    <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openWaFromHref('{{ wa_quotation_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Penawaran')">Kirim WA Penawaran</button>
     <a href="/orders/{{ detail.order.id }}/pdf/quotation" target="_blank" class="btn btn-secondary btn-sm">PDF Penawaran</a>
     <a href="/orders/{{ detail.order.id }}/print/quotation" target="_blank" class="btn btn-secondary btn-sm">Print Penawaran</a>
     {% if detail.order.status.has_po() %}
-    <a href="{{ wa_delivery_url }}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16a34a;color:#fff;">Kirim WA DO / SJ</a>
+    <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openWaFromHref('{{ wa_delivery_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Surat Jalan (DO)')">Kirim WA DO / SJ</button>
     <a href="/orders/{{ detail.order.id }}/pdf/delivery" target="_blank" class="btn btn-accent btn-sm">PDF Surat Jalan</a>
     <a href="/orders/{{ detail.order.id }}/print/delivery" target="_blank" class="btn btn-secondary btn-sm">Print SJ</a>
-    <a href="{{ wa_invoice_url }}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16a34a;color:#fff;">Kirim WA Invoice</a>
+    <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openWaFromHref('{{ wa_invoice_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Invoice')">Kirim WA Invoice</button>
     <a href="/orders/{{ detail.order.id }}/pdf/invoice" target="_blank" class="btn btn-sm">PDF Invoice</a>
     <a href="/orders/{{ detail.order.id }}/print/invoice" target="_blank" class="btn btn-secondary btn-sm">Print Invoice</a>
     {% endif %}
@@ -26,6 +26,52 @@
 {% match flash %}
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
+
+<div class="card" style="padding:14px 18px;margin-bottom:16px;border-left:4px solid {% if detail.order.approval_status == "APPROVED" %}var(--ok){% else if detail.order.approval_status == "REJECTED" %}var(--danger){% else %}var(--warn){% endif %};">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong>Persetujuan Owner (ACC Penawaran):</strong>
+        {% if detail.order.approval_status == "APPROVED" %}
+          <span class="badge b-paid">✓ Disetujui Owner</span>
+        {% else if detail.order.approval_status == "REJECTED" %}
+          <span class="badge b-unpaid">✕ Ditolak / Perlu Revisi</span>
+        {% else %}
+          <span class="badge b-po">⏳ Menunggu ACC Owner</span>
+        {% endif %}
+        {% if !detail.order.approved_by.is_empty() %}
+          <span class="muted" style="font-size:12px;">oleh <strong>{{ detail.order.approved_by }}</strong></span>
+        {% endif %}
+      </div>
+      <div style="font-size:12px;margin-top:6px;" class="muted">
+        Link Penawaran Publik: <a href="/q/{{ detail.order.public_token }}" target="_blank" class="mono"><strong>{{ public_quote_url }}</strong></a>
+        <button type="button" class="btn btn-secondary btn-sm" style="min-height:26px;padding:2px 8px;margin-left:6px;" onclick="navigator.clipboard&&navigator.clipboard.writeText('{{ public_quote_url }}');alert('Link penawaran publik disalin!');">Salin Link</button>
+      </div>
+    </div>
+    {% if can_approve_quotation %}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <form method="post" action="/orders/{{ detail.order.id }}/approve-quotation" style="margin:0;">
+        <button type="submit" class="btn btn-sm" style="background:var(--ok);">ACC Penawaran</button>
+      </form>
+      <form method="post" action="/orders/{{ detail.order.id }}/reject-quotation" style="margin:0;">
+        <button type="submit" class="btn btn-danger btn-sm">Tolak / Revisi</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
+  try {
+    const u = new URL(waUrl);
+    const msg = u.searchParams.get('text') || '';
+    openWaComposer(primaryPhone, altPhone, msg, title);
+  } catch (e) {
+    window.open(waUrl, '_blank', 'noopener');
+  }
+}
+</script>
 
 <div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">

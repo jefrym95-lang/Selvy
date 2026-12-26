@@ -452,6 +452,12 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>Prospek &amp; Order</span>
       </a>
+      <div style="display:flex;flex-direction:column;gap:2px;padding-left:28px;margin:-2px 0 4px;">
+        <a href="/orders?stage=quotation" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Penawaran</a>
+        <a href="/orders?stage=po" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Purchase Order (PO)</a>
+        <a href="/orders?stage=delivery" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Surat Jalan (DO)</a>
+        <a href="/orders?stage=invoice" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Invoice &amp; Tagihan</a>
+      </div>
       <a href="/customers" class="{% if active_nav == "customers" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span>Customer &amp; Harga Khusus</span>
@@ -593,8 +599,65 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
     document.getElementById('appSidebar').classList.remove('open');
     document.getElementById('sidebarBackdrop').classList.remove('open');
+    closeWaComposer();
   }
 });
+function normWaPhoneGlobal(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('0') && d.length > 2) d = '62' + d.slice(1);
+  return d;
+}
+function openWaComposer(primaryPhone, altPhone, message, title) {
+  const modal = document.getElementById('waComposerModal');
+  if (!modal) return;
+  document.getElementById('waCompTitle').textContent = title || 'Kirim Pesan WhatsApp';
+  document.getElementById('waCompPhone').value = primaryPhone || altPhone || '';
+  document.getElementById('waCompMsg').value = message || '';
+  const picks = document.getElementById('waCompPicks');
+  let btns = '';
+  if (primaryPhone) btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompPhone').value='${String(primaryPhone).replace(/'/g,'')}'">Nomor Utama: ${primaryPhone}</button>`;
+  if (altPhone) btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompPhone').value='${String(altPhone).replace(/'/g,'')}'">Nomor Cadangan: ${altPhone}</button>`;
+  btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompPhone').value=''">Kosongkan (Pilih Manual di WA)</button>`;
+  picks.innerHTML = btns;
+  modal.style.display = 'flex';
+}
+function closeWaComposer() {
+  const modal = document.getElementById('waComposerModal');
+  if (modal) modal.style.display = 'none';
+}
+function sendWaComposer(ignorePhone) {
+  const phone = ignorePhone ? '' : normWaPhoneGlobal(document.getElementById('waCompPhone').value);
+  const msg = document.getElementById('waCompMsg').value || '';
+  const url = (phone ? 'https://wa.me/' + phone : 'https://wa.me/') + '?text=' + encodeURIComponent(msg);
+  window.open(url, '_blank', 'noopener');
+}
+function copyWaComposer() {
+  const msg = document.getElementById('waCompMsg').value || '';
+  if (navigator.clipboard) navigator.clipboard.writeText(msg);
+  alert('Pesan WhatsApp berhasil disalin!');
+}
 </script>
+<div id="waComposerModal" onclick="if(event.target===this)closeWaComposer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.58);backdrop-filter:blur(2px);z-index:120;align-items:center;justify-content:center;padding:12px;">
+  <div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:90dvh;overflow-y:auto;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.35);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <strong id="waCompTitle" style="font-family:var(--font-display);font-size:16px;">Kirim Pesan WhatsApp</strong>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeWaComposer()">Tutup</button>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label>Nomor WhatsApp Tujuan (Ubah jika nomor utama tidak aktif)</label>
+      <input type="text" id="waCompPhone" placeholder="Contoh: 081234567890 (kosongkan untuk pilih kontak manual)">
+      <div id="waCompPicks" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"></div>
+    </div>
+    <div style="margin-bottom:12px;">
+      <label>Isi Pesan WhatsApp</label>
+      <textarea id="waCompMsg" rows="8" style="font-size:12.5px;"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn" style="background:#16a34a;color:#fff;" onclick="sendWaComposer(false)">Buka WhatsApp</button>
+      <button type="button" class="btn btn-secondary" onclick="sendWaComposer(true)">Pilih Kontak Manual di WA</button>
+      <button type="button" class="btn btn-secondary" onclick="copyWaComposer()">Salin Pesan</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

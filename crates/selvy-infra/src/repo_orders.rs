@@ -94,19 +94,23 @@ impl OrderRepo {
         let seq = Self::next_daily_sequence(&mut tx, &input.order_date).await?;
         let quotation_no =
             format_document_number(&settings.quotation_prefix, seq, &customer.code, order_date);
+        let public_token = Uuid::new_v4().simple().to_string();
 
         sqlx::query(
             "INSERT INTO orders (
-                id, customer_id, order_date, quotation_no, status, payment_status,
+                id, customer_id, order_date, quotation_no,
+                approval_status, public_token,
+                status, payment_status,
                 subtotal_amount, tax_rate_bps, tax_amount, grand_total,
                 dp_percent_bps, dp_amount, paid_amount, remaining_amount,
                 total_cogs, total_profit, notes, created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, 'DRAFT', 'UNPAID', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
+             ) VALUES (?, ?, ?, ?, 'PENDING_OWNER', ?, 'DRAFT', 'UNPAID', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&order_id)
         .bind(&customer.id)
         .bind(input.order_date.trim())
         .bind(&quotation_no)
+        .bind(&public_token)
         .bind(fin.subtotal_amount)
         .bind(fin.tax_rate_bps)
         .bind(fin.tax_amount)
@@ -625,7 +629,9 @@ impl OrderRepo {
         let mut qb = sqlx::QueryBuilder::new(
             "SELECT o.id, o.customer_id, c.code AS customer_code, c.name AS customer_name,
                     c.city AS customer_city, c.address AS customer_address,
-                    o.order_date, o.quotation_no, o.quotation_sent_at, o.po_number, o.po_received_at,
+                    o.order_date, o.quotation_no, o.quotation_sent_at,
+                    o.approval_status, o.approved_by, o.approved_at, o.approval_notes, o.public_token,
+                    o.po_number, o.po_received_at,
                     o.invoice_no, o.invoice_date, o.do_no, o.delivery_date, o.delivered_at,
                     o.receiver_name, o.delivery_notes, o.status, o.payment_status,
                     o.subtotal_amount, o.tax_rate_bps, o.tax_amount, o.grand_total,
@@ -750,7 +756,9 @@ impl OrderRepo {
         let row = sqlx::query(
             "SELECT o.id, o.customer_id, c.code AS customer_code, c.name AS customer_name,
                     c.city AS customer_city, c.address AS customer_address,
-                    o.order_date, o.quotation_no, o.quotation_sent_at, o.po_number, o.po_received_at,
+                    o.order_date, o.quotation_no, o.quotation_sent_at,
+                    o.approval_status, o.approved_by, o.approved_at, o.approval_notes, o.public_token,
+                    o.po_number, o.po_received_at,
                     o.invoice_no, o.invoice_date, o.do_no, o.delivery_date, o.delivered_at,
                     o.receiver_name, o.delivery_notes, o.status, o.payment_status,
                     o.subtotal_amount, o.tax_rate_bps, o.tax_amount, o.grand_total,
@@ -876,6 +884,46 @@ impl OrderRepo {
             })
             .collect())
     }
+
+    pub async fn set_quotation_approval(
+        pool: &SqlitePool,
+        order_id: &str,
+        approved: bool,
+        approver_name: &str,
+        notes: &str,
+    ) -> anyhow::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        let status = if approved { "APPROVED" } else { "REJECTED" };
+        sqlx::query(
+            "UPDATE orders
+             SET approval_status = ?, approved_by = ?, approved_at = ?, approval_notes = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(status)
+        .bind(approver_name.trim())
+        .bind(&now)
+        .bind(notes.trim())
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_detail_by_public_token(
+        pool: &SqlitePool,
+        token: &str,
+    ) -> anyhow::Result<Option<OrderDetail>> {
+        let order_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM orders WHERE public_token = ? LIMIT 1")
+                .bind(token.trim())
+                .fetch_optional(pool)
+                .await?;
+        match order_id {
+            Some(id) => Self::get_detail(pool, &id).await,
+            None => Ok(None),
+        }
+    }
 }
 
 fn row_to_order(r: sqlx::sqlite::SqliteRow) -> Order {
@@ -891,6 +939,13 @@ fn row_to_order(r: sqlx::sqlite::SqliteRow) -> Order {
         order_date: r.get("order_date"),
         quotation_no: r.get("quotation_no"),
         quotation_sent_at: r.get("quotation_sent_at"),
+        approval_status: r
+            .try_get("approval_status")
+            .unwrap_or_else(|_| "APPROVED".to_string()),
+        approved_by: r.try_get("approved_by").unwrap_or_default(),
+        approved_at: r.try_get("approved_at").unwrap_or(None),
+        approval_notes: r.try_get("approval_notes").unwrap_or_default(),
+        public_token: r.try_get("public_token").unwrap_or_default(),
         po_number: r.get("po_number"),
         po_received_at: r.get("po_received_at"),
         invoice_no: r.get("invoice_no"),

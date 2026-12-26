@@ -30,6 +30,7 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::login_page).post(handlers::login_submit),
         )
         .route("/logout", post(handlers::logout))
+        .route("/q/{token}", get(handlers::public_quotation_page))
         // Dashboard
         .route("/", get(handlers::dashboard_page))
         // Orders & Lifecycle
@@ -39,6 +40,14 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::order_new_page).post(handlers::order_create_submit),
         )
         .route("/orders/{id}", get(handlers::order_detail_page))
+        .route(
+            "/orders/{id}/approve-quotation",
+            post(handlers::order_approve_quotation),
+        )
+        .route(
+            "/orders/{id}/reject-quotation",
+            post(handlers::order_reject_quotation),
+        )
         .route(
             "/orders/{id}/send-quotation",
             post(handlers::order_mark_sent),
@@ -60,6 +69,11 @@ pub fn build_router(state: AppState) -> Router {
             "/orders/{id}/print/{kind}",
             get(handlers::order_print_preview),
         )
+        .route(
+            "/api/v1/customers/{id}/recap",
+            get(handlers::api_customer_recap),
+        )
+        .route("/api/v1/orders/{id}/pull", get(handlers::api_order_pull))
         // Master Data & Per-Customer Pricing
         .route(
             "/customers",

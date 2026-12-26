@@ -487,6 +487,7 @@ let orderPreset = 'all_time';
 let orderDf = '';
 let orderDt = '';
 let orderPerPage = '25';
+let orderStage = 'all';
 let orderPage = 1;
 let custSearch = '';
 let custPerPage = '25';
@@ -817,8 +818,73 @@ function nav(page) {
   render();
 }
 
+function isOwnerDemo() {
+  return activeUser && activeUser.role_code === 'OWNER';
+}
+function getOrderApproval(o) {
+  if (o.approval_status) return o.approval_status;
+  return hasPo(o) || o.status === 'QUOTATION_SENT' ? 'APPROVED' : 'PENDING_OWNER';
+}
+function renderPublicQuotePage(orderId) {
+  const o = D.orders.find(x => x.id === orderId) || D.orders[0];
+  if (!o) return '<div style="padding:32px;text-align:center;">Penawaran tidak ditemukan.</div>';
+  const c = D.company;
+  const appr = getOrderApproval(o);
+  const badge = appr === 'APPROVED'
+    ? '<span class="badge b-paid">✓ Penawaran Resmi Disetujui Owner</span>'
+    : appr === 'REJECTED'
+    ? '<span class="badge b-unpaid">✕ Penawaran Ditolak / Revisi</span>'
+    : '<span class="badge b-po">⏳ Menunggu Persetujuan Owner</span>';
+  return `
+    <div style="max-width:860px;margin:0 auto;padding:18px 12px;">
+      <div class="modal-toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>${badge}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm" style="background:#0f172a;" onclick="window.print()">Cetak / Save PDF (A4)</button>
+          <button class="btn btn-secondary btn-sm" onclick="location.hash='';render()">Masuk ke Aplikasi</button>
+        </div>
+      </div>
+      <div class="print-sheet" style="margin-top:0;">
+        <div class="kop">
+          <div>
+            <div style="font-family:var(--font-display);font-size:18px;font-weight:800;">${esc(c.company_name)}</div>
+            <div style="font-size:11px;color:#475569;">${esc(c.business_desc)}</div>
+            <div style="font-size:11px;color:#475569;">${esc(c.address)} • Telp: ${esc(c.phone)} • Email: ${esc(c.email)}</div>
+          </div>
+          <div class="doc-badge">PENAWARAN HARGA</div>
+        </div>
+        <div class="a4-meta">
+          <div>
+            <div style="font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:3px;">Kepada Yth:</div>
+            <div style="font-weight:700;font-size:13.5px;">${esc(o.customer_name)}</div>
+            ${o.customer_address?`<div style="font-size:12px;color:#475569;">${esc(o.customer_address)}</div>`:''}
+            <div style="font-size:12px;">Di - ${esc(o.customer_city || 'Tempat')}</div>
+          </div>
+          <div>
+            <div><strong>Tanggal:</strong> ${esc(c.city)}, ${o.order_date}</div>
+            <div><strong>No Penawaran:</strong> <span class="mono">${esc(o.quotation_no)}</span></div>
+            ${o.approved_by?`<div><strong>Disetujui Oleh:</strong> ${esc(o.approved_by)}</div>`:''}
+          </div>
+        </div>
+        <div class="table-wrap"><table style="border:1px solid #cbd5e1;">
+          <thead><tr><th style="background:#0f172a;color:#fff;width:38px;text-align:center;">No</th><th style="background:#0f172a;color:#fff;">Nama Barang</th><th class="num" style="background:#0f172a;color:#fff;width:60px;">Qty</th><th style="background:#0f172a;color:#fff;width:65px;">Unit</th><th class="num" style="background:#0f172a;color:#fff;">Harga</th><th class="num" style="background:#0f172a;color:#fff;">Total</th></tr></thead>
+          <tbody>${o.items.map(it=>`<tr><td style="text-align:center;border:1px solid #cbd5e1;">${it.no}</td><td style="border:1px solid #cbd5e1;">${esc(it.name)}</td><td class="num" style="border:1px solid #cbd5e1;">${it.qty}</td><td style="border:1px solid #cbd5e1;">${esc(it.unit)}</td><td class="num" style="border:1px solid #cbd5e1;">${idr(it.price)}</td><td class="num" style="border:1px solid #cbd5e1;"><strong>${idr(it.total)}</strong></td></tr>`).join('')}</tbody>
+        </table></div>
+        <div class="a4-summary"><table>
+          ${o.tax_amount>0?`<tr><td>Subtotal</td><td class="num">${idr(o.subtotal_amount)}</td></tr><tr><td>PPN</td><td class="num">${idr(o.tax_amount)}</td></tr>`:''}
+          <tr class="grand"><td>TOTAL PENAWARAN</td><td class="num">${idr(o.grand_total)}</td></tr>
+          ${o.dp_amount>0?`<tr><td>Ketentuan DP</td><td class="num">${idr(o.dp_amount)}</td></tr>`:''}
+        </table></div>
+      </div>
+    </div>`;
+}
 function render() {
   const root = document.getElementById('root');
+  if (location.hash.startsWith('#public-quote=')) {
+    const qid = decodeURIComponent(location.hash.slice('#public-quote='.length));
+    root.innerHTML = renderPublicQuotePage(qid);
+    return;
+  }
   if (!activeUser) {
     root.innerHTML = renderLogin();
     return;
@@ -903,6 +969,12 @@ function renderShell(content) {
         ${navBtn('dashboard', 'Dashboard Overview', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>')}
         ${navBtn('smart_ai', 'Smart Bisnis AI', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>')}
         ${navBtn('orders', 'Prospek &amp; Order', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>')}
+        <div style="display:flex;flex-direction:column;gap:2px;padding-left:26px;margin:-2px 0 4px;">
+          <button style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;" onclick="orderStage='quotation';orderPage=1;nav('orders')">• Penawaran &amp; ACC</button>
+          <button style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;" onclick="orderStage='po';orderPage=1;nav('orders')">• Purchase Order (PO)</button>
+          <button style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;" onclick="orderStage='delivery';orderPage=1;nav('orders')">• Surat Jalan (DO)</button>
+          <button style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;" onclick="orderStage='invoice';orderPage=1;nav('orders')">• Invoice &amp; Tagihan</button>
+        </div>
         ${navBtn('customers', 'Customer &amp; Harga Khusus', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>')}
         ${navBtn('products', 'Master Barang', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>')}
         ${hasPerm('reports.view') ? navBtn('reports', 'Laporan &amp; Export', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>') : ''}
@@ -1694,7 +1766,8 @@ function renderCustomers() {
         <div class="form-row">
           <div><label>Alamat</label><input type="text" placeholder="Alamat lengkap"></div>
           <div><label>Nama PIC</label><input type="text" placeholder="Nama PIC"></div>
-          <div><label>HP PIC</label><input type="text" placeholder="0812..."></div>
+          <div><label>HP PIC (WA Utama)</label><input type="text" placeholder="0812..."></div>
+          <div><label>No WA Cadangan / Alternatif</label><input type="text" placeholder="Jika nomor utama tidak aktif"></div>
         </div>
         <button type="submit" class="btn btn-sm">Simpan Customer</button>
       </form>
@@ -1710,6 +1783,33 @@ function renderCustomers() {
   `;
 }
 
+function sendDemoBulkRecap(custId, onlyUnpaid) {
+  const cust = D.customers.find(x => x.id === custId);
+  if (!cust) return;
+  let orders = D.orders.filter(o => (o.customer_id === custId || o.customer_name === cust.name) && hasPo(o));
+  if (onlyUnpaid) orders = orders.filter(o => o.remaining_amount > 0);
+  const totGrand = orders.reduce((s, o) => s + o.grand_total, 0);
+  const totPaid = orders.reduce((s, o) => s + o.paid_amount, 0);
+  const totRem = orders.reduce((s, o) => s + o.remaining_amount, 0);
+  const greet = cust.pic_name ? `Halo *${cust.name}* (PIC: ${cust.pic_name}),` : `Halo *${cust.name}*,`;
+  const lines = [greet, `Berikut *Rekapan Penjualan & Tagihan* dari *${D.company.company_name}*:`, ''];
+  if (!orders.length) {
+    lines.push('Belum ada transaksi PO/Invoice pada filter ini.');
+  } else {
+    orders.forEach((o, i) => {
+      const doc = o.invoice_no || o.quotation_no;
+      lines.push(`${i+1}. *${doc}* (${o.order_date}) — PO: ${o.po_number || '-'} | Total: ${idr(o.grand_total)} | Sisa: *${idr(o.remaining_amount)}*`);
+    });
+    lines.push('', `• Total Transaksi: *${idr(totGrand)}*`, `• Sudah Terbayar: ${idr(totPaid)}`, `• *Total Sisa Tagihan: ${idr(totRem)}*`);
+  }
+  if (totRem > 0 && D.banks && D.banks.length) {
+    lines.push('', '*Rekening Pembayaran:*');
+    D.banks.forEach(b => lines.push(`• ${b.bank_name} — ${b.account_number} a/n ${b.account_holder}`));
+  }
+  lines.push('', 'Terima kasih atas kerjasama dan kepercayaannya.');
+  openWaComposerDemo(cust.pic_phone || cust.phone || '', cust.alt_phone || '', lines.join('\n'), `Rekapan Bulk WA — ${cust.name}`);
+}
+
 function renderCustResults() {
   const q = custSearch.trim().toLowerCase();
   const allRows = D.customers.filter(c => !q || `${c.code} ${c.name} ${c.city} ${c.pic_name}`.toLowerCase().includes(q));
@@ -1717,8 +1817,8 @@ function renderCustResults() {
   custPage = pg.page;
   return `
       <div class="table-wrap"><table>
-        <thead><tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th></tr></thead>
-        <tbody>${pg.slice.length ? pg.slice.map(c=>`<tr><td class="mono"><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11.5px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td>${esc(c.pic_phone||c.phone)}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Tidak ada customer yang cocok.</td></tr>'}</tbody>
+        <thead><tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon / WA</th><th>Rekap Bulk WA</th></tr></thead>
+        <tbody>${pg.slice.length ? pg.slice.map(c=>`<tr><td class="mono"><strong>${esc(c.code)}</strong></td><td>${esc(c.name)}</td><td><div>${esc(c.city)}</div><div class="muted" style="font-size:11.5px;">${esc(c.address)}</div></td><td>${esc(c.pic_name)}</td><td><div>${esc(c.pic_phone||c.phone)}</div>${c.alt_phone?`<div class="muted" style="font-size:11px;">Cadangan: ${esc(c.alt_phone)}</div>`:''}</td><td style="white-space:nowrap;"><div style="display:flex;gap:5px;flex-wrap:wrap;"><button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="sendDemoBulkRecap('${c.id}',false)">WA Semua</button><button type="button" class="btn btn-secondary btn-sm" onclick="sendDemoBulkRecap('${c.id}',true)">WA Tagihan</button></div></td></tr>`).join('') : '<tr><td colspan="6" class="muted">Tidak ada customer yang cocok.</td></tr>'}</tbody>
       </table></div>
       ${renderPagerDemo(pg, 'custPage', 'customer')}`;
 }
@@ -2400,20 +2500,75 @@ function normWaPhone(raw) {
   if (d.startsWith('0') && d.length > 2) d = '62' + d.slice(1);
   return d;
 }
-function openWa(phone, text) {
-  const p = normWaPhone(phone);
-  const url = (p ? 'https://wa.me/' + p : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+function openWaComposerDemo(primaryPhone, altPhone, message, title) {
+  let m = document.getElementById('waCompDemoModal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'waCompDemoModal';
+    m.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,.58);backdrop-filter:blur(2px);z-index:160;align-items:center;justify-content:center;padding:12px;';
+    m.onclick = e => { if (e.target === m) m.style.display = 'none'; };
+    m.innerHTML = `
+      <div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:90dvh;overflow-y:auto;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.35);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <strong id="waDemoTitle" style="font-family:var(--font-display);font-size:16px;">Kirim Pesan WhatsApp</strong>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompDemoModal').style.display='none'">Tutup</button>
+        </div>
+        <div style="margin-bottom:10px;">
+          <label>Nomor WhatsApp Tujuan (Ubah jika nomor utama tidak aktif)</label>
+          <input type="text" id="waDemoPhone" placeholder="Contoh: 081234567890 (kosongkan untuk pilih kontak manual)">
+          <div id="waDemoPicks" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"></div>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label>Isi Pesan WhatsApp</label>
+          <textarea id="waDemoMsg" rows="8" style="font-size:12.5px;"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" style="background:#16a34a;color:#fff;" onclick="sendDemoWa(false)">Buka WhatsApp</button>
+          <button type="button" class="btn btn-secondary" onclick="sendDemoWa(true)">Pilih Kontak Manual di WA</button>
+          <button type="button" class="btn btn-secondary" onclick="copyDemoWa()">Salin Pesan</button>
+        </div>
+      </div>`;
+    document.body.appendChild(m);
+  }
+  document.getElementById('waDemoTitle').textContent = title || 'Kirim Pesan WhatsApp';
+  document.getElementById('waDemoPhone').value = primaryPhone || altPhone || '';
+  document.getElementById('waDemoMsg').value = message || '';
+  let btns = '';
+  if (primaryPhone) btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waDemoPhone').value='${String(primaryPhone).replace(/'/g,'')}'">Nomor Utama: ${esc(primaryPhone)}</button>`;
+  if (altPhone) btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waDemoPhone').value='${String(altPhone).replace(/'/g,'')}'">Nomor Cadangan: ${esc(altPhone)}</button>`;
+  btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waDemoPhone').value=''">Kosongkan (Pilih Manual di WA)</button>`;
+  document.getElementById('waDemoPicks').innerHTML = btns;
+  m.style.display = 'flex';
+}
+function sendDemoWa(ignorePhone) {
+  const phone = ignorePhone ? '' : normWaPhone(document.getElementById('waDemoPhone').value);
+  const msg = document.getElementById('waDemoMsg').value || '';
+  const url = (phone ? 'https://wa.me/' + phone : 'https://wa.me/') + '?text=' + encodeURIComponent(msg);
   window.open(url, '_blank', 'noopener');
+}
+function copyDemoWa() {
+  const msg = document.getElementById('waDemoMsg').value || '';
+  if (navigator.clipboard) navigator.clipboard.writeText(msg);
+  showFlash('Pesan WhatsApp berhasil disalin!');
+}
+function openWa(phone, text) {
+  openWaComposerDemo(phone, '', text, 'Kirim Pesan WhatsApp');
+}
+function getPublicQuoteUrlDemo(orderId) {
+  return location.href.split('#')[0] + '#public-quote=' + encodeURIComponent(orderId);
 }
 function waOrder(id, docKind = 'QUOTATION') {
   const o = D.orders.find(x => x.id === id);
   if (!o) return;
   const cust = D.customers.find(x => x.id === o.customer_id || x.name === o.customer_name);
   const phone = cust ? (cust.pic_phone || cust.phone || '') : '';
+  const altPhone = cust ? (cust.alt_phone || '') : '';
   const pic = cust && cust.pic_name ? ` (PIC: ${cust.pic_name})` : '';
   const c = D.company;
   const lines = [`Halo *${o.customer_name}*${pic},`];
+  let title = 'Kirim WA Penawaran';
   if (docKind === 'DELIVERY') {
+    title = 'Kirim WA Surat Jalan (DO)';
     lines.push(`Berikut informasi *Surat Jalan / Pengiriman Barang (DO)* dari *${c.company_name}*:`);
     lines.push(`• No. Surat Jalan: ${o.do_no || '-'}`);
     lines.push(`• No. PO Customer: ${o.po_number || '-'}`);
@@ -2423,6 +2578,7 @@ function waOrder(id, docKind = 'QUOTATION') {
     o.items.forEach(it => lines.push(`${it.no}. ${it.name} — ${it.qty} ${it.unit}${it.note ? ' ('+it.note+')' : ''}`));
     lines.push('', 'Mohon konfirmasi apabila barang telah diterima dengan baik. Terima kasih.');
   } else if (docKind === 'INVOICE') {
+    title = 'Kirim WA Invoice';
     lines.push(`Berikut rincian *Invoice / Tagihan* dari *${c.company_name}*:`);
     lines.push(`• No. Invoice: ${o.invoice_no || '-'}`);
     lines.push(`• No. PO Customer: ${o.po_number || '-'}`);
@@ -2455,14 +2611,16 @@ function waOrder(id, docKind = 'QUOTATION') {
     }
     lines.push(`*Total Penawaran: ${idr(o.grand_total)}*`);
     if (o.dp_amount > 0) lines.push(`Ketentuan DP: ${idr(o.dp_amount)}`);
+    lines.push('', '*Link Penawaran Resmi (Publik):*', getPublicQuoteUrlDemo(o.id));
     lines.push('', 'Silakan konfirmasi jika penawaran ini disetujui agar kami dapat memproses PO-nya. Terima kasih.');
   }
-  openWa(phone, lines.join('\n'));
+  openWaComposerDemo(phone, altPhone, lines.join('\n'), title);
 }
 function waFollowUpCustomer(custId, seg) {
   const cust = D.customers.find(x => x.id === custId);
   if (!cust) return;
   const phone = cust.pic_phone || cust.phone || '';
+  const altPhone = cust.alt_phone || '';
   const greet = cust.pic_name ? `Halo *${cust.name}* (PIC: ${cust.pic_name}),` : `Halo *${cust.name}*,`;
   const c = D.company;
   let body = '';
@@ -2473,7 +2631,7 @@ function waFollowUpCustomer(custId, seg) {
   } else {
     body = `Kami dari *${c.company_name}* ingin menindaklanjuti kebutuhan pengadaan Anda.\nApabila ada item yang ingin ditanyakan atau dibuatkan penawaran resmi, silakan kabari kami. Terima kasih.`;
   }
-  openWa(phone, greet + '\n\n' + body);
+  openWaComposerDemo(phone, altPhone, greet + '\n\n' + body, `Follow-Up WA — ${cust.name}`);
 }
 
 function openOrder(id, docKind = 'QUOTATION', fromPop = false) {
@@ -2493,6 +2651,8 @@ function openOrder(id, docKind = 'QUOTATION', fromPop = false) {
 
   const canPo = hasPerm('orders.approve_po');
   const canPay = hasPerm('payments.record');
+  const appr = getOrderApproval(o);
+  const pubUrl = getPublicQuoteUrlDemo(o.id);
 
   document.getElementById('modalBody').innerHTML = `
     <div class="modal-toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
@@ -2510,6 +2670,21 @@ function openOrder(id, docKind = 'QUOTATION', fromPop = false) {
         <button class="btn btn-sm" style="background:#0f172a;" onclick="window.print()">Cetak / Save PDF (A4)</button>
         <button class="btn btn-sm btn-secondary" onclick="closeModal()">Tutup</button>
       </div>
+    </div>
+
+    <div class="modal-toolbar" style="padding:10px 14px;background:var(--surface-subtle);border-radius:8px;border-left:4px solid ${appr==='APPROVED'?'var(--ok)':appr==='REJECTED'?'var(--danger)':'var(--warn)'};margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="font-size:12.5px;">
+        <strong>Persetujuan Owner:</strong>
+        ${appr==='APPROVED'?'<span class="badge b-paid">✓ Disetujui Owner</span>':appr==='REJECTED'?'<span class="badge b-unpaid">✕ Ditolak</span>':'<span class="badge b-po">⏳ Menunggu ACC Owner</span>'}
+        <div class="muted" style="font-size:11.5px;margin-top:4px;">
+          Link Publik: <a href="${esc(pubUrl)}" target="_blank" class="mono">${esc(pubUrl)}</a>
+          <button type="button" class="btn btn-secondary btn-sm" style="min-height:24px;padding:2px 8px;margin-left:4px;" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(pubUrl)}');showFlash('Link penawaran publik disalin!')">Salin Link</button>
+        </div>
+      </div>
+      ${isOwnerDemo() ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" style="background:var(--ok);color:#fff;" onclick="approveOrderDemo('${id}',true);openOrder('${id}','${docKind}',true)">ACC Penawaran</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="approveOrderDemo('${id}',false);openOrder('${id}','${docKind}',true)">Tolak</button>
+      </div>` : ''}
     </div>
 
     ${(!hasPo(o) && canPo) || (hasPo(o) && o.payment_status !== 'PAID' && canPay) || o.payment_status === 'PAID' ? `

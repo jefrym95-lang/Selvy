@@ -167,6 +167,10 @@ pub struct OrdersTemplate {
     pub user: User,
     pub company: CompanySettings,
     pub orders: Vec<Order>,
+    pub approved_orders: Vec<Order>,
+    pub stage: String,
+    pub today: String,
+    pub can_approve_quotation: bool,
     pub status_filter: String,
     pub payment_filter: String,
     pub search_query: String,
@@ -200,8 +204,12 @@ pub struct OrderDetailTemplate {
     pub today: String,
     pub can_view_profit: bool,
     pub can_record_payment: bool,
+    pub can_approve_quotation: bool,
     pub current_tax_pct: String,
     pub current_dp_pct: String,
+    pub cust_phone: String,
+    pub cust_alt_phone: String,
+    pub public_quote_url: String,
     pub wa_quotation_url: String,
     pub wa_delivery_url: String,
     pub wa_invoice_url: String,
@@ -309,4 +317,12 @@ pub struct PrintDocTemplate {
     pub banks: Vec<BankAccount>,
     pub doc_date_str: String,
     pub wa_url: String,
+}
+
+#[derive(Template)]
+#[template(path = "public_quotation.html")]
+pub struct PublicQuotationTemplate {
+    pub company: CompanySettings,
+    pub detail: OrderDetail,
+    pub doc_date_str: String,
 }

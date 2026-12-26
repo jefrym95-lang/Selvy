@@ -65,6 +65,10 @@ impl User {
         self.has_perm("orders.approve_po")
     }
 
+    pub fn can_approve_quotation(&self) -> bool {
+        self.has_perm("orders.approve_quotation")
+    }
+
     pub fn can_manage_delivery(&self) -> bool {
         self.has_perm("delivery.manage")
     }
@@ -185,6 +189,7 @@ pub struct Customer {
     pub phone: String,
     pub pic_name: String,
     pub pic_phone: String,
+    pub alt_phone: String,
     pub pic_birthday: Option<String>,
     pub birthday_note: String,
     pub is_active: bool,
@@ -226,6 +231,11 @@ pub struct Order {
     pub order_date: String,
     pub quotation_no: String,
     pub quotation_sent_at: Option<String>,
+    pub approval_status: String,
+    pub approved_by: String,
+    pub approved_at: Option<String>,
+    pub approval_notes: String,
+    pub public_token: String,
     pub po_number: String,
     pub po_received_at: Option<String>,
     pub invoice_no: Option<String>,

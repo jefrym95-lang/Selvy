@@ -3,24 +3,97 @@
 {% block content %}
 <div class="topbar">
   <div>
-    <h1>Pipeline Prospek, PO &amp; Penjualan</h1>
-    <div class="subtitle">Kelola penawaran, penerimaan PO, pengiriman, dan status pembayaran dalam satu alur.</div>
+    <h1>
+      {% if stage == "quotation" %}Panel Penawaran &amp; ACC Owner
+      {% else if stage == "po" %}Panel Purchase Order (PO)
+      {% else if stage == "delivery" %}Panel Surat Jalan (DO) &amp; Pengiriman
+      {% else if stage == "invoice" %}Panel Invoice &amp; Penagihan
+      {% else %}Pipeline Prospek, PO &amp; Penjualan{% endif %}
+    </h1>
+    <div class="subtitle">Sub-navigasi terpisah untuk Penawaran, PO, Surat Jalan, dan Invoice dengan tarik data otomatis setelah ACC Owner.</div>
   </div>
   <a href="/orders/new" class="btn">+ Penawaran Baru</a>
 </div>
 
+<div class="tabs" style="margin-bottom:10px;">
+  <a href="/orders?stage=all&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "all" || stage.is_empty() %}active{% endif %}">Semua Order</a>
+  <a href="/orders?stage=quotation&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "quotation" %}active{% endif %}">1. Penawaran &amp; ACC</a>
+  <a href="/orders?stage=po&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "po" %}active{% endif %}">2. Purchase Order (PO)</a>
+  <a href="/orders?stage=delivery&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "delivery" %}active{% endif %}">3. Surat Jalan (DO)</a>
+  <a href="/orders?stage=invoice&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "invoice" %}active{% endif %}">4. Invoice &amp; Tagihan</a>
+</div>
+
+{% if stage == "delivery" %}
+<div class="card" style="border-left:4px solid var(--accent);">
+  <h2>Input / Update Surat Jalan (Tarik Data dari Order / PO Ter-ACC)</h2>
+  <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Pilih Order/PO yang sudah disetujui Owner untuk menarik data customer dan seluruh item barang ke Surat Jalan.</div>
+  <div class="form-row">
+    <div style="grid-column:span 2;">
+      <label>Pilih Order / PO Ter-ACC *</label>
+      <select id="pullDoSelect" onchange="pullOrderForPanel(this.value, 'do')">
+        <option value="">-- Pilih Order / PO untuk ditarik datanya --</option>
+        {% for ao in approved_orders %}
+        <option value="{{ ao.id }}">{{ ao.do_no.as_deref().unwrap_or(ao.quotation_no.as_str()) }} • PO: {{ ao.po_number }} — {{ ao.customer_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div id="pullDoPreview" style="display:none;margin-top:10px;padding:12px;background:var(--surface-subtle);border-radius:8px;">
+    <div id="pullDoInfo" style="font-size:12.5px;margin-bottom:10px;"></div>
+    <form id="pullDoForm" method="post" action="">
+      <div class="form-row">
+        <div><label>Tanggal Kirim</label><input type="date" name="delivery_date" id="pullDoDate" value="{{ today }}"></div>
+        <div><label>Tanggal Diterima</label><input type="date" name="delivered_at" id="pullDoDelivered"></div>
+        <div><label>Nama Penerima</label><input type="text" name="receiver_name" id="pullDoReceiver" placeholder="Nama penerima di lokasi"></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Catatan Pengiriman</label><input type="text" name="delivery_notes" id="pullDoNotes"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="submit" class="btn btn-accent btn-sm">Simpan Surat Jalan</button>
+        <a id="pullDoPrintBtn" href="#" target="_blank" class="btn btn-secondary btn-sm">Print A4 Surat Jalan</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if stage == "invoice" %}
+<div class="card" style="border-left:4px solid var(--primary);">
+  <h2>Tarik Data Invoice dari PO / Surat Jalan Ter-ACC</h2>
+  <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Pilih Order/PO/Surat Jalan yang sudah ter-ACC untuk menarik rincian item, total tagihan, PPN, dan sisa piutang.</div>
+  <div class="form-row">
+    <div style="grid-column:span 2;">
+      <label>Pilih Order / PO / SJ Ter-ACC *</label>
+      <select id="pullInvSelect" onchange="pullOrderForPanel(this.value, 'inv')">
+        <option value="">-- Pilih Order / PO untuk ditarik data Invoice --</option>
+        {% for ao in approved_orders %}
+        <option value="{{ ao.id }}">{{ ao.invoice_no.as_deref().unwrap_or(ao.quotation_no.as_str()) }} • PO: {{ ao.po_number }} — {{ ao.customer_name }} (Sisa: {{ ao.remaining_amount|idr }})</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div id="pullInvPreview" style="display:none;margin-top:10px;padding:12px;background:var(--surface-subtle);border-radius:8px;">
+    <div id="pullInvInfo" style="font-size:12.5px;margin-bottom:10px;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a id="pullInvDetailBtn" href="#" class="btn btn-sm">Buka &amp; Catat Pembayaran</a>
+      <a id="pullInvPrintBtn" href="#" target="_blank" class="btn btn-secondary btn-sm">Print A4 Invoice</a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <div class="tabs">
-  <a href="/orders?preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter.is_empty() && payment_filter.is_empty() %}active{% endif %}">Semua</a>
-  <a href="/orders?status=DRAFT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "DRAFT" %}active{% endif %}">Draft</a>
-  <a href="/orders?status=QUOTATION_SENT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "QUOTATION_SENT" %}active{% endif %}">Penawaran Terkirim</a>
-  <a href="/orders?status=PO_RECEIVED&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "PO_RECEIVED" %}active{% endif %}">PO Diterima</a>
-  <a href="/orders?payment=UNPAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "UNPAID" %}active{% endif %}">Belum Bayar</a>
-  <a href="/orders?payment=PARTIAL&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PARTIAL" %}active{% endif %}">DP / Sebagian</a>
-  <a href="/orders?payment=PAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PAID" %}active{% endif %}">Lunas</a>
+  <a href="/orders?stage={{ stage }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter.is_empty() && payment_filter.is_empty() %}active{% endif %}">Semua Status</a>
+  <a href="/orders?stage={{ stage }}&status=DRAFT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "DRAFT" %}active{% endif %}">Draft</a>
+  <a href="/orders?stage={{ stage }}&status=QUOTATION_SENT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "QUOTATION_SENT" %}active{% endif %}">Penawaran Terkirim</a>
+  <a href="/orders?stage={{ stage }}&status=PO_RECEIVED&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "PO_RECEIVED" %}active{% endif %}">PO Diterima</a>
+  <a href="/orders?stage={{ stage }}&payment=UNPAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "UNPAID" %}active{% endif %}">Belum Bayar</a>
+  <a href="/orders?stage={{ stage }}&payment=PARTIAL&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PARTIAL" %}active{% endif %}">DP / Sebagian</a>
+  <a href="/orders?stage={{ stage }}&payment=PAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PAID" %}active{% endif %}">Lunas</a>
 </div>
 
 <div class="card">
   <form method="get" action="/orders" id="ordersFilterForm">
+    <input type="hidden" name="stage" value="{{ stage }}">
     <input type="hidden" name="status" value="{{ status_filter }}">
     <input type="hidden" name="payment" value="{{ payment_filter }}">
     <input type="hidden" name="page" value="1" id="ordersPageInput">
@@ -88,6 +161,15 @@
             <span class="badge {% if o.status.as_str() == "PAID" %}b-paid{% else if o.status.as_str() == "PO_RECEIVED" %}b-po{% else if o.status.as_str() == "QUOTATION_SENT" %}b-sent{% else if o.status.as_str() == "CANCELLED" %}b-cancel{% else if o.status.as_str() == "DELIVERING" || o.status.as_str() == "DELIVERED" %}b-deliv{% else %}b-draft{% endif %}">
               {{ o.status.label_id() }}
             </span>
+            <div style="margin-top:4px;">
+              {% if o.approval_status == "APPROVED" %}
+                <span class="badge b-paid" style="font-size:10px;">✓ ACC Owner</span>
+              {% else if o.approval_status == "REJECTED" %}
+                <span class="badge b-unpaid" style="font-size:10px;">✕ Ditolak</span>
+              {% else %}
+                <span class="badge b-po" style="font-size:10px;">⏳ Menunggu ACC</span>
+              {% endif %}
+            </div>
           </td>
           <td>
             <span class="badge {% if o.payment_status.as_str() == "PAID" %}b-paid{% else if o.payment_status.as_str() == "PARTIAL" %}b-partial{% else %}b-unpaid{% endif %}">
@@ -96,7 +178,16 @@
           </td>
           <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
           <td class="num" style="{% if o.remaining_amount > 0 && o.status.has_po() %}color:var(--danger);font-weight:600;{% endif %}">{{ o.remaining_amount|idr }}</td>
-          <td><a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Detail</a></td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              {% if can_approve_quotation && o.approval_status != "APPROVED" %}
+              <form method="post" action="/orders/{{ o.id }}/approve-quotation" style="margin:0;">
+                <button type="submit" class="btn btn-sm" style="background:var(--ok);">ACC</button>
+              </form>
+              {% endif %}
+              <a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Detail</a>
+            </div>
+          </td>
         </tr>
         {% endfor %}
         {% endif %}
@@ -106,10 +197,35 @@
   <div class="pager-bar">
     <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> data</div>
     <div class="pager-btns">
-      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/orders?status={{ status_filter }}&payment={{ payment_filter }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/orders?stage={{ stage }}&status={{ status_filter }}&payment={{ payment_filter }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
       <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
-      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/orders?status={{ status_filter }}&payment={{ payment_filter }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/orders?stage={{ stage }}&status={{ status_filter }}&payment={{ payment_filter }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
     </div>
   </div>
 </div>
+<script>
+async function pullOrderForPanel(id, kind) {
+  const prev = document.getElementById(kind === 'do' ? 'pullDoPreview' : 'pullInvPreview');
+  if (!id) { if (prev) prev.style.display = 'none'; return; }
+  const res = await fetch('/api/v1/orders/' + encodeURIComponent(id) + '/pull');
+  if (!res.ok) return;
+  const d = await res.json();
+  const o = d.order;
+  const itemsHtml = (d.items || []).map(it => `<li>${it.line_no}. <strong>${it.product_name_snapshot}</strong> — ${it.qty} ${it.unit_snapshot} (Rp${Number(it.line_total).toLocaleString('id-ID')})</li>`).join('');
+  if (kind === 'do') {
+    document.getElementById('pullDoForm').action = '/orders/' + o.id + '/delivery';
+    document.getElementById('pullDoDate').value = o.delivery_date || '{{ today }}';
+    document.getElementById('pullDoDelivered').value = o.delivered_at || '';
+    document.getElementById('pullDoReceiver').value = o.receiver_name || '';
+    document.getElementById('pullDoNotes').value = o.delivery_notes || '';
+    document.getElementById('pullDoPrintBtn').href = '/orders/' + o.id + '/print/delivery';
+    document.getElementById('pullDoInfo').innerHTML = `<div><strong>${o.customer_name}</strong> • No SJ: <span class="mono">${o.do_no || '-'}</span> • PO: <span class="mono">${o.po_number}</span></div><ul style="margin:6px 0 0 18px;padding:0;">${itemsHtml}</ul>`;
+  } else {
+    document.getElementById('pullInvDetailBtn').href = '/orders/' + o.id;
+    document.getElementById('pullInvPrintBtn').href = '/orders/' + o.id + '/print/invoice';
+    document.getElementById('pullInvInfo').innerHTML = `<div><strong>${o.customer_name}</strong> • Invoice: <span class="mono">${o.invoice_no || '-'}</span> • PO: <span class="mono">${o.po_number}</span> • Total: <strong>Rp${Number(o.grand_total).toLocaleString('id-ID')}</strong> • Sisa: <strong style="color:var(--danger);">Rp${Number(o.remaining_amount).toLocaleString('id-ID')}</strong></div><ul style="margin:6px 0 0 18px;padding:0;">${itemsHtml}</ul>`;
+  }
+  if (prev) prev.style.display = 'block';
+}
+</script>
 {% endblock %}

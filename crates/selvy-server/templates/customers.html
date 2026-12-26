@@ -21,7 +21,8 @@
     <div class="form-row">
       <div><label>Alamat Lengkap</label><input type="text" name="address"></div>
       <div><label>Nama PIC</label><input type="text" name="pic_name"></div>
-      <div><label>HP PIC</label><input type="text" name="pic_phone"></div>
+      <div><label>HP PIC (WA Utama)</label><input type="text" name="pic_phone"></div>
+      <div><label>No WA Cadangan / Alternatif</label><input type="text" name="alt_phone" placeholder="Jika nomor utama tidak aktif"></div>
       <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday"></div>
     </div>
     <button type="submit" class="btn btn-sm">Simpan Customer</button>
@@ -130,7 +131,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th><th>Ultah PIC</th></tr>
+        <tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon / WA</th><th>Ultah PIC</th><th>Rekap Bulk WA</th></tr>
       </thead>
       <tbody>
         {% for c in customers %}
@@ -139,8 +140,17 @@
           <td>{{ c.name }}</td>
           <td><div>{{ c.city }}</div><div class="muted" style="font-size:11px;">{{ c.address }}</div></td>
           <td>{{ c.pic_name }}</td>
-          <td>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</td>
+          <td>
+            <div>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</div>
+            {% if !c.alt_phone.is_empty() %}<div class="muted" style="font-size:11px;">Cadangan: {{ c.alt_phone }}</div>{% endif %}
+          </td>
           <td>{{ c.pic_birthday.as_deref().unwrap_or("-") }}</td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="sendBulkRecap('{{ c.id }}', false)">WA Semua</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="sendBulkRecap('{{ c.id }}', true)">WA Tagihan</button>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
@@ -155,4 +165,12 @@
     </div>
   </div>
 </div>
+<script>
+async function sendBulkRecap(custId, onlyUnpaid) {
+  const res = await fetch('/api/v1/customers/' + encodeURIComponent(custId) + '/recap?only_unpaid=' + (onlyUnpaid ? 'true' : 'false'));
+  if (!res.ok) { alert('Gagal memuat rekapan penjualan customer.'); return; }
+  const data = await res.json();
+  openWaComposer(data.primary_phone || '', data.alt_phone || '', data.message || '', 'Kirim Rekapan Bulk WA — ' + (data.customer_name || ''));
+}
+</script>
 {% endblock %}

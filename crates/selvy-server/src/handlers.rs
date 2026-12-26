@@ -538,6 +538,7 @@ pub async fn dashboard_page(
 
 #[derive(Deserialize, Default)]
 pub struct OrdersQuery {
+    pub stage: Option<String>,
     pub status: Option<String>,
     pub payment: Option<String>,
     pub q: Option<String>,
@@ -557,6 +558,7 @@ pub async fn orders_page(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    let stage = q.stage.as_deref().unwrap_or("all").to_lowercase();
     let period = resolve_period(
         q.preset.as_deref(),
         q.date_from.as_deref(),
@@ -566,12 +568,26 @@ pub async fn orders_page(
         "all_time",
     );
 
+    let effective_status = if q.status.as_deref().unwrap_or("").is_empty() {
+        match stage.as_str() {
+            "quotation" => None,
+            "po" => None,
+            "delivery" => None,
+            "invoice" => None,
+            _ => None,
+        }
+    } else {
+        q.status.clone().filter(|s| !s.is_empty())
+    };
+    let po_only_stage = matches!(stage.as_str(), "delivery" | "invoice");
+
     let count_filter = OrderFilter {
-        status: q.status.clone().filter(|s| !s.is_empty()),
+        status: effective_status.clone(),
         payment_status: q.payment.clone().filter(|s| !s.is_empty()),
         date_from: period.date_from.clone(),
         date_to: period.date_to.clone(),
         search: q.q.clone().filter(|s| !s.is_empty()),
+        po_only: po_only_stage,
         ..Default::default()
     };
     let total_items = OrderRepo::count_orders(&state.pool, &count_filter)
@@ -584,15 +600,42 @@ pub async fn orders_page(
         offset: Some(offset),
         ..count_filter
     };
-    let orders = OrderRepo::list_orders(&state.pool, &filter)
+    let mut orders = OrderRepo::list_orders(&state.pool, &filter)
         .await
         .unwrap_or_default();
+    if stage == "quotation" && q.status.as_deref().unwrap_or("").is_empty() {
+        orders.retain(|o| !o.status.has_po());
+    } else if stage == "po" && q.status.as_deref().unwrap_or("").is_empty() {
+        orders.retain(|o| o.approval_status == "APPROVED" || o.status.has_po());
+    }
+
+    let approved_orders = if matches!(stage.as_str(), "delivery" | "invoice") {
+        OrderRepo::list_orders(
+            &state.pool,
+            &OrderFilter {
+                po_only: true,
+                limit: Some(200),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|o| o.approval_status == "APPROVED")
+        .collect()
+    } else {
+        Vec::new()
+    };
 
     HtmlTemplate(OrdersTemplate {
         active_nav: "orders",
+        can_approve_quotation: user.can_approve_quotation(),
         user,
         company,
         orders,
+        approved_orders,
+        stage,
+        today: today_wita_str(),
         status_filter: q.status.unwrap_or_default(),
         payment_filter: q.payment.unwrap_or_default(),
         search_query: q.q.unwrap_or_default(),
@@ -755,6 +798,7 @@ pub struct FlashQuery {
 pub async fn order_detail_page(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Path(id): Path<String>,
     Query(q): Query<FlashQuery>,
 ) -> Response {
@@ -779,23 +823,51 @@ pub async fn order_detail_page(
         .as_ref()
         .map(|c| {
             if !c.pic_phone.trim().is_empty() {
-                c.pic_phone.as_str()
+                c.pic_phone.clone()
             } else {
-                c.phone.as_str()
+                c.phone.clone()
             }
         })
-        .unwrap_or("");
+        .unwrap_or_default();
+    let cust_alt_phone = cust_opt
+        .as_ref()
+        .map(|c| c.alt_phone.clone())
+        .unwrap_or_default();
     let pic_name = cust_opt.as_ref().map(|c| c.pic_name.as_str()).unwrap_or("");
+    let public_quote_url = build_public_quote_url(&headers, &detail.order.public_token);
 
-    let wa_quotation_url =
-        build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, "QUOTATION");
+    let wa_quotation_url = build_order_wa_url(
+        &company,
+        &detail,
+        &banks,
+        &cust_phone,
+        pic_name,
+        "QUOTATION",
+        Some(&public_quote_url),
+    );
     let wa_delivery_url = if detail.order.status.has_po() {
-        build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, "DELIVERY")
+        build_order_wa_url(
+            &company,
+            &detail,
+            &banks,
+            &cust_phone,
+            pic_name,
+            "DELIVERY",
+            None,
+        )
     } else {
         String::new()
     };
     let wa_invoice_url = if detail.order.status.has_po() {
-        build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, "INVOICE")
+        build_order_wa_url(
+            &company,
+            &detail,
+            &banks,
+            &cust_phone,
+            pic_name,
+            "INVOICE",
+            None,
+        )
     } else {
         String::new()
     };
@@ -804,8 +876,12 @@ pub async fn order_detail_page(
         active_nav: "orders",
         can_view_profit: user.can_view_cost_and_profit(),
         can_record_payment: user.can_record_payment(),
+        can_approve_quotation: user.can_approve_quotation(),
         current_tax_pct: bps_to_input_str(detail.order.tax_rate_bps),
         current_dp_pct: bps_to_input_str(detail.order.dp_percent_bps),
+        cust_phone,
+        cust_alt_phone,
+        public_quote_url,
         wa_quotation_url,
         wa_delivery_url,
         wa_invoice_url,
@@ -1133,6 +1209,7 @@ pub async fn order_pdf(
 pub async fn order_print_preview(
     AuthUser(_user): AuthUser,
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Path((id, kind)): Path<(String, String)>,
 ) -> Response {
     let company = match load_company(&state.pool).await {
@@ -1189,7 +1266,20 @@ pub async fn order_print_preview(
         })
         .unwrap_or("");
     let pic_name = cust_opt.as_ref().map(|c| c.pic_name.as_str()).unwrap_or("");
-    let wa_url = build_order_wa_url(&company, &detail, &banks, cust_phone, pic_name, &doc_kind);
+    let pub_url = if doc_kind == "QUOTATION" {
+        Some(build_public_quote_url(&headers, &detail.order.public_token))
+    } else {
+        None
+    };
+    let wa_url = build_order_wa_url(
+        &company,
+        &detail,
+        &banks,
+        cust_phone,
+        pic_name,
+        &doc_kind,
+        pub_url.as_deref(),
+    );
 
     HtmlTemplate(PrintDocTemplate {
         doc_kind,
@@ -1322,6 +1412,7 @@ pub struct CustomerForm {
     pub phone: Option<String>,
     pub pic_name: Option<String>,
     pub pic_phone: Option<String>,
+    pub alt_phone: Option<String>,
     pub pic_birthday: Option<String>,
     pub birthday_note: Option<String>,
 }
@@ -1355,6 +1446,9 @@ pub async fn customer_save(
     .await
     {
         Ok(c) => {
+            if let Some(alt) = f.alt_phone.as_deref() {
+                let _ = CustomerRepo::set_alt_phone(&state.pool, &c.id, alt).await;
+            }
             let _ = AuditRepo::log(
                 &state.pool,
                 "CUSTOMER",
@@ -2442,6 +2536,23 @@ fn fmt_qty_wa(q: f64) -> String {
     }
 }
 
+fn build_public_quote_url(headers: &axum::http::HeaderMap, token: &str) -> String {
+    if let Ok(base) = std::env::var("SELVY_PUBLIC_BASE_URL")
+        && !base.trim().is_empty()
+    {
+        return format!("{}/q/{}", base.trim_end_matches('/'), token);
+    }
+    let proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("http");
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("localhost:8080");
+    format!("{}://{}/q/{}", proto, host, token)
+}
+
 fn build_order_wa_url(
     company: &CompanySettings,
     detail: &selvy_domain::OrderDetail,
@@ -2449,6 +2560,7 @@ fn build_order_wa_url(
     customer_phone: &str,
     pic_name: &str,
     doc_kind: &str,
+    public_url: Option<&str>,
 ) -> String {
     let o = &detail.order;
     let greeting = if pic_name.trim().is_empty() {
@@ -2583,6 +2695,12 @@ fn build_order_wa_url(
             if o.dp_amount > 0 {
                 lines.push(format!("Ketentuan DP: {}", fmt_idr_wa(o.dp_amount)));
             }
+            if let Some(url) = public_url
+                && !url.trim().is_empty()
+            {
+                lines.push(String::new());
+                lines.push(format!("*Link Penawaran Resmi (Publik):*\n{}", url.trim()));
+            }
             lines.push(String::new());
             lines.push(
                 "Silakan konfirmasi jika penawaran ini disetujui agar kami dapat memproses PO-nya. Terima kasih."
@@ -2598,4 +2716,240 @@ fn build_order_wa_url(
     } else {
         format!("https://wa.me/{}?text={}", phone, text)
     }
+}
+
+#[derive(Deserialize, Default)]
+pub struct ApprovalForm {
+    pub approval_notes: Option<String>,
+}
+
+pub async fn order_approve_quotation(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<ApprovalForm>,
+) -> Response {
+    if !user.can_approve_quotation() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner yang memiliki izin menyetujui (ACC) penawaran",
+        )
+            .into_response();
+    }
+    let notes = form.approval_notes.as_deref().unwrap_or("");
+    match OrderRepo::set_quotation_approval(&state.pool, &id, true, &user.full_name, notes).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "ORDER",
+                &id,
+                "OWNER_APPROVE_QUOTATION",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "notes": notes }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/orders/{id}?flash=Penawaran+berhasil+di-ACC+oleh+Owner"
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+    }
+}
+
+pub async fn order_reject_quotation(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<ApprovalForm>,
+) -> Response {
+    if !user.can_approve_quotation() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner yang memiliki izin menolak penawaran",
+        )
+            .into_response();
+    }
+    let notes = form.approval_notes.as_deref().unwrap_or("");
+    match OrderRepo::set_quotation_approval(&state.pool, &id, false, &user.full_name, notes).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "ORDER",
+                &id,
+                "OWNER_REJECT_QUOTATION",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "notes": notes }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/orders/{id}?flash=Penawaran+ditolak+Owner+(perlu+revisi)"
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+    }
+}
+
+pub async fn public_quotation_page(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(detail) = OrderRepo::get_detail_by_public_token(&state.pool, &token)
+        .await
+        .unwrap_or(None)
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            "Link penawaran tidak ditemukan atau sudah tidak berlaku.",
+        )
+            .into_response();
+    };
+    let ref_date = detail
+        .order
+        .quotation_sent_at
+        .as_deref()
+        .unwrap_or(&detail.order.order_date);
+    let doc_date_str = NaiveDate::parse_from_str(ref_date, "%Y-%m-%d")
+        .map(format_date_id)
+        .unwrap_or_else(|_| ref_date.to_string());
+
+    HtmlTemplate(PublicQuotationTemplate {
+        company,
+        detail,
+        doc_date_str,
+    })
+    .into_response()
+}
+
+pub async fn api_order_pull(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    match OrderRepo::get_detail(&state.pool, &id).await {
+        Ok(Some(detail)) => Json(detail).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "Order tidak ditemukan").into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Error: {e}")).into_response(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub struct RecapQuery {
+    pub only_unpaid: Option<bool>,
+}
+
+pub async fn api_customer_recap(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<RecapQuery>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(cust) = CustomerRepo::get_by_id(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Customer tidak ditemukan").into_response();
+    };
+    let banks = SettingsRepo::list_bank_accounts(&state.pool)
+        .await
+        .unwrap_or_default();
+    let mut orders = OrderRepo::list_orders(
+        &state.pool,
+        &OrderFilter {
+            customer_id: Some(id),
+            po_only: true,
+            limit: Some(100),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_or_default();
+    if q.only_unpaid.unwrap_or(false) {
+        orders.retain(|o| o.remaining_amount > 0);
+    }
+
+    let mut total_grand: i64 = 0;
+    let mut total_paid: i64 = 0;
+    let mut total_rem: i64 = 0;
+    for o in &orders {
+        total_grand += o.grand_total;
+        total_paid += o.paid_amount;
+        total_rem += o.remaining_amount;
+    }
+
+    let greet = if cust.pic_name.trim().is_empty() {
+        format!("Halo *{}*,", cust.name)
+    } else {
+        format!("Halo *{}* (PIC: {}),", cust.name, cust.pic_name.trim())
+    };
+    let mut lines = vec![
+        greet,
+        format!(
+            "Berikut *Rekapan Penjualan & Tagihan* dari *{}*:",
+            company.company_name
+        ),
+        String::new(),
+    ];
+    if orders.is_empty() {
+        lines.push("Belum ada transaksi PO/Invoice pada filter ini.".to_string());
+    } else {
+        for (idx, o) in orders.iter().enumerate() {
+            let doc = o.invoice_no.as_deref().unwrap_or(&o.quotation_no);
+            lines.push(format!(
+                "{}. *{}* ({}) — PO: {} | Total: {} | Sisa: *{}*",
+                idx + 1,
+                doc,
+                o.order_date,
+                o.po_number,
+                fmt_idr_wa(o.grand_total),
+                fmt_idr_wa(o.remaining_amount)
+            ));
+        }
+        lines.push(String::new());
+        lines.push(format!("• Total Transaksi: *{}*", fmt_idr_wa(total_grand)));
+        lines.push(format!("• Sudah Terbayar: {}", fmt_idr_wa(total_paid)));
+        lines.push(format!("• *Total Sisa Tagihan: {}*", fmt_idr_wa(total_rem)));
+    }
+    if total_rem > 0 && !banks.is_empty() {
+        lines.push(String::new());
+        lines.push("*Rekening Pembayaran:*".to_string());
+        for b in &banks {
+            lines.push(format!(
+                "• {} — {} a/n {}",
+                b.bank_name, b.account_number, b.account_holder
+            ));
+        }
+    }
+    lines.push(String::new());
+    lines.push("Terima kasih atas kerjasama dan kepercayaannya.".to_string());
+
+    let primary_phone = if !cust.pic_phone.trim().is_empty() {
+        cust.pic_phone.clone()
+    } else {
+        cust.phone.clone()
+    };
+
+    Json(serde_json::json!({
+        "customer_id": cust.id,
+        "customer_name": cust.name,
+        "primary_phone": primary_phone,
+        "alt_phone": cust.alt_phone,
+        "order_count": orders.len(),
+        "total_grand": total_grand,
+        "total_paid": total_paid,
+        "total_remaining": total_rem,
+        "message": lines.join("\n"),
+    }))
+    .into_response()
 }

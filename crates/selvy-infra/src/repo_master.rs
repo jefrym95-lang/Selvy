@@ -309,7 +309,7 @@ impl CustomerRepo {
         let rows = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
             let pat = format!("%{}%", q.trim());
             sqlx::query(
-                "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
                         pic_birthday, birthday_note, is_active, created_at, updated_at
                  FROM customers
                  WHERE is_active = 1 AND (name LIKE ? OR code LIKE ? OR pic_name LIKE ? OR city LIKE ?)
@@ -323,7 +323,7 @@ impl CustomerRepo {
             .await?
         } else {
             sqlx::query(
-                "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
                         pic_birthday, birthday_note, is_active, created_at, updated_at
                  FROM customers WHERE is_active = 1 ORDER BY code ASC",
             )
@@ -362,7 +362,7 @@ impl CustomerRepo {
         offset: i64,
     ) -> anyhow::Result<Vec<Customer>> {
         let mut qb = sqlx::QueryBuilder::new(
-            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
                     pic_birthday, birthday_note, is_active, created_at, updated_at
              FROM customers
              WHERE is_active = 1",
@@ -392,7 +392,7 @@ impl CustomerRepo {
 
     pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Customer>> {
         let row = sqlx::query(
-            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
                     pic_birthday, birthday_note, is_active, created_at, updated_at
              FROM customers WHERE id = ?",
         )
@@ -404,7 +404,7 @@ impl CustomerRepo {
 
     pub async fn get_by_code(pool: &SqlitePool, code: &str) -> anyhow::Result<Option<Customer>> {
         let row = sqlx::query(
-            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
                     pic_birthday, birthday_note, is_active, created_at, updated_at
              FROM customers WHERE code = ?",
         )
@@ -488,6 +488,15 @@ impl CustomerRepo {
             .await?
             .context("Customer tidak ditemukan setelah insert")
     }
+
+    pub async fn set_alt_phone(pool: &SqlitePool, id: &str, alt_phone: &str) -> anyhow::Result<()> {
+        sqlx::query("UPDATE customers SET alt_phone = ? WHERE id = ?")
+            .bind(alt_phone.trim())
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
 }
 
 fn row_to_customer(r: sqlx::sqlite::SqliteRow) -> Customer {
@@ -501,6 +510,7 @@ fn row_to_customer(r: sqlx::sqlite::SqliteRow) -> Customer {
         phone: r.get("phone"),
         pic_name: r.get("pic_name"),
         pic_phone: r.get("pic_phone"),
+        alt_phone: r.try_get("alt_phone").unwrap_or_default(),
         pic_birthday: r.get("pic_birthday"),
         birthday_note: r.get("birthday_note"),
         is_active: r.get::<i64, _>("is_active") != 0,

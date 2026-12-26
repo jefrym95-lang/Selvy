@@ -288,6 +288,7 @@ impl DashboardRepo {
                 phone: r.get("phone"),
                 pic_name: r.get("pic_name"),
                 pic_phone: r.get("pic_phone"),
+                alt_phone: r.try_get("alt_phone").unwrap_or_default(),
                 pic_birthday: r.get("pic_birthday"),
                 birthday_note: r.get("birthday_note"),
                 is_active: true,
