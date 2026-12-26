@@ -7,7 +7,8 @@
 </div>
 
 <div class="card">
-  <form method="get" action="/reports">
+  <form method="get" action="/reports" id="repFilterForm">
+    <input type="hidden" name="page" value="1">
     <div class="form-row">
       <div>
         <label>Jenis Laporan</label>
@@ -26,9 +27,32 @@
           {% endfor %}
         </select>
       </div>
-      <div><label>Tanggal Awal</label><input type="date" name="date_from" value="{{ date_from }}"></div>
-      <div><label>Tanggal Akhir</label><input type="date" name="date_to" value="{{ date_to }}"></div>
+      <div>
+        <label>Periode Cepat</label>
+        <select name="preset" id="repPreset" onchange="if(this.value!=='custom'){document.getElementById('repDf').value='';document.getElementById('repDt').value='';document.getElementById('repFilterForm').submit();}">
+          <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+          <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+          <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+          <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+          <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+          <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
+        </select>
+      </div>
+      <div><label>Tanggal Awal</label><input type="date" name="date_from" id="repDf" value="{{ date_from }}" onchange="document.getElementById('repPreset').value='custom'"></div>
+      <div><label>Tanggal Akhir</label><input type="date" name="date_to" id="repDt" value="{{ date_to }}" onchange="document.getElementById('repPreset').value='custom'"></div>
       <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Tampilkan</button></div>
+    </div>
+    <div class="table-toolbar" style="margin-top:10px;margin-bottom:0;">
+      <div class="entries-ctrl">
+        <span>Tampilkan</span>
+        <select name="per_page" onchange="document.getElementById('repFilterForm').submit()">
+          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
+          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
+          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
+          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+        </select>
+        <span>data</span>
+      </div>
     </div>
   </form>
 </div>
@@ -78,6 +102,14 @@
         {% endfor %}
       </tbody>
     </table>
+  </div>
+  <div class="pager-bar">
+    <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> data</div>
+    <div class="pager-btns">
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/reports?mode={{ mode }}&customer_id={{ customer_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/reports?mode={{ mode }}&customer_id={{ customer_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+    </div>
   </div>
 </div>
 {% endblock %}

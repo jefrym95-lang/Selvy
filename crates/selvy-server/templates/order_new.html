@@ -59,14 +59,12 @@
       <button type="button" class="btn btn-accent btn-sm" onclick="addRow()">+ Tambah Baris Item</button>
     </div>
 
-    <datalist id="productList"></datalist>
-
     <div class="table-wrap">
       <table id="itemsTable">
         <thead>
           <tr>
             <th style="width:40px;">No</th>
-            <th>Nama Barang (ketik untuk cari dari Master)</th>
+            <th>Nama Barang / SKU (Ketik untuk cari atau isi item bebas)</th>
             <th style="width:85px;">Qty</th>
             <th style="width:95px;">Unit</th>
             <th style="width:170px;">Harga Jual (Rp)</th>
@@ -109,26 +107,27 @@
   </div>
 </form>
 
+<div id="floatingItemDropdown" class="item-dropdown"></div>
+
 <script>
 let CATALOG = {{ products_json|safe }};
 let PROD_BY_NAME = {};
-const dl = document.getElementById('productList');
 
 function rebuildCatalogIndex(list) {
   CATALOG = list || [];
   PROD_BY_NAME = {};
-  dl.innerHTML = '';
   CATALOG.forEach(p => {
     PROD_BY_NAME[p.name.toLowerCase()] = p;
-    const opt = document.createElement('option');
-    opt.value = p.name;
-    dl.appendChild(opt);
   });
 }
 rebuildCatalogIndex(CATALOG);
 
 function fmtIdr(n) {
   return 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
+}
+
+function escHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 async function onCustomerChange(customerId) {
@@ -148,7 +147,6 @@ async function onCustomerChange(customerId) {
       ? `Katalog customer dimuat: <strong style="color:var(--primary);">${customCount} produk menggunakan Harga Khusus Customer</strong>, sisanya otomatis menggunakan <strong>Harga Default Termahal</strong>.`
       : `Customer ini belum memiliki harga khusus — seluruh barang otomatis menggunakan <strong>Harga Default Tertinggi (Termahal)</strong>. Anda dapat mengubah harga langsung di tabel dan mencentang opsi simpan di bawah.`;
 
-    // Refresh prices on already filled rows
     document.querySelectorAll('#itemsBody tr').forEach(tr => {
       const nameVal = tr.querySelector('.f-name').value.trim().toLowerCase();
       const p = PROD_BY_NAME[nameVal];
@@ -162,6 +160,7 @@ async function onCustomerChange(customerId) {
 
 function applyProductToRow(tr, p) {
   tr.querySelector('.f-pid').value = p.product_id || '';
+  tr.querySelector('.f-name').value = p.name || '';
   tr.querySelector('.f-unit').value = p.unit_code || 'PCS';
   tr.querySelector('.f-price').value = p.effective_price || 0;
   tr.querySelector('.f-cost').value = p.buy_price || 0;
@@ -175,6 +174,74 @@ function applyProductToRow(tr, p) {
   }
 }
 
+let activeComboInput = null;
+let comboMatches = [];
+let comboActiveIdx = -1;
+const dd = document.getElementById('floatingItemDropdown');
+
+function positionDropdown(inp) {
+  const rect = inp.getBoundingClientRect();
+  dd.style.left = rect.left + 'px';
+  dd.style.top = (rect.bottom + 4) + 'px';
+  dd.style.width = Math.max(rect.width, 320) + 'px';
+}
+
+function closeDropdown() {
+  dd.classList.remove('open');
+  activeComboInput = null;
+  comboActiveIdx = -1;
+}
+
+function renderDropdown(inp) {
+  activeComboInput = inp;
+  const q = inp.value.trim().toLowerCase();
+  comboMatches = CATALOG.filter(p =>
+    !q ||
+    (p.name && p.name.toLowerCase().includes(q)) ||
+    (p.sku && p.sku.toLowerCase().includes(q)) ||
+    (p.unit_code && p.unit_code.toLowerCase().includes(q))
+  ).slice(0, 40);
+
+  if (comboMatches.length === 0) {
+    dd.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">Tidak ada di master barang — tetap bisa lanjut ketik sebagai <strong>item manual bebas</strong>.</div>`;
+  } else {
+    dd.innerHTML = comboMatches.map((p, idx) => `
+      <div class="item-opt${idx === comboActiveIdx ? ' active' : ''}" data-idx="${idx}">
+        <div class="item-opt-main">
+          <strong>${escHtml(p.name)}</strong>
+          <span>${escHtml(p.sku || '-')} • ${escHtml(p.unit_code || 'PCS')}</span>
+        </div>
+        <div class="item-opt-price">
+          ${fmtIdr(p.effective_price)}
+          ${p.is_custom_price ? '<span class="item-opt-custom">Harga Khusus</span>' : ''}
+        </div>
+      </div>
+    `).join('');
+    dd.querySelectorAll('.item-opt').forEach(el => {
+      el.addEventListener('mousedown', function(ev) {
+        ev.preventDefault();
+        const item = comboMatches[parseInt(this.dataset.idx, 10)];
+        if (item && activeComboInput) {
+          applyProductToRow(activeComboInput.closest('tr'), item);
+          recalc();
+          closeDropdown();
+        }
+      });
+    });
+  }
+  positionDropdown(inp);
+  dd.classList.add('open');
+}
+
+document.addEventListener('click', function(e) {
+  if (activeComboInput && !dd.contains(e.target) && e.target !== activeComboInput) {
+    closeDropdown();
+  }
+});
+window.addEventListener('scroll', function() {
+  if (activeComboInput && dd.classList.contains('open')) positionDropdown(activeComboInput);
+}, true);
+
 function addRow(prefill) {
   const tbody = document.getElementById('itemsBody');
   const idx = tbody.children.length + 1;
@@ -182,8 +249,10 @@ function addRow(prefill) {
   tr.innerHTML = `
     <td class="row-no">${idx}</td>
     <td>
-      <input type="hidden" class="f-pid" value="${prefill?.product_id || ''}">
-      <input type="text" class="f-name" list="productList" placeholder="Ketik nama barang..." required oninput="onProductPick(this)">
+      <div class="item-combo">
+        <input type="hidden" class="f-pid" value="${prefill?.product_id || ''}">
+        <input type="text" class="f-name" autocomplete="off" placeholder="Ketik nama / SKU barang atau item bebas..." required>
+      </div>
     </td>
     <td><input type="number" step="0.01" min="0.01" class="f-qty" value="1" oninput="recalc()"></td>
     <td><input type="text" class="f-unit" value="PCS"></td>
@@ -195,6 +264,40 @@ function addRow(prefill) {
     <td class="num f-total">Rp0</td>
     <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this)">×</button></td>
   `;
+  const inp = tr.querySelector('.f-name');
+  inp.addEventListener('focus', () => { comboActiveIdx = -1; renderDropdown(inp); });
+  inp.addEventListener('input', () => {
+    comboActiveIdx = -1;
+    const exact = PROD_BY_NAME[inp.value.trim().toLowerCase()];
+    if (exact) {
+      applyProductToRow(tr, exact);
+      recalc();
+    } else {
+      tr.querySelector('.f-pid').value = '';
+      const tag = tr.querySelector('.f-price-tag');
+      if (tag && inp.value.trim()) tag.innerHTML = '<span class="badge b-draft" style="margin-top:4px;">Ketik Bebas</span>';
+    }
+    renderDropdown(inp);
+  });
+  inp.addEventListener('keydown', (e) => {
+    if (!dd.classList.contains('open')) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      comboActiveIdx = Math.min(comboActiveIdx + 1, comboMatches.length - 1);
+      renderDropdown(inp);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      comboActiveIdx = Math.max(comboActiveIdx - 1, 0);
+      renderDropdown(inp);
+    } else if (e.key === 'Enter' && comboActiveIdx >= 0 && comboMatches[comboActiveIdx]) {
+      e.preventDefault();
+      applyProductToRow(tr, comboMatches[comboActiveIdx]);
+      recalc();
+      closeDropdown();
+    } else if (e.key === 'Escape') {
+      closeDropdown();
+    }
+  });
   tbody.appendChild(tr);
   recalc();
 }
@@ -205,15 +308,6 @@ function removeRow(btn) {
   btn.closest('tr').remove();
   Array.from(tbody.children).forEach((r, i) => r.querySelector('.row-no').textContent = i + 1);
   recalc();
-}
-
-function onProductPick(inp) {
-  const tr = inp.closest('tr');
-  const p = PROD_BY_NAME[inp.value.trim().toLowerCase()];
-  if (p) {
-    applyProductToRow(tr, p);
-    recalc();
-  }
 }
 
 function recalc() {

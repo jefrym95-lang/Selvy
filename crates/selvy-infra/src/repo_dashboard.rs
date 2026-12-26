@@ -339,6 +339,176 @@ impl DashboardRepo {
         })
     }
 
+    pub async fn get_overview_range(
+        pool: &SqlitePool,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+        prev_from: Option<&str>,
+        prev_to: Option<&str>,
+        chart_year: i32,
+        display_month: u32,
+    ) -> anyhow::Result<DashboardOverview> {
+        let mut overview = Self::get_overview(pool, chart_year, display_month).await?;
+
+        let df = date_from.filter(|s| !s.trim().is_empty());
+        let dt = date_to.filter(|s| !s.trim().is_empty());
+        let pf = prev_from.filter(|s| !s.trim().is_empty());
+        let pt = prev_to.filter(|s| !s.trim().is_empty());
+
+        let (curr_sales, curr_tx, curr_profit) = Self::range_sales_stats(pool, df, dt).await?;
+        let curr_prospects = Self::range_prospect_count(pool, df, dt).await?;
+
+        let (prev_sales, prev_tx, prev_profit, prev_prospects, has_prev) =
+            if pf.is_some() || pt.is_some() {
+                let (ps, ptx, pp) = Self::range_sales_stats(pool, pf, pt).await?;
+                let ppr = Self::range_prospect_count(pool, pf, pt).await?;
+                (ps, ptx, pp, ppr, true)
+            } else {
+                (0, 0, 0, 0, false)
+            };
+
+        overview.sales = KpiCard {
+            current: curr_sales,
+            previous: prev_sales,
+            growth_pct: if has_prev {
+                compute_growth_percent(curr_sales, prev_sales)
+            } else {
+                None
+            },
+        };
+        overview.transactions = KpiCard {
+            current: curr_tx,
+            previous: prev_tx,
+            growth_pct: if has_prev {
+                compute_growth_percent(curr_tx, prev_tx)
+            } else {
+                None
+            },
+        };
+        overview.prospects = KpiCard {
+            current: curr_prospects,
+            previous: prev_prospects,
+            growth_pct: if has_prev {
+                compute_growth_percent(curr_prospects, prev_prospects)
+            } else {
+                None
+            },
+        };
+        overview.profit = KpiCard {
+            current: curr_profit,
+            previous: prev_profit,
+            growth_pct: if has_prev {
+                compute_growth_percent(curr_profit, prev_profit)
+            } else {
+                None
+            },
+        };
+
+        // Top 10 Products & Customers scoped to selected date range (or all-time if df & dt are None)
+        let mut tp_qb = sqlx::QueryBuilder::new(
+            "SELECT oi.product_name_snapshot AS product_name,
+                    COALESCE(SUM(oi.qty), 0) AS total_qty,
+                    COALESCE(SUM(oi.line_total), 0) AS total_revenue
+             FROM order_items oi
+             JOIN orders o ON o.id = oi.order_id
+             WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')",
+        );
+        if let Some(d) = df {
+            tp_qb
+                .push(" AND COALESCE(o.invoice_date, o.order_date) >= ")
+                .push_bind(d);
+        }
+        if let Some(d) = dt {
+            tp_qb
+                .push(" AND COALESCE(o.invoice_date, o.order_date) <= ")
+                .push_bind(d);
+        }
+        tp_qb.push(" GROUP BY oi.product_name_snapshot ORDER BY total_revenue DESC LIMIT 10");
+        let tp_rows = tp_qb.build().fetch_all(pool).await?;
+        overview.top_products = tp_rows
+            .into_iter()
+            .map(|r| TopProduct {
+                product_name: r.get("product_name"),
+                total_qty: r.get("total_qty"),
+                total_revenue: r.get("total_revenue"),
+            })
+            .collect();
+
+        let mut tc_qb = sqlx::QueryBuilder::new(
+            "SELECT c.id AS customer_id, c.name AS customer_name,
+                    COUNT(o.id) AS tx_count,
+                    COALESCE(SUM(o.grand_total), 0) AS total_spend
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')",
+        );
+        if let Some(d) = df {
+            tc_qb
+                .push(" AND COALESCE(o.invoice_date, o.order_date) >= ")
+                .push_bind(d);
+        }
+        if let Some(d) = dt {
+            tc_qb
+                .push(" AND COALESCE(o.invoice_date, o.order_date) <= ")
+                .push_bind(d);
+        }
+        tc_qb.push(" GROUP BY c.id, c.name ORDER BY total_spend DESC LIMIT 10");
+        let tc_rows = tc_qb.build().fetch_all(pool).await?;
+        overview.top_customers = tc_rows
+            .into_iter()
+            .map(|r| TopCustomer {
+                customer_id: r.get("customer_id"),
+                customer_name: r.get("customer_name"),
+                tx_count: r.get("tx_count"),
+                total_spend: r.get("total_spend"),
+            })
+            .collect();
+
+        Ok(overview)
+    }
+
+    async fn range_sales_stats(
+        pool: &SqlitePool,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+    ) -> anyhow::Result<(i64, i64, i64)> {
+        let mut qb = sqlx::QueryBuilder::new(
+            "SELECT
+                COALESCE(SUM(grand_total), 0) AS revenue,
+                COUNT(*) AS tx_count,
+                COALESCE(SUM(total_profit), 0) AS profit
+             FROM orders
+             WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')",
+        );
+        if let Some(d) = date_from {
+            qb.push(" AND COALESCE(invoice_date, order_date) >= ")
+                .push_bind(d);
+        }
+        if let Some(d) = date_to {
+            qb.push(" AND COALESCE(invoice_date, order_date) <= ")
+                .push_bind(d);
+        }
+        let r = qb.build().fetch_one(pool).await?;
+        Ok((r.get("revenue"), r.get("tx_count"), r.get("profit")))
+    }
+
+    async fn range_prospect_count(
+        pool: &SqlitePool,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+    ) -> anyhow::Result<i64> {
+        let mut qb =
+            sqlx::QueryBuilder::new("SELECT COUNT(*) FROM orders WHERE status != 'CANCELLED'");
+        if let Some(d) = date_from {
+            qb.push(" AND order_date >= ").push_bind(d);
+        }
+        if let Some(d) = date_to {
+            qb.push(" AND order_date <= ").push_bind(d);
+        }
+        let cnt: i64 = qb.build_query_scalar().fetch_one(pool).await?;
+        Ok(cnt)
+    }
+
     async fn month_sales_stats(pool: &SqlitePool, ym: &str) -> anyhow::Result<(i64, i64, i64)> {
         let r = sqlx::query(
             "SELECT

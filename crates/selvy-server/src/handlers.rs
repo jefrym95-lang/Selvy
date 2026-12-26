@@ -271,10 +271,207 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> impl IntoR
 
 // ==================== DASHBOARD ====================
 
+struct ResolvedPeriod {
+    preset: String,
+    date_from: Option<String>,
+    date_to: Option<String>,
+    prev_from: Option<String>,
+    prev_to: Option<String>,
+    chart_year: i32,
+    display_month: u32,
+    label: String,
+}
+
+fn month_bounds(year: i32, month: u32) -> (String, String) {
+    let m = month.clamp(1, 12);
+    let start = NaiveDate::from_ymd_opt(year, m, 1).unwrap_or_else(|| Utc::now().date_naive());
+    let next = if m == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, m + 1, 1)
+    }
+    .unwrap_or(start);
+    let end = next - chrono::Duration::days(1);
+    (
+        start.format("%Y-%m-%d").to_string(),
+        end.format("%Y-%m-%d").to_string(),
+    )
+}
+
+fn resolve_period(
+    preset_raw: Option<&str>,
+    df_raw: Option<&str>,
+    dt_raw: Option<&str>,
+    year_legacy: Option<i32>,
+    month_legacy: Option<u32>,
+    default_preset: &str,
+) -> ResolvedPeriod {
+    let now = Utc::now() + chrono::Duration::hours(8);
+    let cur_y = now.year();
+    let cur_m = now.month();
+
+    let df_clean = df_raw.map(str::trim).filter(|s| !s.is_empty());
+    let dt_clean = dt_raw.map(str::trim).filter(|s| !s.is_empty());
+
+    let preset = match preset_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(p) => p.to_string(),
+        None if df_clean.is_some() || dt_clean.is_some() => "custom".to_string(),
+        None if year_legacy.is_some() || month_legacy.is_some() => "legacy_ym".to_string(),
+        None => default_preset.to_string(),
+    };
+
+    match preset.as_str() {
+        "this_month" => {
+            let (df, dt) = month_bounds(cur_y, cur_m);
+            let (py, pm) = if cur_m == 1 {
+                (cur_y - 1, 12)
+            } else {
+                (cur_y, cur_m - 1)
+            };
+            let (pf, pt) = month_bounds(py, pm);
+            ResolvedPeriod {
+                preset: "this_month".into(),
+                date_from: Some(df),
+                date_to: Some(dt),
+                prev_from: Some(pf),
+                prev_to: Some(pt),
+                chart_year: cur_y,
+                display_month: cur_m,
+                label: format!("Bulan Ini ({cur_m:02}/{cur_y})"),
+            }
+        }
+        "prev_month" => {
+            let (y, m) = if cur_m == 1 {
+                (cur_y - 1, 12)
+            } else {
+                (cur_y, cur_m - 1)
+            };
+            let (df, dt) = month_bounds(y, m);
+            let (py, pm) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+            let (pf, pt) = month_bounds(py, pm);
+            ResolvedPeriod {
+                preset: "prev_month".into(),
+                date_from: Some(df),
+                date_to: Some(dt),
+                prev_from: Some(pf),
+                prev_to: Some(pt),
+                chart_year: y,
+                display_month: m,
+                label: format!("Bulan Sebelumnya ({m:02}/{y})"),
+            }
+        }
+        "this_year" => {
+            let df = format!("{cur_y:04}-01-01");
+            let dt = format!("{cur_y:04}-12-31");
+            let pf = format!("{:04}-01-01", cur_y - 1);
+            let pt = format!("{:04}-12-31", cur_y - 1);
+            ResolvedPeriod {
+                preset: "this_year".into(),
+                date_from: Some(df),
+                date_to: Some(dt),
+                prev_from: Some(pf),
+                prev_to: Some(pt),
+                chart_year: cur_y,
+                display_month: cur_m,
+                label: format!("Tahun Ini ({cur_y})"),
+            }
+        }
+        "prev_year" => {
+            let y = cur_y - 1;
+            let df = format!("{y:04}-01-01");
+            let dt = format!("{y:04}-12-31");
+            let pf = format!("{:04}-01-01", y - 1);
+            let pt = format!("{:04}-12-31", y - 1);
+            ResolvedPeriod {
+                preset: "prev_year".into(),
+                date_from: Some(df),
+                date_to: Some(dt),
+                prev_from: Some(pf),
+                prev_to: Some(pt),
+                chart_year: y,
+                display_month: 12,
+                label: format!("Tahun Sebelumnya ({y})"),
+            }
+        }
+        "all_time" => ResolvedPeriod {
+            preset: "all_time".into(),
+            date_from: None,
+            date_to: None,
+            prev_from: None,
+            prev_to: None,
+            chart_year: cur_y,
+            display_month: cur_m,
+            label: "Sepanjang Waktu".into(),
+        },
+        "legacy_ym" => {
+            let y = year_legacy.unwrap_or(cur_y);
+            let m = month_legacy.unwrap_or(cur_m).clamp(1, 12);
+            let (df, dt) = month_bounds(y, m);
+            let (py, pm) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+            let (pf, pt) = month_bounds(py, pm);
+            ResolvedPeriod {
+                preset: "custom".into(),
+                date_from: Some(df),
+                date_to: Some(dt),
+                prev_from: Some(pf),
+                prev_to: Some(pt),
+                chart_year: y,
+                display_month: m,
+                label: format!("Periode {m:02}/{y}"),
+            }
+        }
+        _ => {
+            let df = df_clean.map(ToString::to_string);
+            let dt = dt_clean.map(ToString::to_string);
+            let (pf, pt) = match (
+                df.as_deref()
+                    .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()),
+                dt.as_deref()
+                    .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()),
+            ) {
+                (Some(d1), Some(d2)) if d2 >= d1 => {
+                    let span = (d2 - d1).num_days() + 1;
+                    let pe = d1 - chrono::Duration::days(1);
+                    let ps = pe - chrono::Duration::days(span - 1);
+                    (
+                        Some(ps.format("%Y-%m-%d").to_string()),
+                        Some(pe.format("%Y-%m-%d").to_string()),
+                    )
+                }
+                _ => (None, None),
+            };
+            let chart_year = df
+                .as_deref()
+                .and_then(|s| s.get(0..4))
+                .and_then(|y| y.parse::<i32>().ok())
+                .unwrap_or(cur_y);
+            let label = match (&df, &dt) {
+                (Some(a), Some(b)) => format!("Rentang {a} s/d {b}"),
+                (Some(a), None) => format!("Mulai {a}"),
+                (None, Some(b)) => format!("Sampai {b}"),
+                (None, None) => "Rentang Custom".into(),
+            };
+            ResolvedPeriod {
+                preset: "custom".into(),
+                date_from: df,
+                date_to: dt,
+                prev_from: pf,
+                prev_to: pt,
+                chart_year,
+                display_month: cur_m,
+                label,
+            }
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 pub struct DashboardQuery {
     pub year: Option<i32>,
     pub month: Option<u32>,
+    pub preset: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
     pub flash: Option<String>,
 }
 
@@ -283,17 +480,35 @@ pub async fn dashboard_page(
     State(state): State<AppState>,
     Query(q): Query<DashboardQuery>,
 ) -> Response {
-    let now = Utc::now() + chrono::Duration::hours(8);
-    let year = q.year.unwrap_or_else(|| now.year());
-    let month = q.month.unwrap_or_else(|| now.month()).clamp(1, 12);
+    let period = resolve_period(
+        q.preset.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        q.year,
+        q.month,
+        "this_month",
+    );
 
-    let company = match SettingsRepo::get_company(&state.pool).await {
+    let company = match load_company(&state.pool).await {
         Ok(c) => c,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(resp) => return resp,
     };
-    let overview = match DashboardRepo::get_overview(&state.pool, year, month).await {
+    let overview = match DashboardRepo::get_overview_range(
+        &state.pool,
+        period.date_from.as_deref(),
+        period.date_to.as_deref(),
+        period.prev_from.as_deref(),
+        period.prev_to.as_deref(),
+        period.chart_year,
+        period.display_month,
+    )
+    .await
+    {
         Ok(o) => o,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "Dashboard query error");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Gagal memuat dashboard").into_response();
+        }
     };
     let max_monthly_rev = overview
         .monthly_performance
@@ -310,6 +525,10 @@ pub async fn dashboard_page(
         company,
         overview,
         max_monthly_rev,
+        preset: period.preset,
+        date_from: period.date_from.unwrap_or_default(),
+        date_to: period.date_to.unwrap_or_default(),
+        period_label: period.label,
         flash: q.flash,
     })
     .into_response()
@@ -322,6 +541,11 @@ pub struct OrdersQuery {
     pub status: Option<String>,
     pub payment: Option<String>,
     pub q: Option<String>,
+    pub preset: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub per_page: Option<String>,
+    pub page: Option<i64>,
 }
 
 pub async fn orders_page(
@@ -333,12 +557,32 @@ pub async fn orders_page(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let filter = OrderFilter {
+    let period = resolve_period(
+        q.preset.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        None,
+        None,
+        "all_time",
+    );
+
+    let count_filter = OrderFilter {
         status: q.status.clone().filter(|s| !s.is_empty()),
         payment_status: q.payment.clone().filter(|s| !s.is_empty()),
+        date_from: period.date_from.clone(),
+        date_to: period.date_to.clone(),
         search: q.q.clone().filter(|s| !s.is_empty()),
-        limit: Some(300),
         ..Default::default()
+    };
+    let total_items = OrderRepo::count_orders(&state.pool, &count_filter)
+        .await
+        .unwrap_or(0);
+    let (pager, limit_opt, offset) = PageInfo::compute(q.per_page.as_deref(), q.page, total_items);
+
+    let filter = OrderFilter {
+        limit: limit_opt,
+        offset: Some(offset),
+        ..count_filter
     };
     let orders = OrderRepo::list_orders(&state.pool, &filter)
         .await
@@ -352,6 +596,10 @@ pub async fn orders_page(
         status_filter: q.status.unwrap_or_default(),
         payment_filter: q.payment.unwrap_or_default(),
         search_query: q.q.unwrap_or_default(),
+        preset: period.preset,
+        date_from: period.date_from.unwrap_or_default(),
+        date_to: period.date_to.unwrap_or_default(),
+        pager,
     })
     .into_response()
 }
@@ -912,6 +1160,8 @@ pub async fn order_print_preview(
 pub struct SearchFlashQuery {
     pub q: Option<String>,
     pub flash: Option<String>,
+    pub per_page: Option<String>,
+    pub page: Option<i64>,
 }
 
 pub async fn customers_page(
@@ -923,7 +1173,11 @@ pub async fn customers_page(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let customers = CustomerRepo::list(&state.pool, q.q.as_deref())
+    let total_items = CustomerRepo::count_filtered(&state.pool, q.q.as_deref())
+        .await
+        .unwrap_or(0);
+    let (pager, limit_opt, offset) = PageInfo::compute(q.per_page.as_deref(), q.page, total_items);
+    let customers = CustomerRepo::list_paged(&state.pool, q.q.as_deref(), limit_opt, offset)
         .await
         .unwrap_or_default();
     let customer_prices = CustomerPriceRepo::list(&state.pool, None)
@@ -940,6 +1194,7 @@ pub async fn customers_page(
         customer_prices,
         products,
         search_query: q.q.unwrap_or_default(),
+        pager,
         flash: q.flash,
     })
     .into_response()
@@ -1079,10 +1334,15 @@ pub async fn products_page(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let products = ProductRepo::list(&state.pool, q.q.as_deref(), 200)
+    let total_products = ProductRepo::count_active(&state.pool).await.unwrap_or(0);
+    let filtered_total = ProductRepo::count_filtered(&state.pool, q.q.as_deref())
+        .await
+        .unwrap_or(0);
+    let (pager, limit_opt, offset) =
+        PageInfo::compute(q.per_page.as_deref(), q.page, filtered_total);
+    let products = ProductRepo::list_paged(&state.pool, q.q.as_deref(), limit_opt, offset)
         .await
         .unwrap_or_default();
-    let total_products = ProductRepo::count_active(&state.pool).await.unwrap_or(0);
     let units = SettingsRepo::list_units(&state.pool)
         .await
         .unwrap_or_default();
@@ -1095,6 +1355,7 @@ pub async fn products_page(
         total_products,
         units,
         search_query: q.q.unwrap_or_default(),
+        pager,
         flash: q.flash,
     })
     .into_response()
@@ -1154,10 +1415,13 @@ pub async fn product_save(
 
 #[derive(Deserialize, Default)]
 pub struct ReportQuery {
+    pub preset: Option<String>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     pub customer_id: Option<String>,
     pub mode: Option<String>, // po | prospect | unpaid
+    pub per_page: Option<String>,
+    pub page: Option<i64>,
 }
 
 pub async fn reports_page(
@@ -1165,15 +1429,14 @@ pub async fn reports_page(
     State(state): State<AppState>,
     Query(q): Query<ReportQuery>,
 ) -> Response {
-    let now = Utc::now() + chrono::Duration::hours(8);
-    let date_from = q
-        .date_from
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{:04}-01-01", now.year()));
-    let date_to = q
-        .date_to
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{:04}-12-31", now.year()));
+    let period = resolve_period(
+        q.preset.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        None,
+        None,
+        "this_year",
+    );
     let mode = q.mode.unwrap_or_else(|| "po".to_string());
     let customer_id = q.customer_id.unwrap_or_default();
 
@@ -1190,8 +1453,8 @@ pub async fn reports_page(
         } else {
             Some(customer_id.clone())
         },
-        date_from: Some(date_from.clone()),
-        date_to: Some(date_to.clone()),
+        date_from: period.date_from.clone(),
+        date_to: period.date_to.clone(),
         po_only: mode == "po" || mode == "unpaid",
         payment_status: if mode == "unpaid" {
             Some("UNPAID".to_string())
@@ -1201,11 +1464,10 @@ pub async fn reports_page(
         ..Default::default()
     };
 
-    let mut orders = OrderRepo::list_orders(&state.pool, &filter)
+    let mut all_orders = OrderRepo::list_orders(&state.pool, &filter)
         .await
         .unwrap_or_default();
     if mode == "unpaid" {
-        // Also include PARTIAL unpaid
         let filter_p = OrderFilter {
             payment_status: Some("PARTIAL".to_string()),
             ..filter
@@ -1213,12 +1475,24 @@ pub async fn reports_page(
         let mut partial = OrderRepo::list_orders(&state.pool, &filter_p)
             .await
             .unwrap_or_default();
-        orders.append(&mut partial);
+        all_orders.append(&mut partial);
+        all_orders.sort_by(|a, b| b.order_date.cmp(&a.order_date));
     }
 
-    let total_tx = orders.len();
-    let total_revenue: i64 = orders.iter().map(|o| o.grand_total).sum();
-    let total_unpaid: i64 = orders.iter().map(|o| o.remaining_amount).sum();
+    let total_tx = all_orders.len();
+    let total_revenue: i64 = all_orders.iter().map(|o| o.grand_total).sum();
+    let total_unpaid: i64 = all_orders.iter().map(|o| o.remaining_amount).sum();
+
+    let (pager, limit_opt, offset) =
+        PageInfo::compute(q.per_page.as_deref(), q.page, total_tx as i64);
+    let orders = match limit_opt {
+        Some(lim) => all_orders
+            .into_iter()
+            .skip(offset.max(0) as usize)
+            .take(lim.max(0) as usize)
+            .collect(),
+        None => all_orders,
+    };
 
     HtmlTemplate(ReportsTemplate {
         active_nav: "reports",
@@ -1227,13 +1501,15 @@ pub async fn reports_page(
         company,
         customers,
         orders,
-        date_from,
-        date_to,
+        preset: period.preset,
+        date_from: period.date_from.unwrap_or_default(),
+        date_to: period.date_to.unwrap_or_default(),
         customer_id,
         mode,
         total_tx,
         total_revenue,
         total_unpaid,
+        pager,
     })
     .into_response()
 }

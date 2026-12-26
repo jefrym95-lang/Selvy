@@ -334,6 +334,62 @@ impl CustomerRepo {
         Ok(rows.into_iter().map(row_to_customer).collect())
     }
 
+    pub async fn count_filtered(pool: &SqlitePool, search: Option<&str>) -> anyhow::Result<i64> {
+        let count: i64 = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            sqlx::query_scalar(
+                "SELECT COUNT(*) FROM customers
+                 WHERE is_active = 1 AND (name LIKE ? OR code LIKE ? OR pic_name LIKE ? OR city LIKE ?)",
+            )
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .fetch_one(pool)
+            .await?
+        } else {
+            sqlx::query_scalar("SELECT COUNT(*) FROM customers WHERE is_active = 1")
+                .fetch_one(pool)
+                .await?
+        };
+        Ok(count)
+    }
+
+    pub async fn list_paged(
+        pool: &SqlitePool,
+        search: Option<&str>,
+        limit: Option<i64>,
+        offset: i64,
+    ) -> anyhow::Result<Vec<Customer>> {
+        let mut qb = sqlx::QueryBuilder::new(
+            "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
+                    pic_birthday, birthday_note, is_active, created_at, updated_at
+             FROM customers
+             WHERE is_active = 1",
+        );
+        if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            qb.push(" AND (name LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR code LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR pic_name LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR city LIKE ")
+                .push_bind(pat)
+                .push(")");
+        }
+        qb.push(" ORDER BY code ASC");
+        if let Some(lim) = limit {
+            qb.push(" LIMIT ").push_bind(lim);
+            if offset > 0 {
+                qb.push(" OFFSET ").push_bind(offset);
+            }
+        }
+        let rows = qb.build().fetch_all(pool).await?;
+        Ok(rows.into_iter().map(row_to_customer).collect())
+    }
+
     pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Customer>> {
         let row = sqlx::query(
             "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
@@ -512,6 +568,57 @@ impl ProductRepo {
                 .fetch_one(pool)
                 .await?,
         )
+    }
+
+    pub async fn count_filtered(pool: &SqlitePool, search: Option<&str>) -> anyhow::Result<i64> {
+        let count: i64 = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            sqlx::query_scalar(
+                "SELECT COUNT(*) FROM products
+                 WHERE is_active = 1 AND (name LIKE ? OR sku LIKE ? OR unit_code LIKE ?)",
+            )
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .fetch_one(pool)
+            .await?
+        } else {
+            sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE is_active = 1")
+                .fetch_one(pool)
+                .await?
+        };
+        Ok(count)
+    }
+
+    pub async fn list_paged(
+        pool: &SqlitePool,
+        search: Option<&str>,
+        limit: Option<i64>,
+        offset: i64,
+    ) -> anyhow::Result<Vec<Product>> {
+        let mut qb = sqlx::QueryBuilder::new(
+            "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+             FROM products WHERE is_active = 1",
+        );
+        if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            qb.push(" AND (name LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR sku LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR unit_code LIKE ")
+                .push_bind(pat)
+                .push(")");
+        }
+        qb.push(" ORDER BY name ASC");
+        if let Some(lim) = limit {
+            qb.push(" LIMIT ").push_bind(lim);
+            if offset > 0 {
+                qb.push(" OFFSET ").push_bind(offset);
+            }
+        }
+        let rows = qb.build().fetch_all(pool).await?;
+        Ok(rows.into_iter().map(row_to_product).collect())
     }
 
     pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Product>> {

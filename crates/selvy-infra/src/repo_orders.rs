@@ -20,6 +20,7 @@ pub struct OrderFilter {
     pub search: Option<String>,
     pub po_only: bool,
     pub limit: Option<i64>,
+    pub offset: Option<i64>,
 }
 
 pub struct OrderRepo;
@@ -680,10 +681,66 @@ impl OrderRepo {
         qb.push(" ORDER BY o.order_date DESC, o.quotation_no DESC");
         if let Some(lim) = filter.limit {
             qb.push(" LIMIT ").push_bind(lim);
+            if let Some(off) = filter.offset.filter(|&o| o > 0) {
+                qb.push(" OFFSET ").push_bind(off);
+            }
         }
 
         let rows = qb.build().fetch_all(pool).await?;
         Ok(rows.into_iter().map(row_to_order).collect())
+    }
+
+    pub async fn count_orders(pool: &SqlitePool, filter: &OrderFilter) -> anyhow::Result<i64> {
+        let mut qb = sqlx::QueryBuilder::new(
+            "SELECT COUNT(*)
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             WHERE 1 = 1",
+        );
+
+        if let Some(status) = filter.status.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND o.status = ").push_bind(status);
+        }
+        if let Some(ps) = filter.payment_status.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND o.payment_status = ").push_bind(ps);
+        }
+        if let Some(cid) = filter.customer_id.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND o.customer_id = ").push_bind(cid);
+        }
+        if filter.po_only {
+            qb.push(" AND o.status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')");
+        }
+        if let Some(df) = filter.date_from.as_deref().filter(|s| !s.is_empty()) {
+            if filter.po_only {
+                qb.push(" AND COALESCE(o.invoice_date, o.order_date) >= ")
+                    .push_bind(df);
+            } else {
+                qb.push(" AND o.order_date >= ").push_bind(df);
+            }
+        }
+        if let Some(dt) = filter.date_to.as_deref().filter(|s| !s.is_empty()) {
+            if filter.po_only {
+                qb.push(" AND COALESCE(o.invoice_date, o.order_date) <= ")
+                    .push_bind(dt);
+            } else {
+                qb.push(" AND o.order_date <= ").push_bind(dt);
+            }
+        }
+        if let Some(q) = filter.search.as_deref().filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            qb.push(" AND (o.quotation_no LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR COALESCE(o.invoice_no,'') LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR o.po_number LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR c.name LIKE ")
+                .push_bind(pat)
+                .push(")");
+        }
+
+        let count: i64 = qb.build_query_scalar().fetch_one(pool).await?;
+        Ok(count)
     }
 
     pub async fn get_detail(

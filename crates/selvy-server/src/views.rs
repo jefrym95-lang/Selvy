@@ -76,6 +76,74 @@ pub struct LoginTemplate {
     pub theme_custom_primary: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct PageInfo {
+    pub per_page: String,
+    pub page: i64,
+    pub total_items: i64,
+    pub total_pages: i64,
+    pub start_idx: i64,
+    pub end_idx: i64,
+    pub has_prev: bool,
+    pub has_next: bool,
+    pub prev_page: i64,
+    pub next_page: i64,
+}
+
+impl PageInfo {
+    pub fn compute(
+        per_page_raw: Option<&str>,
+        page_raw: Option<i64>,
+        total_items: i64,
+    ) -> (Self, Option<i64>, i64) {
+        let per_page = match per_page_raw.unwrap_or("25").trim() {
+            "25" => "25",
+            "50" => "50",
+            "100" => "100",
+            "all" => "all",
+            _ => "25",
+        }
+        .to_string();
+
+        if per_page == "all" {
+            let start_idx = if total_items == 0 { 0 } else { 1 };
+            let info = Self {
+                per_page,
+                page: 1,
+                total_items,
+                total_pages: 1,
+                start_idx,
+                end_idx: total_items,
+                has_prev: false,
+                has_next: false,
+                prev_page: 1,
+                next_page: 1,
+            };
+            return (info, None, 0);
+        }
+
+        let size: i64 = per_page.parse().unwrap_or(25);
+        let total_pages = ((total_items + size - 1) / size).max(1);
+        let page = page_raw.unwrap_or(1).clamp(1, total_pages);
+        let offset = (page - 1) * size;
+        let start_idx = if total_items == 0 { 0 } else { offset + 1 };
+        let end_idx = (offset + size).min(total_items);
+        let info = Self {
+            per_page,
+            page,
+            total_items,
+            total_pages,
+            start_idx,
+            end_idx,
+            has_prev: page > 1,
+            has_next: page < total_pages,
+            prev_page: (page - 1).max(1),
+            next_page: (page + 1).min(total_pages),
+        };
+        (info, Some(size), offset)
+    }
+}
+
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 pub struct DashboardTemplate {
@@ -85,6 +153,10 @@ pub struct DashboardTemplate {
     pub overview: DashboardOverview,
     pub can_view_profit: bool,
     pub max_monthly_rev: i64,
+    pub preset: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub period_label: String,
     pub flash: Option<String>,
 }
 
@@ -98,6 +170,10 @@ pub struct OrdersTemplate {
     pub status_filter: String,
     pub payment_filter: String,
     pub search_query: String,
+    pub preset: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub pager: PageInfo,
 }
 
 #[derive(Template)]
@@ -139,6 +215,7 @@ pub struct CustomersTemplate {
     pub customer_prices: Vec<CustomerProductPrice>,
     pub products: Vec<Product>,
     pub search_query: String,
+    pub pager: PageInfo,
     pub flash: Option<String>,
 }
 
@@ -153,6 +230,7 @@ pub struct ProductsTemplate {
     pub units: Vec<Unit>,
     pub search_query: String,
     pub can_view_profit: bool,
+    pub pager: PageInfo,
     pub flash: Option<String>,
 }
 
@@ -164,6 +242,7 @@ pub struct ReportsTemplate {
     pub company: CompanySettings,
     pub customers: Vec<Customer>,
     pub orders: Vec<Order>,
+    pub preset: String,
     pub date_from: String,
     pub date_to: String,
     pub customer_id: String,
@@ -172,6 +251,7 @@ pub struct ReportsTemplate {
     pub total_revenue: i64,
     pub total_unpaid: i64,
     pub can_view_profit: bool,
+    pub pager: PageInfo,
 }
 
 #[derive(Template)]

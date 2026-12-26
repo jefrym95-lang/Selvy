@@ -5,7 +5,7 @@
   <div>
     <h1>Halo, {{ user.full_name }}</h1>
     <div class="subtitle">
-      Dashboard Periode Bulan {{ overview.month }}/{{ overview.year }} •
+      Dashboard Periode: <strong>{{ period_label }}</strong> •
       {% match overview.last_sync %}
         {% when Some with (s) %}
           Backup Sheet: <strong>{{ s.status }}</strong> ({{ s.synced_at }})
@@ -15,15 +15,33 @@
     </div>
   </div>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-    <form method="get" action="/" style="display:flex;gap:6px;align-items:center;">
-      <select name="month" style="width:auto;" aria-label="Pilih Bulan">
-        {% for m in 1..=12 %}
-        <option value="{{ m }}" {% if m == overview.month %}selected{% endif %}>Bulan {{ m }}</option>
-        {% endfor %}
+    <form method="get" action="/" class="period-bar" id="dashPeriodForm">
+      <select name="preset" id="dashPreset" aria-label="Pilih Periode" onchange="onDashPresetChange(this)">
+        <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+        <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+        <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+        <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+        <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+        <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
       </select>
-      <input type="number" name="year" value="{{ overview.year }}" style="width:86px;" aria-label="Tahun">
+      <input type="date" name="date_from" id="dashDf" value="{{ date_from }}" aria-label="Dari Tanggal" onchange="document.getElementById('dashPreset').value='custom'">
+      <input type="date" name="date_to" id="dashDt" value="{{ date_to }}" aria-label="Sampai Tanggal" onchange="document.getElementById('dashPreset').value='custom'">
       <button type="submit" class="btn btn-secondary">Terapkan</button>
     </form>
+    <script>
+      function onDashPresetChange(sel) {
+        if (sel.value !== 'custom') {
+          if (sel.value === 'all_time') {
+            document.getElementById('dashDf').value = '';
+            document.getElementById('dashDt').value = '';
+          } else {
+            document.getElementById('dashDf').value = '';
+            document.getElementById('dashDt').value = '';
+          }
+          document.getElementById('dashPeriodForm').submit();
+        }
+      }
+    </script>
     {% if user.can_manage_orders() %}
     <a href="/orders/new" class="btn">+ Penawaran Baru</a>
     {% endif %}

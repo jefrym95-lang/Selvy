@@ -31,9 +31,24 @@
 </div>
 
 <div class="card">
-  <form method="get" action="/products" style="display:flex;gap:8px;margin-bottom:14px;">
-    <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama barang, SKU, atau unit (menampilkan max 200 hasil)...">
-    <button type="submit" class="btn btn-secondary">Cari</button>
+  <form method="get" action="/products" id="prodFilterForm">
+    <input type="hidden" name="page" value="1">
+    <div class="table-toolbar">
+      <div class="entries-ctrl">
+        <span>Tampilkan</span>
+        <select name="per_page" onchange="document.getElementById('prodFilterForm').submit()">
+          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
+          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
+          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
+          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+        </select>
+        <span>data</span>
+      </div>
+      <div style="display:flex;gap:8px;flex:1;max-width:460px;">
+        <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama barang, SKU, atau unit...">
+        <button type="submit" class="btn btn-secondary">Cari</button>
+      </div>
+    </div>
   </form>
   <div class="table-wrap">
     <table>
@@ -66,6 +81,14 @@
         {% endfor %}
       </tbody>
     </table>
+  </div>
+  <div class="pager-bar">
+    <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> barang</div>
+    <div class="pager-btns">
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/products?q={{ search_query }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/products?q={{ search_query }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+    </div>
   </div>
 </div>
 {% endblock %}

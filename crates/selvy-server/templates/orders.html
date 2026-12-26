@@ -10,19 +10,46 @@
 </div>
 
 <div class="tabs">
-  <a href="/orders" class="tab {% if status_filter.is_empty() && payment_filter.is_empty() %}active{% endif %}">Semua</a>
-  <a href="/orders?status=DRAFT" class="tab {% if status_filter == "DRAFT" %}active{% endif %}">Draft</a>
-  <a href="/orders?status=QUOTATION_SENT" class="tab {% if status_filter == "QUOTATION_SENT" %}active{% endif %}">Penawaran Terkirim</a>
-  <a href="/orders?status=PO_RECEIVED" class="tab {% if status_filter == "PO_RECEIVED" %}active{% endif %}">PO Diterima</a>
-  <a href="/orders?payment=UNPAID" class="tab {% if payment_filter == "UNPAID" %}active{% endif %}">Belum Bayar</a>
-  <a href="/orders?payment=PARTIAL" class="tab {% if payment_filter == "PARTIAL" %}active{% endif %}">DP / Sebagian</a>
-  <a href="/orders?payment=PAID" class="tab {% if payment_filter == "PAID" %}active{% endif %}">Lunas</a>
+  <a href="/orders?preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter.is_empty() && payment_filter.is_empty() %}active{% endif %}">Semua</a>
+  <a href="/orders?status=DRAFT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "DRAFT" %}active{% endif %}">Draft</a>
+  <a href="/orders?status=QUOTATION_SENT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "QUOTATION_SENT" %}active{% endif %}">Penawaran Terkirim</a>
+  <a href="/orders?status=PO_RECEIVED&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "PO_RECEIVED" %}active{% endif %}">PO Diterima</a>
+  <a href="/orders?payment=UNPAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "UNPAID" %}active{% endif %}">Belum Bayar</a>
+  <a href="/orders?payment=PARTIAL&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PARTIAL" %}active{% endif %}">DP / Sebagian</a>
+  <a href="/orders?payment=PAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PAID" %}active{% endif %}">Lunas</a>
 </div>
 
 <div class="card">
-  <form method="get" action="/orders" style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;">
-    <input type="text" name="q" value="{{ search_query }}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." style="flex:1;min-width:220px;">
-    <button type="submit" class="btn btn-secondary">Cari</button>
+  <form method="get" action="/orders" id="ordersFilterForm">
+    <input type="hidden" name="status" value="{{ status_filter }}">
+    <input type="hidden" name="payment" value="{{ payment_filter }}">
+    <input type="hidden" name="page" value="1" id="ordersPageInput">
+    <div class="table-toolbar">
+      <div class="entries-ctrl">
+        <span>Tampilkan</span>
+        <select name="per_page" onchange="document.getElementById('ordersFilterForm').submit()">
+          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
+          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
+          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
+          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+        </select>
+        <span>data</span>
+      </div>
+      <div class="period-bar">
+        <select name="preset" id="ordersPreset" onchange="if(this.value!=='custom'){document.getElementById('ordersDf').value='';document.getElementById('ordersDt').value='';document.getElementById('ordersFilterForm').submit();}">
+          <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+          <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+          <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+          <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+          <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+          <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
+        </select>
+        <input type="date" name="date_from" id="ordersDf" value="{{ date_from }}" onchange="document.getElementById('ordersPreset').value='custom'">
+        <input type="date" name="date_to" id="ordersDt" value="{{ date_to }}" onchange="document.getElementById('ordersPreset').value='custom'">
+        <input type="text" name="q" value="{{ search_query }}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." style="min-width:210px;">
+        <button type="submit" class="btn btn-secondary">Terapkan</button>
+      </div>
+    </div>
   </form>
   <div class="table-wrap">
     <table>
@@ -40,6 +67,9 @@
         </tr>
       </thead>
       <tbody>
+        {% if orders.is_empty() %}
+        <tr><td colspan="9" class="muted" style="text-align:center;padding:20px;">Tidak ada data order pada periode/filter ini.</td></tr>
+        {% else %}
         {% for o in orders %}
         <tr>
           <td style="white-space:nowrap;">{{ o.order_date }}</td>
@@ -69,8 +99,17 @@
           <td><a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Detail</a></td>
         </tr>
         {% endfor %}
+        {% endif %}
       </tbody>
     </table>
+  </div>
+  <div class="pager-bar">
+    <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> data</div>
+    <div class="pager-btns">
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/orders?status={{ status_filter }}&payment={{ payment_filter }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/orders?status={{ status_filter }}&payment={{ payment_filter }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+    </div>
   </div>
 </div>
 {% endblock %}
