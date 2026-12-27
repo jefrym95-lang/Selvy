@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="https://github.com/jefrym95-lang/Selvy.git"
 APP_DIR="${HOME}/selvy-app"
 DATA_DIR="${HOME}/selvy-data"
 PORT="${SELVY_PORT:-38080}"
@@ -10,26 +9,22 @@ if [ ! -d "${DOMAIN_DIR}" ]; then
   DOMAIN_DIR="${HOME}/public_html"
 fi
 
-echo "==> 1. Clone / update repository produksi dari GitHub..."
-if [ -d "${APP_DIR}/.git" ]; then
-  git -C "${APP_DIR}" fetch origin main
-  git -C "${APP_DIR}" reset --hard origin/main
-else
-  git clone --depth 1 "${REPO_URL}" "${APP_DIR}"
-fi
-
-echo "==> 2. Unduh binary produksi Linux portabel (PT. SILEM DELAPAN JAYA)..."
+echo "==> 1. Siapkan binary produksi Linux portabel (PT. SILEM DELAPAN JAYA)..."
 mkdir -p "${APP_DIR}/bin" "${DATA_DIR}/backups"
 BIN_PATH="${APP_DIR}/bin/selvy-server"
-RELEASE_URL="https://github.com/jefrym95-lang/Selvy/releases/latest/download/selvy-server-linux-x86_64"
-if command -v curl >/dev/null 2>&1; then
-  curl -fL "${RELEASE_URL}" -o "${BIN_PATH}"
-else
-  wget -O "${BIN_PATH}" "${RELEASE_URL}"
-fi
-chmod +x "${BIN_PATH}"
+GZ_PATH="${APP_DIR}/bin/selvy-server-linux-x86_64.gz"
 
-echo "==> 3. Siapkan konfigurasi produksi .env..."
+if [ -f "${GZ_PATH}" ]; then
+  gzip -dc "${GZ_PATH}" > "${BIN_PATH}"
+  chmod +x "${BIN_PATH}"
+elif [ -f "${BIN_PATH}" ]; then
+  chmod +x "${BIN_PATH}"
+else
+  echo "ERROR: Binary ${GZ_PATH} tidak ditemukan. Pastikan repo sudah di-clone ke ${APP_DIR}."
+  exit 1
+fi
+
+echo "==> 2. Siapkan konfigurasi produksi .env..."
 ENV_FILE="${APP_DIR}/.env"
 if [ ! -f "${ENV_FILE}" ]; then
   RAND_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || echo 'AdminSilem2026!')"
@@ -45,7 +40,7 @@ else
   echo "    Menggunakan .env yang sudah ada."
 fi
 
-echo "==> 4. Jalankan server produksi di background..."
+echo "==> 3. Jalankan server produksi di background..."
 if [ -f "${DATA_DIR}/server.pid" ]; then
   OLD_PID="$(cat "${DATA_DIR}/server.pid" || true)"
   if [ -n "${OLD_PID}" ] && kill -0 "${OLD_PID}" 2>/dev/null; then
@@ -63,7 +58,7 @@ nohup "${BIN_PATH}" > "${DATA_DIR}/server.log" 2>&1 &
 NEW_PID=$!
 echo "${NEW_PID}" > "${DATA_DIR}/server.pid"
 
-echo "==> 5. Verifikasi server lokal..."
+echo "==> 4. Verifikasi server lokal..."
 OK=0
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   if curl -fsS "http://127.0.0.1:${PORT}/health/live" >/dev/null 2>&1; then
@@ -79,7 +74,7 @@ else
   echo "    PERINGATAN: Server belum merespons. Cek log: cat ${DATA_DIR}/server.log"
 fi
 
-echo "==> 6. Bersihkan file demo (jika ada) & pasang .htaccess proxy di ${DOMAIN_DIR}..."
+echo "==> 5. Bersihkan file demo (jika ada) & pasang .htaccess proxy di ${DOMAIN_DIR}..."
 mkdir -p "${DOMAIN_DIR}"
 rm -f "${DOMAIN_DIR}/index.html" "${DOMAIN_DIR}/demo-data.js"
 cat > "${DOMAIN_DIR}/.htaccess" <<EOF
