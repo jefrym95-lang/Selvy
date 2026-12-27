@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Logo PT. SILEM DELAPAN JAYA">
+  <defs>
+    <linearGradient id="sdjBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="sdjGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="108" height="108" rx="22" fill="url(#sdjBg)"/>
+  <rect x="12" y="12" width="96" height="96" rx="17" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+  <!-- Stylized geometric '8' / infinity growth mark + S monogram -->
+  <path d="M60 26 C44 26 35 35 35 46 C35 54 41 59 50 61 C39 64 33 71 33 80 C33 91 44 98 60 98 C76 98 87 91 87 80 C87 71 81 64 70 61 C79 59 85 54 85 46 C85 35 76 26 60 26 Z M60 36 C68 36 73 40 73 46 C73 52 68 56 60 56 C52 56 47 52 47 46 C47 40 52 36 60 36 Z M60 66 C70 66 75 71 75 79 C75 86 69 89 60 89 C51 89 45 86 45 79 C45 71 50 66 60 66 Z" fill="#ffffff"/>
+  <path d="M77 25 L95 25 L86 41 Z" fill="url(#sdjGold)"/>
+</svg>

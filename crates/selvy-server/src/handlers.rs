@@ -148,7 +148,7 @@ pub async fn login_page(State(state): State<AppState>) -> impl IntoResponse {
         company_name: company
             .as_ref()
             .map(|s| s.company_name.clone())
-            .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+            .unwrap_or_else(|| "PT. SILEM DELAPAN JAYA".to_string()),
         theme_palette: company
             .as_ref()
             .map(|s| s.theme_palette.clone())
@@ -196,7 +196,7 @@ pub async fn login_submit(
                 company_name: company
                     .as_ref()
                     .map(|s| s.company_name.clone())
-                    .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+                    .unwrap_or_else(|| "PT. SILEM DELAPAN JAYA".to_string()),
                 theme_palette: company
                     .as_ref()
                     .map(|s| s.theme_palette.clone())
@@ -245,7 +245,7 @@ pub async fn login_submit(
                     company_name: company
                         .as_ref()
                         .map(|s| s.company_name.clone())
-                        .unwrap_or_else(|| "CV. KRISNA KARYA MANDIRI".to_string()),
+                        .unwrap_or_else(|| "PT. SILEM DELAPAN JAYA".to_string()),
                     theme_palette: company
                         .as_ref()
                         .map(|s| s.theme_palette.clone())

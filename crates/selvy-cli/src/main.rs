@@ -7,10 +7,7 @@ use selvy_infra::{
 };
 
 #[derive(Parser)]
-#[command(
-    name = "selvy-cli",
-    about = "Selvy (CV. Krisna Karya Mandiri) Operations CLI"
-)]
+#[command(name = "selvy-cli", about = "PT. SILEM DELAPAN JAYA Operations CLI")]
 struct Cli {
     #[arg(long, env = "DATABASE_URL", default_value = "sqlite://data/selvy.db")]
     database_url: String,

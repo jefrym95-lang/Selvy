@@ -76,9 +76,7 @@ pub async fn build_backup_snapshot(pool: &SqlitePool) -> anyhow::Result<BackupSn
 
     // Tab 1: RINGKASAN_DASHBOARD
     let mut dash_rows: Vec<Vec<serde_json::Value>> = vec![
-        vec![jstr(
-            "SELVY — LAPORAN BACKUP READ-ONLY (CV. KRISNA KARYA MANDIRI)",
-        )],
+        vec![jstr("LAPORAN BACKUP READ-ONLY (PT. SILEM DELAPAN JAYA)")],
         vec![
             jstr("TERAKHIR SINKRON"),
             jstr(&wita_str),

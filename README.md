@@ -1,4 +1,4 @@
-# SELVY — Sales, Order, Invoicing & Dashboard System (CV. Krisna Karya Mandiri)
+# Sistem Manajemen Penjualan, Order, Invoicing & Dashboard — PT. SILEM DELAPAN JAYA
 
 Aplikasi manajemen operasional B2B berstandar industri yang dibangun dengan **Rust** (`Axum` + `Tokio` + `SQLx SQLite WAL` + `Askama` + `printpdf` + `rust_xlsxwriter`). Ringan (`< 25 MB` RAM runtime), sangat cepat, 100% berbasis SQL untuk seluruh transaksi, serta dilengkapi **Google Sheet Backup Mirror satu arah (Read-Only)** sebagai cadangan laporan pihak ke-3 apabila server hosting mengalami gangguan.
 

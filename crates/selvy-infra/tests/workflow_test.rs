@@ -16,7 +16,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     let settings = SettingsRepo::get_company(&pool).await.unwrap();
     assert_eq!(settings.default_tax_rate_bps, 0);
     assert_eq!(settings.default_dp_percent_bps, 0);
-    assert_eq!(settings.company_name, "CV. KRISNA KARYA MANDIRI");
+    assert_eq!(settings.company_name, "PT. SILEM DELAPAN JAYA");
 
     // 2. Create Customer & Product
     let cust = CustomerRepo::upsert(
