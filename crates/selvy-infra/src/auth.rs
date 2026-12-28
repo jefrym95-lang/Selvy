@@ -312,6 +312,43 @@ impl AuthRepo {
         Ok(true)
     }
 
+    /// Ensures the default operational Staff Admin account exists (visible in user management, restricted role).
+    pub async fn ensure_default_staff_admin(
+        pool: &SqlitePool,
+        username: &str,
+        password: &str,
+        full_name: &str,
+    ) -> anyhow::Result<bool> {
+        let ident = username.trim();
+        if ident.is_empty() || password.trim().is_empty() {
+            return Ok(false);
+        }
+        let existing: Option<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1")
+                .bind(ident)
+                .fetch_optional(pool)
+                .await?;
+        if existing.is_some() {
+            return Ok(false);
+        }
+        let now = Utc::now().to_rfc3339();
+        let id = Uuid::new_v4().to_string();
+        let password_hash = hash_password(password)?;
+        sqlx::query(
+            "INSERT INTO users (id, username, full_name, email, password_hash, role, role_code, is_active, is_hidden, created_at, updated_at)
+             VALUES (?, ?, ?, '', ?, 'SALES', 'STAFF_ADMIN', 1, 0, ?, ?)",
+        )
+        .bind(&id)
+        .bind(ident)
+        .bind(full_name.trim())
+        .bind(&password_hash)
+        .bind(&now)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+        Ok(true)
+    }
+
     pub async fn authenticate(
         pool: &SqlitePool,
         username: &str,

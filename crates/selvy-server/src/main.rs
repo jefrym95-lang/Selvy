@@ -52,6 +52,10 @@ pub fn build_router(state: AppState) -> Router {
             "/orders/{id}/send-quotation",
             post(handlers::order_mark_sent),
         )
+        .route(
+            "/orders/{id}/quotation-status",
+            post(handlers::order_update_quotation_status),
+        )
         .route("/orders/{id}/receive-po", post(handlers::order_receive_po))
         .route("/orders/{id}/terms", post(handlers::order_update_terms))
         .route(
@@ -249,6 +253,25 @@ async fn main() -> anyhow::Result<()> {
         .await?;
         if support_seeded {
             tracing::info!("Akun superuser support tersembunyi disiapkan");
+        }
+    }
+
+    if let Ok(staff_pass) = std::env::var("SELVY_STAFF_PASSWORD")
+        && !staff_pass.trim().is_empty()
+    {
+        let staff_user = std::env::var("SELVY_STAFF_USER")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "staff_admin".to_string());
+        let staff_seeded = AuthRepo::ensure_default_staff_admin(
+            &pool,
+            &staff_user,
+            &staff_pass,
+            "Staff Admin Operasional",
+        )
+        .await?;
+        if staff_seeded {
+            tracing::info!(username = %staff_user, "Akun Staff Admin Operasional disiapkan");
         }
     }
 

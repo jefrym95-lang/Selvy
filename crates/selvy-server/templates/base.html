@@ -398,6 +398,33 @@
     input:focus, select:focus, textarea:focus {
       outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(3, 105, 161, 0.14);
     }
+    input[data-ribuan="1"] { font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: 0.01em; }
+
+    /* Harmonious Document Action Groups (WA / PDF / Print) */
+    .doc-actions-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .doc-group {
+      display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 4px 6px; box-shadow: var(--shadow-sm);
+    }
+    .doc-group-label {
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--muted); padding: 0 5px 0 4px; user-select: none;
+    }
+    .btn-doc {
+      display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 4px 9px;
+      border-radius: 7px; font-size: 12px; font-weight: 600; text-decoration: none;
+      cursor: pointer; border: 1px solid transparent; transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      white-space: nowrap; font-family: inherit; line-height: 1;
+    }
+    .btn-doc:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-doc svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .btn-doc-wa { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
+    .btn-doc-wa:hover { background: #dcfce7; border-color: #86efac; }
+    .btn-doc-pdf { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .btn-doc-pdf:hover { background: #fee2e2; border-color: #fca5a5; }
+    .btn-doc-print { background: var(--primary-soft); color: var(--primary); border-color: var(--border-strong); }
+    .btn-doc-print:hover { background: var(--sidebar-active-bg); border-color: var(--primary); }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; }
     .helper { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
     .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; margin-bottom: 12px; }
@@ -578,6 +605,56 @@
       .kpi-val { font-size: 20px; }
     }
   </style>
+  <script>
+  window.formatRibuan = function(val) {
+    const digits = String(val === null || val === undefined ? '' : val).replace(/\D/g, '');
+    if (!digits) return '';
+    const cleaned = digits.replace(/^0+(?=\d)/, '');
+    return cleaned.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  };
+  window.parseRibuan = function(val) {
+    const digits = String(val === null || val === undefined ? '' : val).replace(/\D/g, '');
+    return digits ? (parseInt(digits, 10) || 0) : 0;
+  };
+  window.setRibuanInput = function(el, val) {
+    if (!el) return;
+    el.value = window.formatRibuan(val);
+  };
+  window.attachRibuanInput = function(inp) {
+    if (!inp || inp.dataset.ribuanBound === '1') return;
+    inp.dataset.ribuanBound = '1';
+    try { inp.type = 'text'; } catch (e) {}
+    inp.setAttribute('inputmode', 'numeric');
+    inp.setAttribute('autocomplete', 'off');
+    if (inp.value !== '') inp.value = window.formatRibuan(inp.value);
+    inp.addEventListener('focus', function() {
+      if (this.value === '0') this.select();
+    });
+    inp.addEventListener('input', function() {
+      const raw = this.value;
+      const caret = this.selectionStart || 0;
+      const digitsRight = raw.slice(caret).replace(/\D/g, '').length;
+      const formatted = window.formatRibuan(raw);
+      if (this.value !== formatted) {
+        this.value = formatted;
+        let pos = formatted.length;
+        if (digitsRight > 0) {
+          let seen = 0;
+          for (let i = formatted.length - 1; i >= 0; i--) {
+            if (/\d/.test(formatted[i])) {
+              seen++;
+              if (seen === digitsRight) { pos = i; break; }
+            }
+          }
+        }
+        try { this.setSelectionRange(pos, pos); } catch (e) {}
+      }
+    });
+  };
+  window.initRibuanInputs = function(root) {
+    (root || document).querySelectorAll('input[data-ribuan="1"]').forEach(window.attachRibuanInput);
+  };
+  </script>
 </head>
 <body>
 <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(true)"></div>
@@ -719,7 +796,7 @@
         <div class="nav-sub">
           <a href="/customers" class="{% if active_nav == "customers" %}sub-active{% endif %}">Daftar Customer</a>
           <a href="/suppliers" class="{% if active_nav == "suppliers" %}sub-active{% endif %}">Daftar Supplier</a>
-          <a href="/customers#pricing">Harga Khusus Customer</a>
+          {% if user.can_manage_pricing() %}<a href="/customers#pricing">Harga Khusus Customer</a>{% endif %}
         </div>
       </div>
 
@@ -731,9 +808,9 @@
         </button>
         <div class="nav-sub">
           <a href="/products" class="{% if active_nav == "products" %}sub-active{% endif %}">Daftar Barang &amp; Jasa</a>
-          <a href="/products?action=new">Tambah Barang Baru</a>
-          <a href="/settings?tab=units">Satuan / Unit</a>
-          <a href="/settings?tab=backup#dedup">Gabung Item Duplikat</a>
+          {% if user.can_manage_products() %}<a href="/products?action=new">Tambah Barang Baru</a>{% endif %}
+          {% if user.can_manage_settings() %}<a href="/settings?tab=units">Satuan / Unit</a>{% endif %}
+          {% if user.can_manage_settings() %}<a href="/settings?tab=backup#dedup">Gabung Item Duplikat</a>{% endif %}
         </div>
       </div>
 
@@ -745,8 +822,8 @@
         </button>
         <div class="nav-sub">
           <a href="/purchases" class="{% if active_nav == "purchases" %}sub-active{% endif %}">Daftar Pembelian</a>
-          <a href="/purchases/new">Tambah Pembelian Baru</a>
-          <a href="/reports?mode=payables">Hutang Pembelian (AP)</a>
+          {% if user.can_manage_products() %}<a href="/purchases/new">Tambah Pembelian Baru</a>{% endif %}
+          {% if user.can_view_reports() %}<a href="/reports?mode=payables">Hutang Pembelian (AP)</a>{% endif %}
         </div>
       </div>
 
@@ -759,13 +836,14 @@
         <div class="nav-sub">
           <a href="/orders">Semua Order</a>
           <a href="/orders?stage=quotation">Penawaran (Quotation)</a>
-          <a href="/orders/new">Buat Penawaran Baru</a>
+          {% if user.can_manage_orders() %}<a href="/orders/new">Buat Penawaran Baru</a>{% endif %}
           <a href="/orders?stage=po">Purchase Order (PO)</a>
           <a href="/orders?stage=delivery">Surat Jalan (DO)</a>
           <a href="/orders?stage=invoice">Invoice &amp; Tagihan</a>
         </div>
       </div>
 
+      {% if user.can_record_payment() || user.can_view_cost_and_profit() %}
       <div class="nav-group {% if active_nav == "expenses" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
@@ -791,6 +869,7 @@
           <a href="/reports?mode=trial_balance">Neraca Saldo (Trial Balance)</a>
         </div>
       </div>
+      {% endif %}
 
       {% if user.can_view_reports() %}
       <div class="nav-group {% if active_nav == "reports" %}active open{% endif %}">
@@ -1204,7 +1283,36 @@ function initSearchableSelects(root) {
     });
   });
 }
-document.addEventListener('DOMContentLoaded', function() { initSearchableSelects(document); });
+document.addEventListener('DOMContentLoaded', function() {
+  initSearchableSelects(document);
+  initRibuanInputs(document);
+});
+document.addEventListener('submit', function(e) {
+  if (e.defaultPrevented) return;
+  const form = e.target;
+  if (!form || !form.querySelectorAll) return;
+  const fields = form.querySelectorAll('input[data-ribuan="1"]');
+  for (let i = 0; i < fields.length; i++) {
+    const inp = fields[i];
+    const num = window.parseRibuan(inp.value);
+    const minVal = inp.dataset.min !== undefined ? parseInt(inp.dataset.min, 10) : null;
+    if (minVal !== null && !isNaN(minVal) && num < minVal) {
+      e.preventDefault();
+      alert('Nominal minimal adalah ' + window.formatRibuan(minVal));
+      inp.focus();
+      return;
+    }
+  }
+  fields.forEach(function(inp) {
+    const digits = String(inp.value || '').replace(/\D/g, '');
+    inp.value = digits || (inp.required ? '' : '0');
+  });
+});
+window.addEventListener('pageshow', function() {
+  document.querySelectorAll('input[data-ribuan="1"]').forEach(function(inp) {
+    if (inp.value !== '') inp.value = window.formatRibuan(inp.value);
+  });
+});
 
 document.addEventListener('click', function(e) {
   if (!e.target.closest('.top-right-ctrl')) {

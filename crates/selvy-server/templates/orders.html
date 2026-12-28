@@ -98,6 +98,7 @@
             <option value="DELIVERING" {% if status_filter == "DELIVERING" %}selected{% endif %}>Dikirim (SJ)</option>
             <option value="DELIVERED" {% if status_filter == "DELIVERED" %}selected{% endif %}>Diterima</option>
             <option value="PAID" {% if status_filter == "PAID" %}selected{% endif %}>Selesai / Lunas</option>
+            <option value="CANCELLED" {% if status_filter == "CANCELLED" %}selected{% endif %}>Ditolak Customer / Batal</option>
           </select>
         </div>
         <div>
@@ -215,7 +216,7 @@
           <td class="mono" style="white-space:nowrap;">{{ o.po_number }}</td>
           <td style="white-space:nowrap;">
             <span class="badge {% if o.status.as_str() == "PAID" %}b-paid{% else if o.status.as_str() == "PO_RECEIVED" %}b-po{% else if o.status.as_str() == "QUOTATION_SENT" %}b-sent{% else if o.status.as_str() == "CANCELLED" %}b-cancel{% else if o.status.as_str() == "DELIVERING" || o.status.as_str() == "DELIVERED" %}b-deliv{% else %}b-draft{% endif %}">
-              {{ o.status.label_id() }}
+              {{ o.status_display_label() }}
             </span>
             <div style="margin-top:4px;">
               {% if o.approval_status == "APPROVED" %}

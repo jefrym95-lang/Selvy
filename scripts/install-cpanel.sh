@@ -55,11 +55,14 @@ ENV_FILE="${APP_DIR}/.env"
 if [ ! -f "${ENV_FILE}" ]; then
   RAND_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || echo 'AdminSilem2026!')"
   SUPPORT_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16 || echo 'SupportSilem2026!')"
+  STAFF_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || echo 'StaffSilem2026!')"
   cat > "${ENV_FILE}" <<EOF
 DATABASE_URL=sqlite://${DATA_DIR}/silem.db?mode=rwc
 SELVY_BIND=127.0.0.1:${PORT}
 SELVY_ADMIN_USER=admin
 SELVY_ADMIN_PASSWORD=${RAND_PASS}
+SELVY_STAFF_USER=staff_admin
+SELVY_STAFF_PASSWORD=${STAFF_PASS}
 SELVY_SUPPORT_USER=jefry.m95@gmail.com
 SELVY_SUPPORT_PASSWORD=${SUPPORT_PASS}
 SELVY_BACKUP_DIR=${DATA_DIR}/backups
@@ -73,6 +76,10 @@ EOF
   echo "    Username : admin"
   echo "    Password : ${RAND_PASS}"
   echo "    ------------------------------------------------------"
+  echo "    AKUN STAFF ADMIN OPERASIONAL (ANTI-FRAUD):"
+  echo "    Username : staff_admin"
+  echo "    Password : ${STAFF_PASS}"
+  echo "    ------------------------------------------------------"
   echo "    AKUN SUPERUSER HIDDEN (SUPPORT):"
   echo "    Email    : jefry.m95@gmail.com"
   echo "    Password : ${SUPPORT_PASS}"
@@ -84,6 +91,18 @@ else
   fi
   if ! grep -q "^SELVY_AUTO_SYNC_RAW=" "${ENV_FILE}"; then
     echo "SELVY_AUTO_SYNC_RAW=1" >> "${ENV_FILE}"
+  fi
+  if ! grep -q "^SELVY_STAFF_USER=" "${ENV_FILE}"; then
+    echo "SELVY_STAFF_USER=staff_admin" >> "${ENV_FILE}"
+  fi
+  if ! grep -q "^SELVY_STAFF_PASSWORD=" "${ENV_FILE}"; then
+    STAFF_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || echo 'StaffSilem2026!')"
+    echo "SELVY_STAFF_PASSWORD=${STAFF_PASS}" >> "${ENV_FILE}"
+    echo "    ======================================================"
+    echo "    AKUN STAFF ADMIN OPERASIONAL DIBUAT (CATAT!):"
+    echo "    Username : staff_admin"
+    echo "    Password : ${STAFF_PASS}"
+    echo "    ======================================================"
   fi
   if ! grep -q "^SELVY_SUPPORT_USER=" "${ENV_FILE}"; then
     echo "SELVY_SUPPORT_USER=jefry.m95@gmail.com" >> "${ENV_FILE}"

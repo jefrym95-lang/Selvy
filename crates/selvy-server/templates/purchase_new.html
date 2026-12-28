@@ -112,11 +112,12 @@ function addRow() {
     </td>
     <td><select class="it-unit">${unitOpts}</select></td>
     <td><input type="number" step="0.01" min="0.01" class="it-qty" value="1" oninput="recalcTotals()"></td>
-    <td><input type="number" min="0" class="it-cost" value="0" oninput="recalcTotals()"></td>
+    <td><input type="text" inputmode="numeric" data-ribuan="1" class="it-cost" value="0" oninput="recalcTotals()"></td>
     <td><input type="text" class="it-note" placeholder="Opsional"></td>
     <td class="num"><strong class="it-line">Rp0</strong></td>
     <td><button type="button" class="btn btn-danger btn-sm" onclick="this.closest('tr').remove();recalcTotals();">×</button></td>
   `;
+  initRibuanInputs(tr);
   tb.appendChild(tr);
 }
 
@@ -151,7 +152,7 @@ function pickItem(pid) {
   tr.querySelector('.it-pid').value = p.id;
   tr.querySelector('.it-name').value = p.name;
   tr.querySelector('.it-unit').value = p.unit_code;
-  tr.querySelector('.it-cost').value = p.buy_price > 0 ? p.buy_price : p.sell_price;
+  setRibuanInput(tr.querySelector('.it-cost'), p.buy_price > 0 ? p.buy_price : p.sell_price);
   document.getElementById('itemDropdown').classList.remove('open');
   recalcTotals();
 }
@@ -166,7 +167,7 @@ function recalcTotals() {
   let sub = 0;
   document.querySelectorAll('#itemsBody tr').forEach(tr => {
     const qty = parseFloat(tr.querySelector('.it-qty').value) || 0;
-    const cost = parseFloat(tr.querySelector('.it-cost').value) || 0;
+    const cost = parseRibuan(tr.querySelector('.it-cost').value);
     const line = Math.round(qty * cost);
     sub += line;
     tr.querySelector('.it-line').textContent = fmtIdr(line);
@@ -188,7 +189,7 @@ function prepareSubmit() {
       product_name: name,
       unit_code: tr.querySelector('.it-unit').value,
       qty: parseFloat(tr.querySelector('.it-qty').value) || 1,
-      unit_cost: parseInt(tr.querySelector('.it-cost').value, 10) || 0,
+      unit_cost: parseRibuan(tr.querySelector('.it-cost').value),
       item_note: tr.querySelector('.it-note').value.trim(),
     });
   });

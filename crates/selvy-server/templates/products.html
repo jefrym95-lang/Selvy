@@ -93,12 +93,14 @@
                   data-name="{{ p.name }}"
                   data-unit="{{ p.unit_code }}"
                   data-sell="{{ p.sell_price }}"
-                  data-buy="{{ p.buy_price }}"
+                  data-buy="{% if can_view_profit %}{{ p.buy_price }}{% else %}0{% endif %}"
                   onclick="editProduct(this)">Edit Barang</button>
-                <a href="/customers#pricing">Atur Harga Khusus Customer</a>
+                {% if user.can_manage_pricing() %}<a href="/customers#pricing">Atur Harga Khusus Customer</a>{% endif %}
+                {% if user.can_approve_quotation() || user.can_manage_settings() %}
                 <form method="post" action="/products/{{ p.id }}/delete" onsubmit="return confirm('Hapus barang {{ p.name }} dari daftar aktif?');">
                   <button type="submit" class="rm-danger">Hapus Barang</button>
                 </form>
+                {% endif %}
               </div>
             </div>
           </td>
@@ -148,8 +150,12 @@
             {% endfor %}
           </select>
         </div>
-        <div><label>Harga Jual (Rp) *</label><input type="number" min="0" name="sell_price" id="prodSellPrice" required></div>
-        <div><label>Harga Beli / HPP (Rp) *</label><input type="number" min="0" name="buy_price" id="prodBuyPrice" value="0" required></div>
+        <div><label>Harga Jual (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" name="sell_price" id="prodSellPrice" required></div>
+        {% if can_view_profit %}
+        <div><label>Harga Beli / HPP (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" name="buy_price" id="prodBuyPrice" value="0" required></div>
+        {% else %}
+        <input type="hidden" name="buy_price" id="prodBuyPrice" value="0">
+        {% endif %}
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-secondary" onclick="closeProdModal()">Batal</button>
@@ -172,8 +178,8 @@ function editProduct(btn) {
   document.getElementById('prodSku').value = btn.dataset.sku || '';
   document.getElementById('prodName').value = btn.dataset.name || '';
   document.getElementById('prodUnit').value = btn.dataset.unit || 'PCS';
-  document.getElementById('prodSellPrice').value = btn.dataset.sell || '0';
-  document.getElementById('prodBuyPrice').value = btn.dataset.buy || '0';
+  setRibuanInput(document.getElementById('prodSellPrice'), btn.dataset.sell || '0');
+  setRibuanInput(document.getElementById('prodBuyPrice'), btn.dataset.buy || '0');
   document.getElementById('prodModalTitle').textContent = 'Edit Barang: ' + (btn.dataset.name || '');
   document.getElementById('prodSubmitBtn').textContent = 'Update Barang';
   document.getElementById('prodModal').classList.add('open');

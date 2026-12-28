@@ -117,6 +117,16 @@ impl OrderRepo {
             } else {
                 item.product_name = clean_name;
             }
+            if item.unit_cost <= 0
+                && let Some(pid) = item.product_id.as_deref()
+                && let Ok(Some(bp)) =
+                    sqlx::query_scalar::<_, i64>("SELECT buy_price FROM products WHERE id = ?")
+                        .bind(pid)
+                        .fetch_optional(pool)
+                        .await
+            {
+                item.unit_cost = bp.max(0);
+            }
             item.unit_code = unit.clone();
 
             let merge_key = (

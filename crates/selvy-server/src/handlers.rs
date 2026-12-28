@@ -649,6 +649,13 @@ pub async fn orders_page(
 }
 
 pub async fn order_new_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
+    if !user.can_manage_orders() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuat penawaran/order baru",
+        )
+            .into_response();
+    }
     let company = match load_company(&state.pool).await {
         Ok(c) => c,
         Err(resp) => return resp,
@@ -656,9 +663,14 @@ pub async fn order_new_page(AuthUser(user): AuthUser, State(state): State<AppSta
     let customers = CustomerRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
-    let products = CustomerPriceRepo::effective_catalog_for_customer(&state.pool, None)
+    let mut products = CustomerPriceRepo::effective_catalog_for_customer(&state.pool, None)
         .await
         .unwrap_or_default();
+    if !user.can_view_cost_and_profit() {
+        for p in &mut products {
+            p.buy_price = 0;
+        }
+    }
     let products_json = serde_json::to_string(&products).unwrap_or_else(|_| "[]".to_string());
 
     HtmlTemplate(OrderNewTemplate {
@@ -716,7 +728,8 @@ pub async fn order_create_submit(
                 .into_response();
         }
     };
-    let save_custom = form.save_custom_prices.is_some();
+    let save_custom = form.save_custom_prices.is_some() && user.can_manage_pricing();
+    let can_view_cost = user.can_view_cost_and_profit();
     let customer_id_copy = form.customer_id.clone();
 
     let tax_rate_bps = form
@@ -761,7 +774,7 @@ pub async fn order_create_submit(
                 unit_code: r.unit_code,
                 qty: r.qty,
                 unit_price: r.unit_price,
-                unit_cost: r.unit_cost,
+                unit_cost: if can_view_cost { r.unit_cost } else { 0 },
                 item_note: r.item_note,
             })
             .collect(),
@@ -982,10 +995,10 @@ pub async fn order_update_terms(
     Path(id): Path<String>,
     Form(form): Form<UpdateTermsForm>,
 ) -> Response {
-    if !user.can_approve_po() {
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
         return (
             StatusCode::FORBIDDEN,
-            "Role Anda tidak memiliki izin mengubah PPN/DP order",
+            "Hanya Owner yang memiliki izin mengubah PPN/DP order",
         )
             .into_response();
     }
@@ -1100,6 +1113,8 @@ pub async fn order_record_payment(
 
 #[derive(Deserialize)]
 pub struct CancelForm {
+    pub reject_type: Option<String>,
+    pub reason_preset: Option<String>,
     pub reason: Option<String>,
 }
 
@@ -1109,24 +1124,211 @@ pub async fn order_cancel(
     Path(id): Path<String>,
     Form(form): Form<CancelForm>,
 ) -> Response {
-    if !user.can_approve_po() {
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
         return (
             StatusCode::FORBIDDEN,
-            "Role Anda tidak memiliki izin membatalkan order",
+            "Hanya Owner yang memiliki izin menandai penawaran ditolak customer / membatalkan order",
         )
             .into_response();
     }
+    let is_cust_reject = form
+        .reject_type
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case("CUSTOMER_REJECTED"));
+    let preset = form.reason_preset.as_deref().unwrap_or("").trim();
+    let detail = form.reason.as_deref().unwrap_or("").trim();
+    let combined = match (preset.is_empty(), detail.is_empty()) {
+        (false, false) => format!("{preset} — {detail}"),
+        (false, true) => preset.to_string(),
+        (true, false) => detail.to_string(),
+        (true, true) => {
+            if is_cust_reject {
+                "Customer menolak penawaran".to_string()
+            } else {
+                "Dibatalkan oleh Owner".to_string()
+            }
+        }
+    };
+    let final_reason = if is_cust_reject {
+        format!("[DITOLAK CUSTOMER] {combined}")
+    } else {
+        combined
+    };
     match OrderRepo::cancel_order(
         &state.pool,
         &id,
-        form.reason.as_deref().unwrap_or(""),
+        &final_reason,
         Some(&user.id),
         &user.full_name,
     )
     .await
     {
-        Ok(_) => Redirect::to(&format!("/orders/{id}?flash=Order+dibatalkan")).into_response(),
+        Ok(_) => {
+            let msg = if is_cust_reject {
+                "Penawaran+ditandai+DITOLAK+CUSTOMER"
+            } else {
+                "Order+dibatalkan"
+            };
+            Redirect::to(&format!("/orders/{id}?flash={msg}")).into_response()
+        }
         Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct QuotationStatusForm {
+    pub quotation_status: String,
+    pub sent_date: Option<String>,
+    pub reason_preset: Option<String>,
+    pub reason: Option<String>,
+}
+
+pub async fn order_update_quotation_status(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<QuotationStatusForm>,
+) -> Response {
+    let target = form.quotation_status.trim().to_uppercase();
+    let Some(detail) = OrderRepo::get_detail(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Order tidak ditemukan").into_response();
+    };
+    if detail.order.status.has_po() {
+        return Redirect::to(&format!(
+            "/orders/{id}?flash=Order+sudah+menjadi+PO/Invoice"
+        ))
+        .into_response();
+    }
+
+    let is_owner = user.can_approve_quotation() || user.can_manage_settings();
+    let now = Utc::now().to_rfc3339();
+    let sent_date = form
+        .sent_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(today_wita_str);
+
+    match target.as_str() {
+        "QUOTATION_SENT" => {
+            if !user.can_approve_po() && !user.can_manage_orders() {
+                return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+            }
+            if detail.order.status == selvy_domain::OrderStatus::Cancelled && !is_owner {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "Hanya Owner yang dapat mengaktifkan kembali penawaran yang sudah batal",
+                )
+                    .into_response();
+            }
+            let _ = sqlx::query(
+                "UPDATE orders SET status = 'QUOTATION_SENT', quotation_sent_at = COALESCE(quotation_sent_at, ?), updated_at = ? WHERE id = ?",
+            )
+            .bind(&sent_date)
+            .bind(&now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+            let _ = AuditRepo::log(
+                &state.pool,
+                "ORDER",
+                &id,
+                "QUOTATION_STATUS_SENT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "sent_date": sent_date }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/orders/{id}?flash=Status+penawaran+diubah+menjadi+PENAWARAN+TERKIRIM"
+            ))
+            .into_response()
+        }
+        "DRAFT" => {
+            if !user.can_approve_po() && !user.can_manage_orders() {
+                return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+            }
+            if detail.order.status == selvy_domain::OrderStatus::Cancelled && !is_owner {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "Hanya Owner yang dapat mengaktifkan kembali penawaran yang sudah batal",
+                )
+                    .into_response();
+            }
+            let _ = sqlx::query("UPDATE orders SET status = 'DRAFT', updated_at = ? WHERE id = ?")
+                .bind(&now)
+                .bind(&id)
+                .execute(&state.pool)
+                .await;
+            let _ = AuditRepo::log(
+                &state.pool,
+                "ORDER",
+                &id,
+                "QUOTATION_STATUS_DRAFT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({}),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/orders/{id}?flash=Status+penawaran+diubah+menjadi+DRAFT+PROSPEK"
+            ))
+            .into_response()
+        }
+        "CUSTOMER_REJECTED" | "CANCELLED" => {
+            if !is_owner {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "Hanya Owner yang memiliki izin menandai penawaran ditolak customer / dibatalkan",
+                )
+                    .into_response();
+            }
+            let is_cust_reject = target == "CUSTOMER_REJECTED";
+            let preset = form.reason_preset.as_deref().unwrap_or("").trim();
+            let extra = form.reason.as_deref().unwrap_or("").trim();
+            let combined = match (preset.is_empty(), extra.is_empty()) {
+                (false, false) => format!("{preset} — {extra}"),
+                (false, true) => preset.to_string(),
+                (true, false) => extra.to_string(),
+                (true, true) => {
+                    if is_cust_reject {
+                        "Customer menolak penawaran".to_string()
+                    } else {
+                        "Penawaran dibatalkan".to_string()
+                    }
+                }
+            };
+            let final_reason = if is_cust_reject {
+                format!("[DITOLAK CUSTOMER] {combined}")
+            } else {
+                combined
+            };
+            match OrderRepo::cancel_order(
+                &state.pool,
+                &id,
+                &final_reason,
+                Some(&user.id),
+                &user.full_name,
+            )
+            .await
+            {
+                Ok(_) => {
+                    let msg = if is_cust_reject {
+                        "Status+penawaran+diubah+menjadi+DITOLAK+CUSTOMER"
+                    } else {
+                        "Status+penawaran+diubah+menjadi+DIBATALKAN+(CANCEL)"
+                    };
+                    Redirect::to(&format!("/orders/{id}?flash={msg}")).into_response()
+                }
+                Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+            }
+        }
+        _ => Redirect::to(&format!("/orders/{id}?flash=Status+penawaran+tidak+valid"))
+            .into_response(),
     }
 }
 
@@ -1471,10 +1673,10 @@ pub async fn customer_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Response {
-    if !user.can_manage_customers() {
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
         return (
             StatusCode::FORBIDDEN,
-            "Role Anda tidak memiliki izin menghapus customer",
+            "Hanya Owner yang memiliki izin menghapus customer",
         )
             .into_response();
     }
@@ -1556,6 +1758,19 @@ pub async fn product_save(
         )
             .into_response();
     }
+    let buy_price = if user.can_view_cost_and_profit() {
+        f.buy_price
+    } else if let Some(pid) = f.id.as_deref().filter(|s| !s.trim().is_empty()) {
+        sqlx::query_scalar::<_, i64>("SELECT buy_price FROM products WHERE id = ?")
+            .bind(pid)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+    } else {
+        0
+    };
     match ProductRepo::upsert(
         &state.pool,
         f.id.as_deref(),
@@ -1563,7 +1778,7 @@ pub async fn product_save(
         &f.name,
         &f.unit_code,
         f.sell_price,
-        f.buy_price,
+        buy_price,
     )
     .await
     {
@@ -1589,10 +1804,10 @@ pub async fn product_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Response {
-    if !user.can_manage_products() {
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
         return (
             StatusCode::FORBIDDEN,
-            "Role Anda tidak memiliki izin menghapus master barang",
+            "Hanya Owner yang memiliki izin menghapus master barang",
         )
             .into_response();
     }
@@ -1643,6 +1858,14 @@ pub async fn reports_page(
 ) -> Response {
     use sqlx::Row;
 
+    if !user.can_view_reports() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Laporan & Buku Besar",
+        )
+            .into_response();
+    }
+
     let period = resolve_period(
         q.preset.as_deref(),
         q.date_from.as_deref(),
@@ -1652,6 +1875,24 @@ pub async fn reports_page(
         "this_year",
     );
     let mode = q.mode.unwrap_or_else(|| "po".to_string());
+    if matches!(
+        mode.as_str(),
+        "profit_loss" | "balance_sheet" | "trial_balance" | "cashflow"
+    ) && !user.can_view_cost_and_profit()
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin melihat laporan keuangan sensitif (Laba/Rugi, Neraca, Kas)",
+        )
+            .into_response();
+    }
+    if mode == "activity_log" && !user.can_manage_settings() && !user.can_manage_users() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner/Admin Sistem yang dapat membuka Log Aktivitas Audit",
+        )
+            .into_response();
+    }
     let customer_id = q.customer_id.unwrap_or_default();
     let supplier_id = q.supplier_id.unwrap_or_default();
 
@@ -3563,10 +3804,15 @@ pub async fn api_customer_catalog(
     if !user.can_manage_orders() && !user.can_manage_pricing() {
         return (StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
-    let catalog =
+    let mut catalog =
         CustomerPriceRepo::effective_catalog_for_customer(&state.pool, Some(&customer_id))
             .await
             .unwrap_or_default();
+    if !user.can_view_cost_and_profit() {
+        for item in &mut catalog {
+            item.buy_price = 0;
+        }
+    }
     Json(catalog).into_response()
 }
 
@@ -4580,8 +4826,12 @@ pub async fn purchase_cancel(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Response {
-    if !user.can_manage_products() {
-        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner yang memiliki izin membatalkan pembelian",
+        )
+            .into_response();
     }
     match PurchaseRepo::cancel_purchase(&state.pool, &id).await {
         Ok(()) => {
@@ -4642,8 +4892,12 @@ pub async fn supplier_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Response {
-    if !user.can_manage_products() {
-        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner yang memiliki izin menghapus supplier",
+        )
+            .into_response();
     }
     match SupplierRepo::deactivate(&state.pool, &id).await {
         Ok(()) => Redirect::to("/suppliers?flash=Supplier+berhasil+dihapus").into_response(),
@@ -4696,6 +4950,13 @@ pub async fn expenses_page(
     State(state): State<AppState>,
     Query(q): Query<ExpensesQuery>,
 ) -> Response {
+    if !user.can_record_payment() && !user.can_view_cost_and_profit() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Biaya Operasional",
+        )
+            .into_response();
+    }
     let company = match load_company(&state.pool).await {
         Ok(c) => c,
         Err(resp) => return resp,
@@ -4757,8 +5018,12 @@ pub async fn expense_save(
     State(state): State<AppState>,
     Form(f): Form<ExpenseForm>,
 ) -> Response {
-    if !user.can_manage_products() && !user.can_record_payment() {
-        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    if !user.can_record_payment() && !user.can_view_cost_and_profit() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mencatat biaya operasional",
+        )
+            .into_response();
     }
     let input = CreateExpenseInput {
         id: f.id,
@@ -4787,8 +5052,12 @@ pub async fn expense_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Response {
-    if !user.can_manage_products() && !user.can_record_payment() {
-        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    if !user.can_approve_quotation() && !user.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner yang memiliki izin menghapus biaya operasional",
+        )
+            .into_response();
     }
     match ExpenseRepo::delete(&state.pool, &id).await {
         Ok(()) => Redirect::to("/expenses?flash=Biaya+berhasil+dihapus").into_response(),
@@ -4803,6 +5072,13 @@ pub async fn expense_delete(
 // ==================== AKUN PEMBAYARAN & HEADER NOTIFICATIONS ====================
 
 pub async fn accounts_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
+    if !user.can_record_payment() && !user.can_view_cost_and_profit() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Akun Pembayaran & Saldo Bank",
+        )
+            .into_response();
+    }
     let company = match load_company(&state.pool).await {
         Ok(c) => c,
         Err(resp) => return resp,

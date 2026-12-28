@@ -74,23 +74,61 @@
       .sheet { box-shadow: none; padding: 0; border-radius: 0; color: #000000 !important; }
       table.items th, .summary-box .grand td, .summary-box .grand .num { color: #ffffff !important; background: #000000 !important; }
     }
+    .sheet { position: relative; overflow: hidden; }
+    .draft-watermark {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-32deg);
+      font-size: 54px; font-weight: 900; letter-spacing: 0.08em; text-align: center; line-height: 1.15;
+      color: rgba(185, 28, 28, 0.14); pointer-events: none; user-select: none; white-space: nowrap; z-index: 2;
+      border: 6px solid rgba(185, 28, 28, 0.16); padding: 14px 28px; border-radius: 14px;
+    }
+    .draft-banner {
+      background: #fef2f2; border: 2px dashed #b91c1c; color: #991b1b;
+      padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 12.5px; font-weight: 700;
+      text-align: center; position: relative; z-index: 3;
+    }
+    @media print {
+      .draft-watermark { color: rgba(0, 0, 0, 0.14) !important; border-color: rgba(0, 0, 0, 0.18) !important; }
+      .draft-banner { background: #ffffff !important; border: 2px solid #000000 !important; color: #000000 !important; }
+    }
   </style>
 </head>
 <body>
   <div class="toolbar">
     <div>
-      {% if detail.order.approval_status == "APPROVED" %}
+      {% if detail.order.status.as_str() == "CANCELLED" %}
+        <span class="badge b-rej">✕ {{ detail.order.status_display_label() }} — Penawaran Tidak Berlaku</span>
+      {% else if detail.order.approval_status == "APPROVED" %}
         <span class="badge b-ok">✓ Penawaran Resmi Disetujui Owner</span>
       {% else if detail.order.approval_status == "REJECTED" %}
-        <span class="badge b-rej">✕ Penawaran Ditolak / Revisi</span>
+        <span class="badge b-rej">✕ DRAFT DITOLAK / REVISI — Tidak Berlaku Resmi</span>
       {% else %}
-        <span class="badge b-wait">⏳ Menunggu Persetujuan Owner</span>
+        <span class="badge b-wait">⚠ DRAFT — Menunggu ACC Owner (Belum Berlaku Resmi)</span>
       {% endif %}
     </div>
     <button type="button" class="btn" onclick="window.print()">Cetak / Save PDF (A4)</button>
   </div>
 
   <div class="sheet">
+    {% if detail.order.status.as_str() == "CANCELLED" || detail.order.approval_status != "APPROVED" %}
+    <div class="draft-watermark">
+      {% if detail.order.status.as_str() == "CANCELLED" %}
+        {{ detail.order.status_display_label() }}<br><span style="font-size:22px;">PENAWARAN TIDAK BERLAKU</span>
+      {% else if detail.order.approval_status == "REJECTED" %}
+        DITOLAK / REVISI<br><span style="font-size:22px;">BUKAN PENAWARAN RESMI</span>
+      {% else %}
+        DRAFT<br><span style="font-size:22px;">BELUM ACC OWNER</span>
+      {% endif %}
+    </div>
+    <div class="draft-banner">
+      {% if detail.order.status.as_str() == "CANCELLED" %}
+        PERHATIAN: Penawaran ini berstatus {{ detail.order.status_display_label() }} dan sudah TIDAK BERLAKU.
+      {% else if detail.order.approval_status == "REJECTED" %}
+        PERHATIAN: Penawaran ini berstatus DITOLAK / PERLU REVISI oleh Owner dan TIDAK BERLAKU sebagai penawaran resmi.
+      {% else %}
+        PERHATIAN: Dokumen ini masih berstatus DRAFT (BELUM ACC OWNER) — belum berlaku sebagai penawaran resmi maupun dasar penerbitan PO.
+      {% endif %}
+    </div>
+    {% endif %}
     <div class="kop">
       <div style="display:flex;align-items:center;gap:12px;">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="52" height="52" style="flex-shrink:0;" aria-label="Logo PT. SILEM DELAPAN JAYA">
@@ -105,7 +143,9 @@
           <div class="kop-sub">{{ company.address }} • Telp: {{ company.phone }} • Email: {{ company.email }}</div>
         </div>
       </div>
-      <div class="doc-badge">PENAWARAN HARGA</div>
+      <div class="doc-badge">
+        {% if detail.order.approval_status == "APPROVED" %}PENAWARAN HARGA{% else if detail.order.approval_status == "REJECTED" %}DITOLAK / REVISI{% else %}DRAFT PENAWARAN{% endif %}
+      </div>
     </div>
 
     <div class="meta-grid">
@@ -119,8 +159,10 @@
         <div><strong>Tanggal:</strong> {{ company.city }}, {{ doc_date_str }}</div>
         <div><strong>No. Penawaran:</strong> <span class="mono">{{ detail.order.quotation_no }}</span></div>
         <div><strong>Masa Berlaku:</strong> {{ company.quotation_validity_days }} Hari</div>
-        {% if !detail.order.approved_by.is_empty() %}
+        {% if detail.order.approval_status == "APPROVED" && !detail.order.approved_by.is_empty() %}
         <div><strong>Disetujui Oleh:</strong> {{ detail.order.approved_by }}</div>
+        {% else if detail.order.approval_status != "APPROVED" %}
+        <div><strong>Status Dokumen:</strong> <strong>DRAFT (Belum ACC Owner)</strong></div>
         {% endif %}
       </div>
     </div>

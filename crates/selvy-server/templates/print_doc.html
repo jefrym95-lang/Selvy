@@ -96,6 +96,22 @@
       .sheet { width: auto; min-height: auto; box-shadow: none; padding: 0; border-radius: 0; color: #000000 !important; }
       table.items th, .summary-box .grand td, .summary-box .grand .num { color: #ffffff !important; background: #000000 !important; }
     }
+    .sheet { position: relative; overflow: hidden; }
+    .draft-watermark {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-32deg);
+      font-size: 52px; font-weight: 900; letter-spacing: 0.08em; text-align: center; line-height: 1.15;
+      color: rgba(185, 28, 28, 0.14); pointer-events: none; user-select: none; white-space: nowrap; z-index: 2;
+      border: 6px solid rgba(185, 28, 28, 0.16); padding: 14px 28px; border-radius: 14px;
+    }
+    .draft-banner {
+      background: #fef2f2; border: 2px dashed #b91c1c; color: #991b1b;
+      padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 12px; font-weight: 700;
+      text-align: center; position: relative; z-index: 3;
+    }
+    @media print {
+      .draft-watermark { color: rgba(0, 0, 0, 0.14) !important; border-color: rgba(0, 0, 0, 0.18) !important; }
+      .draft-banner { background: #ffffff !important; border: 2px solid #000000 !important; color: #000000 !important; }
+    }
   </style>
 </head>
 <body>
@@ -112,6 +128,18 @@
 
   <div class="sheet-wrap">
     <div class="sheet">
+      {% if doc_kind == "QUOTATION" && detail.order.approval_status != "APPROVED" %}
+      <div class="draft-watermark">
+        {% if detail.order.approval_status == "REJECTED" %}DITOLAK / REVISI<br><span style="font-size:20px;">BUKAN PENAWARAN RESMI</span>{% else %}DRAFT<br><span style="font-size:20px;">BELUM ACC OWNER</span>{% endif %}
+      </div>
+      <div class="draft-banner">
+        {% if detail.order.approval_status == "REJECTED" %}
+          PERHATIAN: Penawaran ini DITOLAK / PERLU REVISI oleh Owner — tidak berlaku resmi.
+        {% else %}
+          PERHATIAN: Dokumen ini masih berstatus DRAFT (BELUM ACC OWNER) — belum berlaku sebagai penawaran resmi.
+        {% endif %}
+      </div>
+      {% endif %}
       {% if company.print_show_letterhead %}
       <div class="kop">
         <div style="display:flex;align-items:center;gap:12px;">
@@ -128,13 +156,13 @@
           </div>
         </div>
         <div class="doc-badge">
-          {% if doc_kind == "QUOTATION" %}PENAWARAN{% else if doc_kind == "DELIVERY" %}SURAT JALAN{% else %}INVOICE{% endif %}
+          {% if doc_kind == "QUOTATION" %}{% if detail.order.approval_status == "APPROVED" %}PENAWARAN{% else %}DRAFT PENAWARAN{% endif %}{% else if doc_kind == "DELIVERY" %}SURAT JALAN{% else %}INVOICE{% endif %}
         </div>
       </div>
       {% else %}
       <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
         <div class="doc-badge">
-          {% if doc_kind == "QUOTATION" %}PENAWARAN{% else if doc_kind == "DELIVERY" %}SURAT JALAN{% else %}INVOICE{% endif %}
+          {% if doc_kind == "QUOTATION" %}{% if detail.order.approval_status == "APPROVED" %}PENAWARAN{% else %}DRAFT PENAWARAN{% endif %}{% else if doc_kind == "DELIVERY" %}SURAT JALAN{% else %}INVOICE{% endif %}
         </div>
       </div>
       {% endif %}

@@ -163,7 +163,7 @@
       </div>
       <div style="margin-bottom:10px;"><label>Deskripsi Pengeluaran *</label><input type="text" name="description" id="expDesc" required placeholder="Contoh: BBM & Ongkos Kirim ke Site"></div>
       <div class="form-row">
-        <div><label>Nominal (Rp) *</label><input type="number" min="1" name="amount" id="expAmt" required></div>
+        <div><label>Nominal (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" data-min="1" name="amount" id="expAmt" required></div>
         <div>
           <label>Metode Pembayaran</label>
           <select name="payment_method" id="expMethod">
@@ -196,7 +196,7 @@ function editExpense(btn) {
   document.getElementById('expDate').value = btn.dataset.date || '{{ today }}';
   document.getElementById('expCat').value = btn.dataset.cat || 'Operasional Umum';
   document.getElementById('expDesc').value = btn.dataset.desc || '';
-  document.getElementById('expAmt').value = btn.dataset.amt || '0';
+  setRibuanInput(document.getElementById('expAmt'), btn.dataset.amt || '0');
   document.getElementById('expMethod').value = btn.dataset.method || 'TRANSFER';
   document.getElementById('expRef').value = btn.dataset.ref || '';
   document.getElementById('expNotes').value = btn.dataset.notes || '';

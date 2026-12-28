@@ -16,7 +16,7 @@
       <button type="submit" class="btn" style="background:var(--ok);">✓ Tandai Barang Diterima (Update HPP)</button>
     </form>
     {% endif %}
-    {% if detail.purchase.status != "CANCELLED" && detail.purchase.paid_amount == 0 && user.can_manage_products() %}
+    {% if detail.purchase.status != "CANCELLED" && detail.purchase.paid_amount == 0 && (user.can_approve_quotation() || user.can_manage_settings()) %}
     <form method="post" action="/purchases/{{ detail.purchase.id }}/cancel" style="display:inline;" onsubmit="return confirm('Batalkan pembelian {{ detail.purchase.purchase_no }}?');">
       <button type="submit" class="btn btn-danger">Batalkan</button>
     </form>
@@ -99,7 +99,7 @@
     <form method="post" action="/purchases/{{ detail.purchase.id }}/payments">
       <div class="form-row">
         <div><label>Tanggal Bayar *</label><input type="date" name="payment_date" value="{{ today }}" required></div>
-        <div><label>Nominal Bayar (Rp) *</label><input type="number" name="amount" min="1" value="{{ detail.purchase.remaining_amount }}" required></div>
+        <div><label>Nominal Bayar (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" data-min="1" name="amount" value="{{ detail.purchase.remaining_amount }}" required></div>
         <div>
           <label>Metode</label>
           <select name="method">

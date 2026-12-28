@@ -263,6 +263,20 @@ pub struct Order {
     pub updated_at: String,
 }
 
+impl Order {
+    pub fn is_customer_rejected(&self) -> bool {
+        self.status == OrderStatus::Cancelled && self.notes.contains("[DITOLAK CUSTOMER]")
+    }
+
+    pub fn status_display_label(&self) -> &'static str {
+        if self.is_customer_rejected() {
+            "Ditolak Customer"
+        } else {
+            self.status.label_id()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderItem {
     pub id: String,

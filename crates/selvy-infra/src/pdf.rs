@@ -141,7 +141,25 @@ pub fn generate_quotation_pdf(
     let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold)?;
     let mut layer = doc.get_page(page1).get_layer(layer1);
 
-    let mut y = draw_header(&layer, &font_bold, &font_reg, company, "SURAT PENAWARAN");
+    let is_approved = detail.order.approval_status == "APPROVED";
+    let pdf_title = if is_approved {
+        "SURAT PENAWARAN"
+    } else if detail.order.approval_status == "REJECTED" {
+        "DITOLAK / REVISI"
+    } else {
+        "DRAFT PENAWARAN"
+    };
+    let mut y = draw_header(&layer, &font_bold, &font_reg, company, pdf_title);
+
+    if !is_approved {
+        let notice = if detail.order.approval_status == "REJECTED" {
+            "[DITOLAK / REVISI] Penawaran ini ditolak Owner dan TIDAK BERLAKU resmi."
+        } else {
+            "[DRAFT - BELUM ACC OWNER] Belum disetujui Owner, tidak berlaku sebagai penawaran resmi."
+        };
+        layer.use_text(notice, 8.5, Mm(MARGIN_L), Mm(y), &font_bold);
+        y -= 5.5;
+    }
 
     // Document meta
     layer.use_text(

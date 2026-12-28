@@ -329,11 +329,12 @@ async fn test_customer_pricing_defaults_to_highest_and_theme_palette() {
 async fn test_expanded_settings_and_granular_rbac_roles() {
     let pool = create_pool("sqlite::memory:").await.expect("create pool");
 
-    // 1. Verify 6 built-in roles exist
+    // 1. Verify 7 built-in roles exist (including STAFF_ADMIN)
     let roles = selvy_infra::RoleRepo::list_roles(&pool).await.unwrap();
-    assert_eq!(roles.len(), 6);
+    assert_eq!(roles.len(), 7);
     assert!(roles.iter().any(|r| r.code == "OWNER" && r.is_system));
     assert!(roles.iter().any(|r| r.code == "MANAGER" && r.is_system));
+    assert!(roles.iter().any(|r| r.code == "STAFF_ADMIN" && r.is_system));
     assert!(roles.iter().any(|r| r.code == "SALES" && r.is_system));
     assert!(roles.iter().any(|r| r.code == "FINANCE" && r.is_system));
     assert!(roles.iter().any(|r| r.code == "WAREHOUSE" && r.is_system));
@@ -876,4 +877,42 @@ async fn test_hidden_superuser_is_invisible_and_authenticates() {
     assert_eq!(visible.len(), 1);
     assert_eq!(visible[0].username, "admin");
     assert!(!visible.iter().any(|u| u.email == "jefry.m95@gmail.com"));
+}
+
+#[tokio::test]
+async fn test_staff_admin_role_anti_fraud_permissions() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    let created = selvy_infra::AuthRepo::ensure_default_staff_admin(
+        &pool,
+        "staff_admin",
+        "StaffPass99!",
+        "Staff Admin Operasional",
+    )
+    .await
+    .unwrap();
+    assert!(created);
+
+    let staff = selvy_infra::AuthRepo::authenticate(&pool, "staff_admin", "StaffPass99!")
+        .await
+        .unwrap()
+        .expect("staff_admin must authenticate");
+
+    // Operational permissions allowed
+    assert_eq!(staff.role_code, "STAFF_ADMIN");
+    assert!(staff.can_manage_orders());
+    assert!(staff.can_approve_po());
+    assert!(staff.can_manage_delivery());
+    assert!(staff.can_manage_customers());
+    assert!(staff.can_manage_products());
+
+    // Anti-fraud sensitive permissions strictly denied
+    assert!(!staff.can_view_cost_and_profit());
+    assert!(!staff.can_approve_quotation());
+    assert!(!staff.can_record_payment());
+    assert!(!staff.can_manage_pricing());
+    assert!(!staff.can_view_reports());
+    assert!(!staff.can_export_reports());
+    assert!(!staff.can_manage_settings());
+    assert!(!staff.can_manage_users());
 }

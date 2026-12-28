@@ -72,15 +72,17 @@
             <div class="row-actions">
               <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
               <div class="row-menu">
-                <a href="/reports?mode=contact_ledger&supplier_id={{ s.id }}">Buku Besar Supplier</a>
+                {% if user.can_view_reports() %}<a href="/reports?mode=contact_ledger&supplier_id={{ s.id }}">Buku Besar Supplier</a>{% endif %}
                 <button type="button"
                   data-id="{{ s.id }}" data-code="{{ s.code }}" data-name="{{ s.name }}"
                   data-phone="{{ s.phone }}" data-city="{{ s.city }}" data-address="{{ s.address }}"
                   data-pic="{{ s.pic_name }}" data-notes="{{ s.notes }}"
                   onclick="editSupplier(this)">Edit Supplier</button>
+                {% if user.can_approve_quotation() || user.can_manage_settings() %}
                 <form method="post" action="/suppliers/{{ s.id }}/delete" onsubmit="return confirm('Hapus supplier {{ s.name }}?');">
                   <button type="submit" class="rm-danger">Hapus Supplier</button>
                 </form>
+                {% endif %}
               </div>
             </div>
           </td>

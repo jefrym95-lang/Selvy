@@ -8,17 +8,53 @@
       {{ detail.order.customer_code }} — <strong>{{ detail.order.customer_name }}</strong> | Tgl Order: {{ detail.order.order_date }}
     </div>
   </div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-    <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openWaFromHref('{{ wa_quotation_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Penawaran')">Kirim WA Penawaran</button>
-    <a href="/orders/{{ detail.order.id }}/pdf/quotation" target="_blank" class="btn btn-secondary btn-sm">PDF Penawaran</a>
-    <a href="/orders/{{ detail.order.id }}/print/quotation" target="_blank" class="btn btn-secondary btn-sm">Print Penawaran</a>
+  <div class="doc-actions-bar">
+    <div class="doc-group">
+      <span class="doc-group-label">Penawaran</span>
+      <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_quotation_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Penawaran')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        WA
+      </button>
+      <a href="/orders/{{ detail.order.id }}/pdf/quotation" target="_blank" class="btn-doc btn-doc-pdf">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        PDF
+      </a>
+      <a href="/orders/{{ detail.order.id }}/print/quotation" target="_blank" class="btn-doc btn-doc-print">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        Print
+      </a>
+    </div>
     {% if detail.order.status.has_po() %}
-    <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openWaFromHref('{{ wa_delivery_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Surat Jalan (DO)')">Kirim WA DO / SJ</button>
-    <a href="/orders/{{ detail.order.id }}/pdf/delivery" target="_blank" class="btn btn-accent btn-sm">PDF Surat Jalan</a>
-    <a href="/orders/{{ detail.order.id }}/print/delivery" target="_blank" class="btn btn-secondary btn-sm">Print SJ</a>
-    <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openWaFromHref('{{ wa_invoice_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Invoice')">Kirim WA Invoice</button>
-    <a href="/orders/{{ detail.order.id }}/pdf/invoice" target="_blank" class="btn btn-sm">PDF Invoice</a>
-    <a href="/orders/{{ detail.order.id }}/print/invoice" target="_blank" class="btn btn-secondary btn-sm">Print Invoice</a>
+    <div class="doc-group">
+      <span class="doc-group-label">Surat Jalan</span>
+      <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_delivery_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Surat Jalan (DO)')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        WA
+      </button>
+      <a href="/orders/{{ detail.order.id }}/pdf/delivery" target="_blank" class="btn-doc btn-doc-pdf">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        PDF
+      </a>
+      <a href="/orders/{{ detail.order.id }}/print/delivery" target="_blank" class="btn-doc btn-doc-print">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        Print
+      </a>
+    </div>
+    <div class="doc-group">
+      <span class="doc-group-label">Invoice</span>
+      <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_invoice_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Invoice')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        WA
+      </button>
+      <a href="/orders/{{ detail.order.id }}/pdf/invoice" target="_blank" class="btn-doc btn-doc-pdf">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        PDF
+      </a>
+      <a href="/orders/{{ detail.order.id }}/print/invoice" target="_blank" class="btn-doc btn-doc-print">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        Print
+      </a>
+    </div>
     {% endif %}
   </div>
 </div>
@@ -76,7 +112,9 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
 <div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">
     <div class="kpi-label">Status Alur</div>
-    <div style="margin-top:8px;"><span class="badge b-sent" style="font-size:12.5px;">{{ detail.order.status.label_id() }}</span></div>
+    <div style="margin-top:8px;">
+      <span class="badge {% if detail.order.status.as_str() == "CANCELLED" %}b-cancel{% else if detail.order.status.as_str() == "PAID" %}b-paid{% else if detail.order.status.as_str() == "PO_RECEIVED" %}b-po{% else %}b-sent{% endif %}" style="font-size:12.5px;">{{ detail.order.status_display_label() }}</span>
+    </div>
     <div class="kpi-sub mono" style="margin-top:6px;">PO: {{ detail.order.po_number }}</div>
   </div>
   <div class="kpi-card">
@@ -111,14 +149,67 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
       No Surat Jalan: <strong>{{ detail.order.do_no.as_deref().unwrap_or("Belum terbit (menunggu PO)") }}</strong>
     </div>
 
-    {% if detail.order.status.as_str() == "DRAFT" %}
-    <form method="post" action="/orders/{{ detail.order.id }}/send-quotation" style="margin-bottom:14px;padding:12px;background:#f8fafc;border-radius:8px;">
-      <h3>1. Kirim Surat Penawaran</h3>
+    {% if detail.order.status.as_str() == "CANCELLED" %}
+    <div style="margin-bottom:14px;padding:12px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#991b1b;">
+      <strong>Status: {{ detail.order.status_display_label() }}</strong>
+      {% if !detail.order.notes.is_empty() %}
+      <div style="font-size:12.5px;margin-top:6px;">Catatan / Alasan: {{ detail.order.notes }}</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if !detail.order.status.has_po() %}
+    <form method="post" action="/orders/{{ detail.order.id }}/quotation-status" style="margin-bottom:14px;padding:12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+      <h3>1. Status Penawaran</h3>
       <div class="form-row">
-        <div><label>Tanggal Kirim</label><input type="date" name="sent_date" value="{{ today }}" required></div>
+        <div>
+          <label>Status Penawaran</label>
+          <select name="quotation_status" id="quoteStatusSel" onchange="toggleQuoteStatusFields()">
+            <option value="DRAFT" {% if detail.order.status.as_str() == "DRAFT" %}selected{% endif %}>Draft Prospek</option>
+            <option value="QUOTATION_SENT" {% if detail.order.status.as_str() == "QUOTATION_SENT" %}selected{% endif %}>Penawaran Terkirim</option>
+            {% if user.can_approve_quotation() || user.can_manage_settings() %}
+            <option value="CUSTOMER_REJECTED" {% if detail.order.is_customer_rejected() %}selected{% endif %}>Ditolak Customer (Lost Deal)</option>
+            <option value="CANCELLED" {% if detail.order.status.as_str() == "CANCELLED" && !detail.order.is_customer_rejected() %}selected{% endif %}>Dibatalkan (Cancel)</option>
+            {% endif %}
+          </select>
+        </div>
+        <div id="quoteSentDateWrap">
+          <label>Tanggal Kirim Penawaran</label>
+          <input type="date" name="sent_date" value="{{ detail.order.quotation_sent_at.as_deref().unwrap_or(today.as_str()) }}">
+        </div>
       </div>
-      <button type="submit" class="btn btn-accent btn-sm">Tandai Penawaran SUDAH KIRIM</button>
+      <div id="quoteRejectWrap" style="display:none;margin-bottom:10px;padding:10px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;">
+        <div class="form-row" style="margin-bottom:0;">
+          <div id="quoteReasonPresetWrap">
+            <label>Alasan Penolakan / Batal</label>
+            <select name="reason_preset">
+              <option value="Harga tidak cocok / Kalah tender">Harga tidak cocok / Kalah tender</option>
+              <option value="Customer memilih kompetitor lain">Customer memilih kompetitor lain</option>
+              <option value="Proyek ditunda / dibatalkan customer">Proyek ditunda / dibatalkan customer</option>
+              <option value="Spesifikasi / stok tidak sesuai">Spesifikasi / stok tidak sesuai</option>
+              <option value="Alasan lainnya">Alasan lainnya</option>
+            </select>
+          </div>
+          <div>
+            <label>Catatan Tambahan</label>
+            <input type="text" name="reason" placeholder="Contoh: Minta diskon / pindah vendor...">
+          </div>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-accent btn-sm">Simpan Status Penawaran</button>
     </form>
+    <script>
+      function toggleQuoteStatusFields() {
+        var sel = document.getElementById('quoteStatusSel');
+        if (!sel) return;
+        var v = sel.value;
+        var sentW = document.getElementById('quoteSentDateWrap');
+        var rejW = document.getElementById('quoteRejectWrap');
+        if (sentW) sentW.style.display = (v === 'QUOTATION_SENT') ? '' : 'none';
+        if (rejW) rejW.style.display = (v === 'CUSTOMER_REJECTED' || v === 'CANCELLED') ? '' : 'none';
+      }
+      toggleQuoteStatusFields();
+    </script>
     {% endif %}
 
     {% if detail.order.status.as_str() == "DRAFT" || detail.order.status.as_str() == "QUOTATION_SENT" %}
@@ -145,16 +236,27 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     </form>
     {% endif %}
 
-    {% if detail.order.status.as_str() != "CANCELLED" %}
-    <form method="post" action="/orders/{{ detail.order.id }}/terms" style="padding:12px;background:#f8fafc;border-radius:8px;">
+    {% if detail.order.status.as_str() != "CANCELLED" && (user.can_approve_quotation() || user.can_manage_settings()) %}
+    <form method="post" action="/orders/{{ detail.order.id }}/terms" style="margin-bottom:14px;padding:12px;background:#f8fafc;border-radius:8px;">
       <h3>Ubah Pengaturan PPN &amp; DP Order Ini</h3>
       <div class="form-row">
         <div><label>PPN (%)</label><input type="number" step="0.1" min="0" max="100" name="tax_percent" value="{{ current_tax_pct }}"></div>
         <div><label>DP (%)</label><input type="number" step="0.1" min="0" max="100" name="dp_percent" value="{{ current_dp_pct }}"></div>
-        <div><label>Atau DP Tetap (Rp)</label><input type="number" min="0" name="explicit_dp_amount" value="0"></div>
+        <div><label>Atau DP Tetap (Rp)</label><input type="text" inputmode="numeric" data-ribuan="1" name="explicit_dp_amount" value="0"></div>
       </div>
       <div style="margin-bottom:8px;"><label>Catatan</label><input type="text" name="notes" value="{{ detail.order.notes }}"></div>
       <button type="submit" class="btn btn-secondary btn-sm">Perbarui PPN &amp; DP</button>
+    </form>
+    {% endif %}
+
+    {% if detail.order.status.has_po() && detail.order.paid_amount == 0 && (user.can_approve_quotation() || user.can_manage_settings()) %}
+    <form method="post" action="/orders/{{ detail.order.id }}/cancel" style="padding:12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;" onsubmit="return confirm('Yakin ingin membatalkan order ini?');">
+      <h3 style="color:#991b1b;">Batalkan Order (Belum Ada Pembayaran)</h3>
+      <div style="margin-bottom:8px;">
+        <label>Alasan Pembatalan *</label>
+        <input type="text" name="reason" required placeholder="Wajib isi alasan pembatalan untuk Audit Log...">
+      </div>
+      <button type="submit" class="btn btn-danger btn-sm">Batalkan Order</button>
     </form>
     {% endif %}
   </div>
@@ -175,7 +277,7 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
             <option value="PELUNASAN">PELUNASAN SISA</option>
           </select>
         </div>
-        <div><label>Nominal (Rp) *</label><input type="number" min="1" name="amount" value="{{ detail.order.remaining_amount }}" required></div>
+        <div><label>Nominal (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" data-min="1" name="amount" value="{{ detail.order.remaining_amount }}" required></div>
       </div>
       <div class="form-row">
         <div>

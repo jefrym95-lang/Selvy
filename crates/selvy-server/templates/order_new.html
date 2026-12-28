@@ -36,7 +36,7 @@
       </div>
       <div>
         <label>Atau DP Nominal Tetap (Rp, Opsional)</label>
-        <input type="number" min="0" name="explicit_dp_amount" id="explicitDp" value="0" oninput="recalc()">
+        <input type="text" inputmode="numeric" data-ribuan="1" name="explicit_dp_amount" id="explicitDp" value="0" oninput="recalc()">
       </div>
     </div>
     <div class="form-row" style="margin-bottom:0;">
@@ -68,7 +68,7 @@
             <th style="width:85px;">Qty</th>
             <th style="width:95px;">Unit</th>
             <th style="width:170px;">Harga Jual (Rp)</th>
-            <th style="width:140px;">Harga Beli / HPP</th>
+            {% if user.can_view_cost_and_profit() %}<th style="width:140px;">Harga Beli / HPP</th>{% endif %}
             <th class="num" style="width:140px;">Subtotal</th>
             <th style="width:50px;"></th>
           </tr>
@@ -77,12 +77,14 @@
       </table>
     </div>
 
+    {% if user.can_manage_pricing() %}
     <div style="margin-top:14px;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
       <input type="checkbox" id="saveCustomPrices" name="save_custom_prices" value="1" style="width:auto;min-height:auto;">
       <label for="saveCustomPrices" style="margin:0;font-weight:600;color:var(--text);cursor:pointer;">
         Simpan harga jual barang di atas sebagai <strong>Harga Khusus Customer</strong> ini untuk transaksi berikutnya
       </label>
     </div>
+    {% endif %}
 
     <div style="max-width:360px;margin-left:auto;margin-top:16px;font-size:13px;">
       <div style="display:flex;justify-content:space-between;padding:4px 0;">
@@ -162,8 +164,8 @@ function applyProductToRow(tr, p) {
   tr.querySelector('.f-pid').value = p.product_id || '';
   tr.querySelector('.f-name').value = p.name || '';
   tr.querySelector('.f-unit').value = p.unit_code || 'PCS';
-  tr.querySelector('.f-price').value = p.effective_price || 0;
-  tr.querySelector('.f-cost').value = p.buy_price || 0;
+  setRibuanInput(tr.querySelector('.f-price'), p.effective_price || 0);
+  setRibuanInput(tr.querySelector('.f-cost'), p.buy_price || 0);
   const tag = tr.querySelector('.f-price-tag');
   if (tag) {
     if (p.is_custom_price) {
@@ -263,13 +265,14 @@ function addRow(prefill) {
     <td><input type="number" step="0.01" min="0.01" class="f-qty" value="1" oninput="recalc()"></td>
     <td><input type="text" class="f-unit" value="PCS"></td>
     <td>
-      <input type="number" min="0" class="f-price" value="0" oninput="recalc()">
+      <input type="text" inputmode="numeric" data-ribuan="1" class="f-price" value="0" oninput="recalc()">
       <div class="f-price-tag"></div>
     </td>
-    <td><input type="number" min="0" class="f-cost" value="0" oninput="recalc()"></td>
+    {% if user.can_view_cost_and_profit() %}<td><input type="text" inputmode="numeric" data-ribuan="1" class="f-cost" value="0" oninput="recalc()"></td>{% else %}<input type="hidden" class="f-cost" value="0">{% endif %}
     <td class="num f-total">Rp0</td>
     <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this)">×</button></td>
   `;
+  initRibuanInputs(tr);
   const inp = tr.querySelector('.f-name');
   inp.addEventListener('focus', () => { comboActiveIdx = -1; renderDropdown(inp); });
   inp.addEventListener('input', () => {
@@ -320,14 +323,14 @@ function recalc() {
   let sub = 0;
   document.querySelectorAll('#itemsBody tr').forEach(tr => {
     const qty = parseFloat(tr.querySelector('.f-qty').value) || 0;
-    const price = parseInt(tr.querySelector('.f-price').value) || 0;
+    const price = parseRibuan(tr.querySelector('.f-price').value);
     const line = Math.round(qty * price);
     sub += line;
     tr.querySelector('.f-total').textContent = fmtIdr(line);
   });
   const taxPct = parseFloat(document.getElementById('taxPercent').value) || 0;
   const dpPct = parseFloat(document.getElementById('dpPercent').value) || 0;
-  const expDp = parseInt(document.getElementById('explicitDp').value) || 0;
+  const expDp = parseRibuan(document.getElementById('explicitDp').value);
   const tax = Math.round(sub * taxPct / 100);
   const grand = sub + tax;
   const dp = expDp > 0 ? Math.min(expDp, grand) : Math.round(grand * dpPct / 100);
@@ -348,8 +351,8 @@ document.getElementById('orderForm').addEventListener('submit', function(e) {
       product_name: name,
       unit_code: tr.querySelector('.f-unit').value.trim() || 'PCS',
       qty: parseFloat(tr.querySelector('.f-qty').value) || 1,
-      unit_price: parseInt(tr.querySelector('.f-price').value) || 0,
-      unit_cost: parseInt(tr.querySelector('.f-cost').value) || 0,
+      unit_price: parseRibuan(tr.querySelector('.f-price').value),
+      unit_cost: parseRibuan(tr.querySelector('.f-cost').value),
       item_note: ''
     });
   });
