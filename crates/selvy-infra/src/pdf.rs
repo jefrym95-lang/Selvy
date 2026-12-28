@@ -67,7 +67,7 @@ fn format_qty(qty: f64) -> String {
 
 fn draw_hline(layer: &PdfLayerReference, x1: f32, x2: f32, y: f32, thickness: f32) {
     layer.set_outline_thickness(thickness);
-    layer.set_outline_color(Color::Rgb(Rgb::new(0.15, 0.23, 0.35, None)));
+    layer.set_outline_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
     let line = Line {
         points: vec![
             (Point::new(Mm(x1), Mm(y)), false),
@@ -85,7 +85,7 @@ fn draw_header(
     company: &CompanySettings,
     doc_title: &str,
 ) -> f32 {
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.06, 0.14, 0.28, None)));
+    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
     layer.use_text(
         sanitize_ascii(&company.company_name),
         15.0,
@@ -93,7 +93,7 @@ fn draw_header(
         Mm(280.0),
         bold,
     );
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.25, 0.28, 0.34, None)));
+    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
     layer.use_text(
         sanitize_ascii(&company.business_desc),
         8.5,
@@ -114,9 +114,9 @@ fn draw_header(
     draw_hline(layer, MARGIN_L, MARGIN_R, 267.5, 1.4);
     draw_hline(layer, MARGIN_L, MARGIN_R, 266.5, 0.4);
 
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.06, 0.14, 0.28, None)));
+    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
     layer.use_text(doc_title, 13.0, Mm(MARGIN_L), Mm(258.5), bold);
-    layer.set_fill_color(Color::Rgb(Rgb::new(0.1, 0.1, 0.1, None)));
+    layer.set_fill_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
     252.0
 }
 

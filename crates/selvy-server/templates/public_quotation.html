@@ -12,10 +12,10 @@
     * { box-sizing: border-box; }
     body {
       font-family: "Inter", Arial, Helvetica, sans-serif;
-      color: #0f172a; font-size: 13px; line-height: 1.5;
+      color: #000000; font-size: 13px; line-height: 1.5;
       margin: 0; padding: 18px 12px; background: #f1f5f9;
     }
-    .mono { font-family: "JetBrains Mono", monospace; font-size: 12px; }
+    .mono { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #000000; }
     .toolbar {
       max-width: 210mm; margin: 0 auto 12px;
       display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -33,39 +33,46 @@
     .b-wait { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
     .b-rej { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
     .sheet {
-      max-width: 210mm; margin: 0 auto; background: #fff;
-      padding: 24px 26px; border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.09);
+      max-width: 210mm; margin: 0 auto; background: #fff; color: #000000;
+      padding: 24px 26px; border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.09);
     }
     .kop {
       display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
-      border-bottom: 3px double #0f172a; padding-bottom: 12px; margin-bottom: 16px;
+      border-bottom: 3px double #000000; padding-bottom: 12px; margin-bottom: 16px;
     }
-    .kop-name { font-family: "Plus Jakarta Sans", sans-serif; font-size: 19px; font-weight: 800; }
-    .kop-sub { font-size: 11.5px; color: #475569; margin-top: 2px; }
+    .kop-name { font-family: "Plus Jakarta Sans", sans-serif; font-size: 19px; font-weight: 800; color: #000000; }
+    .kop-sub { font-size: 11.5px; color: #000000; margin-top: 2px; }
     .doc-badge {
-      font-family: "Plus Jakarta Sans", sans-serif; font-size: 12.5px; font-weight: 800;
-      letter-spacing: 0.08em; padding: 6px 12px; border: 1.5px solid #0f172a; border-radius: 4px;
+      font-family: "Plus Jakarta Sans", sans-serif; font-size: 12.5px; font-weight: 800; color: #000000;
+      letter-spacing: 0.08em; padding: 6px 12px; border: 1.5px solid #000000; border-radius: 4px;
     }
     .meta-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;
-      margin-bottom: 16px; padding: 12px 14px; background: #f8fafc;
-      border: 1px solid #e2e8f0; border-radius: 8px; font-size: 12.5px;
+      margin-bottom: 16px; padding: 12px 14px; background: #ffffff; color: #000000;
+      border: 1px solid #000000; border-radius: 8px; font-size: 12.5px;
     }
     .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    table.items { width: 100%; border-collapse: collapse; margin: 12px 0; }
-    table.items th, table.items td { border: 1px solid #cbd5e1; padding: 8px 9px; }
-    table.items th { background: #0f172a; color: #fff; font-size: 11.5px; text-transform: uppercase; text-align: left; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.items { width: 100%; border-collapse: collapse; margin: 12px 0; color: #000000; }
+    table.items th, table.items td { border: 1px solid #000000; padding: 8px 9px; }
+    table.items td { color: #000000; }
+    table.items th { background: #000000; color: #ffffff; font-size: 11.5px; text-transform: uppercase; text-align: left; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: #000000; }
     .center { text-align: center; }
-    .summary-box { width: 100%; max-width: 330px; margin-left: auto; margin-top: 12px; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; }
+    .summary-box { width: 100%; max-width: 330px; margin-left: auto; margin-top: 12px; border: 1px solid #000000; border-radius: 6px; overflow: hidden; }
     .summary-box table { width: 100%; border-collapse: collapse; }
-    .summary-box td { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; }
+    .summary-box td { padding: 7px 10px; border-bottom: 1px solid #000000; font-size: 12.5px; color: #000000; }
     .summary-box tr:last-child td { border-bottom: none; }
-    .summary-box .grand td { background: #0f172a; color: #fff; font-weight: 700; font-size: 13.5px; }
+    .summary-box .grand td { background: #000000; color: #ffffff; font-weight: 700; font-size: 13.5px; }
+    .summary-box .grand .num { color: #ffffff; }
     @media print {
-      body { background: #fff; padding: 0; }
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      body { background: #fff; padding: 0; color: #000000 !important; }
       .toolbar { display: none !important; }
-      .sheet { box-shadow: none; padding: 0; border-radius: 0; }
+      .sheet { box-shadow: none; padding: 0; border-radius: 0; color: #000000 !important; }
+      table.items th, .summary-box .grand td, .summary-box .grand .num { color: #ffffff !important; background: #000000 !important; }
     }
   </style>
 </head>
@@ -103,9 +110,9 @@
 
     <div class="meta-grid">
       <div>
-        <div style="font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">Kepada Yth:</div>
+        <div style="font-size:11px;color:#000000;font-weight:700;text-transform:uppercase;margin-bottom:4px;">Kepada Yth:</div>
         <div style="font-weight:700;font-size:14px;">{{ detail.order.customer_name }}</div>
-        {% if !detail.order.customer_address.is_empty() %}<div style="color:#475569;">{{ detail.order.customer_address }}</div>{% endif %}
+        {% if !detail.order.customer_address.is_empty() %}<div style="color:#000000;">{{ detail.order.customer_address }}</div>{% endif %}
         <div>Di - {% if detail.order.customer_city.is_empty() %}Tempat{% else %}{{ detail.order.customer_city }}{% endif %}</div>
       </div>
       <div>
@@ -138,7 +145,7 @@
             <td class="center">{{ it.line_no }}</td>
             <td>
               <div>{{ it.product_name_snapshot }}</div>
-              {% if !it.item_note.is_empty() %}<div style="font-size:11px;color:#64748b;">{{ it.item_note }}</div>{% endif %}
+              {% if !it.item_note.is_empty() %}<div style="font-size:11px;color:#000000;">{{ it.item_note }}</div>{% endif %}
             </td>
             <td class="center">{{ it.qty|qty_fmt }}</td>
             <td class="center">{{ it.unit_snapshot }}</td>
@@ -165,7 +172,7 @@
 
     <p style="margin:16px 0 6px;">Untuk konfirmasi persetujuan atau penerbitan PO, silakan hubungi <strong>{{ company.phone }} ({{ company.signatory_name }})</strong>. Terima kasih atas perhatian dan kerjasamanya.</p>
     {% if !company.quotation_notes.is_empty() %}
-    <div style="font-size:11.5px;color:#64748b;margin-top:6px;"><em>Catatan: {{ company.quotation_notes }}</em></div>
+    <div style="font-size:11.5px;color:#000000;margin-top:6px;"><em>Catatan: {{ company.quotation_notes }}</em></div>
     {% endif %}
   </div>
 </body>
