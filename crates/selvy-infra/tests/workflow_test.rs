@@ -840,3 +840,40 @@ async fn test_customer_product_crud_and_purchase_lifecycle() {
         .unwrap();
     assert!(prods_after.is_empty());
 }
+
+#[tokio::test]
+async fn test_hidden_superuser_is_invisible_and_authenticates() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    // Seed hidden superuser first, then ensure_default_owner still creates admin
+    let created_su = selvy_infra::AuthRepo::ensure_hidden_superuser(
+        &pool,
+        "jefry.m95@gmail.com",
+        "SuperSecret99!",
+        "Jefri (Support)",
+    )
+    .await
+    .unwrap();
+    assert!(created_su);
+
+    let created_admin =
+        selvy_infra::AuthRepo::ensure_default_owner(&pool, "admin", "AdminPass99!", "Admin")
+            .await
+            .unwrap();
+    assert!(created_admin);
+
+    // Hidden superuser can log in via email and has OWNER privileges
+    let su = selvy_infra::AuthRepo::authenticate(&pool, "jefry.m95@gmail.com", "SuperSecret99!")
+        .await
+        .unwrap()
+        .expect("Hidden superuser must authenticate");
+    assert_eq!(su.role_code, "OWNER");
+    assert!(su.has_perm("users.manage"));
+    assert!(su.has_perm("settings.manage"));
+
+    // Hidden superuser is NOT listed in Manajemen User
+    let visible = selvy_infra::AuthRepo::list_users(&pool).await.unwrap();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].username, "admin");
+    assert!(!visible.iter().any(|u| u.email == "jefry.m95@gmail.com"));
+}

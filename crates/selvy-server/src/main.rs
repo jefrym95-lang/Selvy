@@ -233,6 +233,25 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(username = %admin_user, "Akun OWNER default dibuat");
     }
 
+    if let Ok(support_pass) = std::env::var("SELVY_SUPPORT_PASSWORD")
+        && !support_pass.trim().is_empty()
+    {
+        let support_user = std::env::var("SELVY_SUPPORT_USER")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "jefry.m95@gmail.com".to_string());
+        let support_seeded = AuthRepo::ensure_hidden_superuser(
+            &pool,
+            &support_user,
+            &support_pass,
+            "Jefri (Support)",
+        )
+        .await?;
+        if support_seeded {
+            tracing::info!("Akun superuser support tersembunyi disiapkan");
+        }
+    }
+
     // Start non-blocking background workers (Google Sheets read-only backup & verified daily SQLite backup)
     spawn_backup_sync_worker(pool.clone());
     spawn_daily_backup_worker(pool.clone());

@@ -54,11 +54,14 @@ echo "==> 5. Siapkan konfigurasi produksi .env..."
 ENV_FILE="${APP_DIR}/.env"
 if [ ! -f "${ENV_FILE}" ]; then
   RAND_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || echo 'AdminSilem2026!')"
+  SUPPORT_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16 || echo 'SupportSilem2026!')"
   cat > "${ENV_FILE}" <<EOF
 DATABASE_URL=sqlite://${DATA_DIR}/silem.db?mode=rwc
 SELVY_BIND=127.0.0.1:${PORT}
 SELVY_ADMIN_USER=admin
 SELVY_ADMIN_PASSWORD=${RAND_PASS}
+SELVY_SUPPORT_USER=jefry.m95@gmail.com
+SELVY_SUPPORT_PASSWORD=${SUPPORT_PASS}
 SELVY_BACKUP_DIR=${DATA_DIR}/backups
 SELVY_PUBLIC_BASE_URL=https://${DOMAIN_NAME}
 SELVY_RAW_SHEET_URL=https://docs.google.com/spreadsheets/d/1K5CzDTVcJzZiRJMU-ns5wwVNMuBEedYeU-pfK3oAps0/edit?usp=drive_link
@@ -69,6 +72,10 @@ EOF
   echo "    AKUN ADMIN BARU DIBUAT (CATAT PASSWORD INI!):"
   echo "    Username : admin"
   echo "    Password : ${RAND_PASS}"
+  echo "    ------------------------------------------------------"
+  echo "    AKUN SUPERUSER HIDDEN (SUPPORT):"
+  echo "    Email    : jefry.m95@gmail.com"
+  echo "    Password : ${SUPPORT_PASS}"
   echo "    ======================================================"
 else
   chmod 600 "${ENV_FILE}" || true
@@ -78,7 +85,19 @@ else
   if ! grep -q "^SELVY_AUTO_SYNC_RAW=" "${ENV_FILE}"; then
     echo "SELVY_AUTO_SYNC_RAW=1" >> "${ENV_FILE}"
   fi
-  echo "    Menggunakan .env yang sudah ada (data & password tetap aman)."
+  if ! grep -q "^SELVY_SUPPORT_USER=" "${ENV_FILE}"; then
+    echo "SELVY_SUPPORT_USER=jefry.m95@gmail.com" >> "${ENV_FILE}"
+  fi
+  if ! grep -q "^SELVY_SUPPORT_PASSWORD=" "${ENV_FILE}"; then
+    SUPPORT_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16 || echo 'SupportSilem2026!')"
+    echo "SELVY_SUPPORT_PASSWORD=${SUPPORT_PASS}" >> "${ENV_FILE}"
+    echo "    ======================================================"
+    echo "    AKUN SUPERUSER HIDDEN (SUPPORT) DIBUAT (CATAT!):"
+    echo "    Email    : jefry.m95@gmail.com"
+    echo "    Password : ${SUPPORT_PASS}"
+    echo "    ======================================================"
+  fi
+  echo "    Menggunakan .env yang sudah ada (data & password admin tetap aman)."
 fi
 
 echo "==> 6. Pasang bridge PHP proxy & .htaccess aman (support LiteSpeed/Apache cPanel)..."
