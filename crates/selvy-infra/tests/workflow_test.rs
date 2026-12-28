@@ -712,3 +712,131 @@ async fn test_auto_add_new_item_to_master_and_deduplicate_products() {
         Some(active_after[0].id.as_str())
     );
 }
+
+#[tokio::test]
+async fn test_customer_product_crud_and_purchase_lifecycle() {
+    let pool = create_pool("sqlite::memory:").await.expect("create pool");
+
+    // 1. Customer CRUD: Create -> Edit -> Deactivate
+    let c = CustomerRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT. Sumber Makmur",
+        "Jl. Mawar 1",
+        "",
+        "Samarinda",
+        "0811111111",
+        "Pak Budi",
+        "0811111111",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let c_edited = CustomerRepo::upsert(
+        &pool,
+        Some(&c.id),
+        Some(&c.code),
+        "PT. Sumber Makmur Jaya",
+        "Jl. Mawar 99",
+        "",
+        "Balikpapan",
+        "0811222222",
+        "Ibu Sari",
+        "0811222222",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    assert_eq!(c_edited.name, "PT. Sumber Makmur Jaya");
+    assert_eq!(c_edited.city, "Balikpapan");
+
+    CustomerRepo::deactivate(&pool, &c.id).await.unwrap();
+    let active_custs = CustomerRepo::list(&pool, None).await.unwrap();
+    assert!(active_custs.is_empty());
+
+    // 2. Supplier & Purchase lifecycle
+    let sup = selvy_infra::SupplierRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT. Distributor Oli Nusantara",
+        "081299998888",
+        "Surabaya",
+        "Jl. Industri 5",
+        "Pak Hendra",
+        "Tempo 30 hari",
+    )
+    .await
+    .unwrap();
+    assert_eq!(sup.code, "SUP-001");
+
+    let pur = selvy_infra::PurchaseRepo::create_purchase(
+        &pool,
+        selvy_domain::CreatePurchaseInput {
+            supplier_id: Some(sup.id.clone()),
+            supplier_name: sup.name.clone(),
+            supplier_invoice_no: "INV-SUP-001".to_string(),
+            purchase_date: "2026-12-28".to_string(),
+            tax_rate_bps: 0,
+            mark_received: false,
+            notes: "Restock gudang".to_string(),
+            items: vec![selvy_domain::CreatePurchaseItemInput {
+                product_id: None,
+                product_name: "Grease Heavy Duty EP2".to_string(),
+                unit_code: "PAIL".to_string(),
+                qty: 10.0,
+                unit_cost: 650_000,
+                item_note: String::new(),
+            }],
+        },
+        "Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(pur.purchase.grand_total, 6_500_000);
+    assert_eq!(pur.purchase.status, "ORDERED");
+    assert_eq!(pur.purchase.payment_status, "UNPAID");
+
+    // New item must be auto-added to Master Barang
+    let prods = ProductRepo::list(&pool, Some("Grease Heavy Duty"), 10)
+        .await
+        .unwrap();
+    assert_eq!(prods.len(), 1);
+
+    // Mark received + record partial payment
+    selvy_infra::PurchaseRepo::mark_received(&pool, &pur.purchase.id)
+        .await
+        .unwrap();
+    selvy_infra::PurchaseRepo::record_payment(
+        &pool,
+        &pur.purchase.id,
+        selvy_domain::RecordPurchasePaymentInput {
+            payment_date: "2026-12-28".to_string(),
+            amount: 4_000_000,
+            method: "TRANSFER".to_string(),
+            reference_no: "TRF-001".to_string(),
+            notes: "DP pembelian".to_string(),
+        },
+        "Admin",
+    )
+    .await
+    .unwrap();
+
+    let updated = selvy_infra::PurchaseRepo::get_detail(&pool, &pur.purchase.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.purchase.status, "RECEIVED");
+    assert_eq!(updated.purchase.payment_status, "PARTIAL");
+    assert_eq!(updated.purchase.remaining_amount, 2_500_000);
+
+    // Product deactivate works cleanly
+    ProductRepo::deactivate(&pool, &prods[0].id).await.unwrap();
+    let prods_after = ProductRepo::list(&pool, Some("Grease Heavy Duty"), 10)
+        .await
+        .unwrap();
+    assert!(prods_after.is_empty());
+}

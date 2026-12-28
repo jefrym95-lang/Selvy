@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Input Pembelian Baru — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Input Pembelian Barang Baru</h1>
+    <div class="subtitle">Barang baru yang belum ada di Master Barang otomatis ditambahkan ke katalog &amp; HPP diperbarui saat barang diterima.</div>
+  </div>
+  <a href="/purchases" class="btn btn-secondary">← Kembali ke Daftar Pembelian</a>
+</div>
+
+<form method="post" action="/purchases/new" id="purchaseForm">
+  <div class="card">
+    <h2>Informasi Supplier &amp; Nota</h2>
+    <div class="form-row">
+      <div>
+        <label>Pilih Supplier Terdaftar (Opsional)</label>
+        <select name="supplier_id" id="supSelect" onchange="if(this.value){ const opt=this.options[this.selectedIndex]; document.getElementById('supNameInput').value=opt.dataset.name||''; }">
+          <option value="">-- Ketik Manual / Pilih Supplier --</option>
+          {% for s in suppliers %}
+          <option value="{{ s.id }}" data-name="{{ s.name }}">{{ s.code }} — {{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Nama Supplier *</label>
+        <input type="text" name="supplier_name" id="supNameInput" required placeholder="PT. Sumber Oli Nusantara">
+      </div>
+      <div>
+        <label>Tanggal Pembelian *</label>
+        <input type="date" name="purchase_date" value="{{ today }}" required>
+      </div>
+      <div>
+        <label>No. Nota / Faktur Supplier</label>
+        <input type="text" name="supplier_invoice_no" placeholder="INV-SUP-2026/001">
+      </div>
+    </div>
+    <div class="form-row">
+      <div>
+        <label>PPN Masukan (%)</label>
+        <input type="number" step="0.01" min="0" name="tax_rate_percent" id="taxPct" value="0" onchange="recalcTotals()">
+      </div>
+      <div>
+        <label>Status Penerimaan Awal</label>
+        <select name="mark_received">
+          <option value="true" selected>Langsung Diterima (Update HPP Master Barang)</option>
+          <option value="false">Masih Dipesan (PO ke Supplier)</option>
+        </select>
+      </div>
+      <div>
+        <label>Catatan Pembelian</label>
+        <input type="text" name="notes" placeholder="Catatan pengiriman / tempo bayar">
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+      <h2 style="margin:0;">Daftar Barang yang Dibeli</h2>
+      <button type="button" class="btn btn-sm" onclick="addRow()">+ Tambah Baris</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="min-width:260px;">Nama Barang (Ketik / Pilih)</th>
+            <th style="width:110px;">Unit</th>
+            <th style="width:95px;">Qty</th>
+            <th style="width:155px;">Harga Beli / Unit (Rp)</th>
+            <th style="width:160px;">Catatan Item</th>
+            <th class="num" style="width:150px;">Subtotal</th>
+            <th style="width:60px;"></th>
+          </tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+      <div style="width:320px;border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--surface-subtle);">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span>Subtotal</span><strong id="lblSub">Rp0</strong></div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span>PPN Masukan</span><strong id="lblTax">Rp0</strong></div>
+        <div style="display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border);font-size:15px;"><span>Total Pembelian</span><strong style="color:var(--primary);" id="lblGrand">Rp0</strong></div>
+      </div>
+    </div>
+    <input type="hidden" name="items_json" id="itemsJson">
+    <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+      <button type="submit" class="btn" onclick="return prepareSubmit()">Simpan Pembelian Barang</button>
+    </div>
+  </div>
+</form>
+
+<div id="itemDropdown" class="item-dropdown"></div>
+
+<script>
+const CATALOG = {{ catalog_json|safe }};
+const UNITS = {{ units_json|safe }};
+
+function fmtIdr(n) {
+  return 'Rp' + Math.round(n).toLocaleString('id-ID');
+}
+
+function addRow() {
+  const tb = document.getElementById('itemsBody');
+  const tr = document.createElement('tr');
+  const unitOpts = UNITS.map(u => `<option value="${u}">${u}</option>`).join('');
+  tr.innerHTML = `
+    <td>
+      <div class="item-combo">
+        <input type="hidden" class="it-pid" value="">
+        <input type="text" class="it-name" placeholder="Ketik nama barang atau pilih..." autocomplete="off" oninput="filterDrop(this)" onfocus="filterDrop(this)">
+      </div>
+    </td>
+    <td><select class="it-unit">${unitOpts}</select></td>
+    <td><input type="number" step="0.01" min="0.01" class="it-qty" value="1" oninput="recalcTotals()"></td>
+    <td><input type="number" min="0" class="it-cost" value="0" oninput="recalcTotals()"></td>
+    <td><input type="text" class="it-note" placeholder="Opsional"></td>
+    <td class="num"><strong class="it-line">Rp0</strong></td>
+    <td><button type="button" class="btn btn-danger btn-sm" onclick="this.closest('tr').remove();recalcTotals();">×</button></td>
+  `;
+  tb.appendChild(tr);
+}
+
+let activeInput = null;
+function filterDrop(inp) {
+  activeInput = inp;
+  const q = inp.value.trim().toLowerCase();
+  const dd = document.getElementById('itemDropdown');
+  const rect = inp.getBoundingClientRect();
+  dd.style.left = rect.left + 'px';
+  dd.style.top = (rect.bottom + 4) + 'px';
+  dd.style.width = Math.max(rect.width, 310) + 'px';
+  const matches = CATALOG.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)).slice(0, 30);
+  if (!matches.length) {
+    dd.innerHTML = `<div class="item-opt"><div class="item-opt-main"><strong>+ "${inp.value.trim() || 'Barang Baru'}"</strong><span>Akan otomatis ditambahkan ke Master Barang</span></div></div>`;
+  } else {
+    dd.innerHTML = matches.map(p => `
+      <div class="item-opt" onmousedown="pickItem('${p.id.replace(/'/g,"\\'")}')">
+        <div class="item-opt-main"><strong>${p.name}</strong><span>${p.sku} • ${p.unit_code}</span></div>
+        <div class="item-opt-price">${fmtIdr(p.buy_price || p.sell_price)}</div>
+      </div>
+    `).join('');
+  }
+  dd.classList.add('open');
+}
+
+function pickItem(pid) {
+  if (!activeInput) return;
+  const p = CATALOG.find(x => x.id === pid);
+  if (!p) return;
+  const tr = activeInput.closest('tr');
+  tr.querySelector('.it-pid').value = p.id;
+  tr.querySelector('.it-name').value = p.name;
+  tr.querySelector('.it-unit').value = p.unit_code;
+  tr.querySelector('.it-cost').value = p.buy_price > 0 ? p.buy_price : p.sell_price;
+  document.getElementById('itemDropdown').classList.remove('open');
+  recalcTotals();
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.item-combo') && !e.target.closest('#itemDropdown')) {
+    document.getElementById('itemDropdown').classList.remove('open');
+  }
+});
+
+function recalcTotals() {
+  let sub = 0;
+  document.querySelectorAll('#itemsBody tr').forEach(tr => {
+    const qty = parseFloat(tr.querySelector('.it-qty').value) || 0;
+    const cost = parseFloat(tr.querySelector('.it-cost').value) || 0;
+    const line = Math.round(qty * cost);
+    sub += line;
+    tr.querySelector('.it-line').textContent = fmtIdr(line);
+  });
+  const taxPct = parseFloat(document.getElementById('taxPct').value) || 0;
+  const tax = Math.round(sub * taxPct / 100);
+  document.getElementById('lblSub').textContent = fmtIdr(sub);
+  document.getElementById('lblTax').textContent = fmtIdr(tax);
+  document.getElementById('lblGrand').textContent = fmtIdr(sub + tax);
+}
+
+function prepareSubmit() {
+  const items = [];
+  document.querySelectorAll('#itemsBody tr').forEach(tr => {
+    const name = tr.querySelector('.it-name').value.trim();
+    if (!name) return;
+    items.push({
+      product_id: tr.querySelector('.it-pid').value.trim() || null,
+      product_name: name,
+      unit_code: tr.querySelector('.it-unit').value,
+      qty: parseFloat(tr.querySelector('.it-qty').value) || 1,
+      unit_cost: parseInt(tr.querySelector('.it-cost').value, 10) || 0,
+      item_note: tr.querySelector('.it-note').value.trim(),
+    });
+  });
+  if (!items.length) {
+    alert('Minimal harus ada 1 item barang pembelian.');
+    return false;
+  }
+  document.getElementById('itemsJson').value = JSON.stringify(items);
+  return true;
+}
+
+addRow();
+</script>
+{% endblock %}

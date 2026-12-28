@@ -531,3 +531,125 @@ pub struct SmartBusinessOverview {
     pub hot_prospects: Vec<AgingSummaryRow>,
     pub collection_queue: Vec<SmartCollectionItem>,
 }
+
+// ==================== PURCHASING / PEMBELIAN BARANG ====================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Supplier {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub phone: String,
+    pub city: String,
+    pub address: String,
+    pub pic_name: String,
+    pub notes: String,
+    pub is_active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Purchase {
+    pub id: String,
+    pub purchase_no: String,
+    pub purchase_date: String,
+    pub supplier_id: Option<String>,
+    pub supplier_name: String,
+    pub supplier_invoice_no: String,
+    pub status: String,         // ORDERED | RECEIVED | CANCELLED
+    pub payment_status: String, // UNPAID | PARTIAL | PAID
+    pub subtotal_amount: i64,
+    pub tax_rate_bps: i32,
+    pub tax_amount: i64,
+    pub grand_total: i64,
+    pub paid_amount: i64,
+    pub remaining_amount: i64,
+    pub notes: String,
+    pub created_by: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Purchase {
+    pub fn status_label(&self) -> &'static str {
+        match self.status.as_str() {
+            "RECEIVED" => "Barang Diterima",
+            "CANCELLED" => "Dibatalkan",
+            _ => "Dipesan (PO)",
+        }
+    }
+
+    pub fn payment_label(&self) -> &'static str {
+        match self.payment_status.as_str() {
+            "PAID" => "Lunas",
+            "PARTIAL" => "Sebagian",
+            _ => "Belum Bayar",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PurchaseItem {
+    pub id: String,
+    pub purchase_id: String,
+    pub line_no: i32,
+    pub product_id: Option<String>,
+    pub product_name_snapshot: String,
+    pub unit_snapshot: String,
+    pub qty: f64,
+    pub unit_cost: i64,
+    pub line_total: i64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PurchasePayment {
+    pub id: String,
+    pub purchase_id: String,
+    pub payment_date: String,
+    pub amount: i64,
+    pub method: String,
+    pub reference_no: String,
+    pub notes: String,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PurchaseDetail {
+    pub purchase: Purchase,
+    pub items: Vec<PurchaseItem>,
+    pub payments: Vec<PurchasePayment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatePurchaseItemInput {
+    pub product_id: Option<String>,
+    pub product_name: String,
+    pub unit_code: String,
+    pub qty: f64,
+    pub unit_cost: i64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatePurchaseInput {
+    pub supplier_id: Option<String>,
+    pub supplier_name: String,
+    pub supplier_invoice_no: String,
+    pub purchase_date: String,
+    pub tax_rate_bps: i32,
+    pub mark_received: bool,
+    pub notes: String,
+    pub items: Vec<CreatePurchaseItemInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordPurchasePaymentInput {
+    pub payment_date: String,
+    pub amount: i64,
+    pub method: String,
+    pub reference_no: String,
+    pub notes: String,
+}

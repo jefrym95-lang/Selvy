@@ -5,8 +5,8 @@ use axum::{
 };
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
-    Order, OrderDetail, PermissionMeta, Product, RoleDefinition, SmartBusinessOverview, SyncLog,
-    Unit, User, format_bps_percent, format_idr,
+    Order, OrderDetail, PermissionMeta, Product, Purchase, PurchaseDetail, RoleDefinition,
+    SmartBusinessOverview, Supplier, SyncLog, Unit, User, format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -245,6 +245,60 @@ pub struct ProductsTemplate {
     pub flash: Option<String>,
 }
 
+pub struct CashLedgerEntry {
+    pub tx_date: String,
+    pub direction: String, // IN | OUT
+    pub doc_no: String,
+    pub link_url: String,
+    pub party_name: String,
+    pub method_ref: String,
+    pub amount: i64,
+}
+
+#[derive(Template)]
+#[template(path = "purchases.html")]
+pub struct PurchasesTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub purchases: Vec<Purchase>,
+    pub suppliers: Vec<Supplier>,
+    pub status: String,
+    pub preset: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub search_query: String,
+    pub total_count: usize,
+    pub total_amount: i64,
+    pub total_paid: i64,
+    pub total_unpaid: i64,
+    pub pager: PageInfo,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "purchase_new.html")]
+pub struct PurchaseNewTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub suppliers: Vec<Supplier>,
+    pub today: String,
+    pub catalog_json: String,
+    pub units_json: String,
+}
+
+#[derive(Template)]
+#[template(path = "purchase_detail.html")]
+pub struct PurchaseDetailTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub detail: PurchaseDetail,
+    pub today: String,
+    pub flash: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "reports.html")]
 pub struct ReportsTemplate {
@@ -253,6 +307,8 @@ pub struct ReportsTemplate {
     pub company: CompanySettings,
     pub customers: Vec<Customer>,
     pub orders: Vec<Order>,
+    pub purchases: Vec<Purchase>,
+    pub cash_entries: Vec<CashLedgerEntry>,
     pub preset: String,
     pub date_from: String,
     pub date_to: String,
@@ -260,7 +316,15 @@ pub struct ReportsTemplate {
     pub mode: String,
     pub total_tx: usize,
     pub total_revenue: i64,
+    pub total_cogs: i64,
+    pub total_profit: i64,
+    pub margin_pct: f64,
     pub total_unpaid: i64,
+    pub total_purchases_amt: i64,
+    pub total_payables_unpaid: i64,
+    pub cash_in: i64,
+    pub cash_out: i64,
+    pub cash_net: i64,
     pub can_view_profit: bool,
     pub pager: PageInfo,
 }

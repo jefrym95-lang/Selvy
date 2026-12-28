@@ -1,0 +1,650 @@
+use anyhow::{Context, anyhow};
+use chrono::{NaiveDate, Utc};
+use selvy_domain::{
+    CreatePurchaseInput, CreatePurchaseItemInput, Purchase, PurchaseDetail, PurchaseItem,
+    PurchasePayment, RecordPurchasePaymentInput, Supplier,
+};
+use sqlx::{Row, SqlitePool};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+use crate::importer::{canonical_product_key, clean_product_display_name};
+use crate::repo_master::{ProductRepo, SettingsRepo};
+
+pub struct SupplierRepo;
+
+impl SupplierRepo {
+    pub async fn next_code(pool: &SqlitePool) -> anyhow::Result<String> {
+        let rows = sqlx::query("SELECT code FROM suppliers")
+            .fetch_all(pool)
+            .await?;
+        let mut max_num = 0i64;
+        for r in rows {
+            let code: String = r.get("code");
+            if let Some(num_str) = code.strip_prefix("SUP-")
+                && let Ok(n) = num_str.parse::<i64>()
+            {
+                max_num = max_num.max(n);
+            }
+        }
+        Ok(format!("SUP-{:03}", max_num + 1))
+    }
+
+    pub async fn list(pool: &SqlitePool, search: Option<&str>) -> anyhow::Result<Vec<Supplier>> {
+        let rows = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
+            let pat = format!("%{}%", q.trim());
+            sqlx::query(
+                "SELECT id, code, name, phone, city, address, pic_name, notes, is_active, created_at, updated_at
+                 FROM suppliers
+                 WHERE is_active = 1 AND (name LIKE ? OR code LIKE ? OR city LIKE ? OR pic_name LIKE ?)
+                 ORDER BY name ASC",
+            )
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT id, code, name, phone, city, address, pic_name, notes, is_active, created_at, updated_at
+                 FROM suppliers WHERE is_active = 1 ORDER BY name ASC",
+            )
+            .fetch_all(pool)
+            .await?
+        };
+        Ok(rows.into_iter().map(row_to_supplier).collect())
+    }
+
+    pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Supplier>> {
+        let row = sqlx::query(
+            "SELECT id, code, name, phone, city, address, pic_name, notes, is_active, created_at, updated_at
+             FROM suppliers WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row.map(row_to_supplier))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert(
+        pool: &SqlitePool,
+        id: Option<&str>,
+        code: Option<&str>,
+        name: &str,
+        phone: &str,
+        city: &str,
+        address: &str,
+        pic_name: &str,
+        notes: &str,
+    ) -> anyhow::Result<Supplier> {
+        let clean_name = name.trim();
+        if clean_name.is_empty() {
+            return Err(anyhow!("Nama supplier wajib diisi"));
+        }
+        let now = Utc::now().to_rfc3339();
+        if let Some(existing_id) = id.filter(|s| !s.trim().is_empty()) {
+            sqlx::query(
+                "UPDATE suppliers SET name = ?, phone = ?, city = ?, address = ?, pic_name = ?, notes = ?, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(clean_name)
+            .bind(phone.trim())
+            .bind(city.trim())
+            .bind(address.trim())
+            .bind(pic_name.trim())
+            .bind(notes.trim())
+            .bind(&now)
+            .bind(existing_id)
+            .execute(pool)
+            .await?;
+            return Self::get_by_id(pool, existing_id)
+                .await?
+                .context("Supplier tidak ditemukan setelah update");
+        }
+
+        let new_id = Uuid::new_v4().to_string();
+        let final_code = match code.map(|c| c.trim()).filter(|c| !c.is_empty()) {
+            Some(c) => c.to_uppercase(),
+            None => Self::next_code(pool).await?,
+        };
+        sqlx::query(
+            "INSERT INTO suppliers (id, code, name, phone, city, address, pic_name, notes, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+        )
+        .bind(&new_id)
+        .bind(&final_code)
+        .bind(clean_name)
+        .bind(phone.trim())
+        .bind(city.trim())
+        .bind(address.trim())
+        .bind(pic_name.trim())
+        .bind(notes.trim())
+        .bind(&now)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+
+        Self::get_by_id(pool, &new_id)
+            .await?
+            .context("Supplier tidak ditemukan setelah insert")
+    }
+
+    pub async fn deactivate(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("UPDATE suppliers SET is_active = 0, updated_at = ? WHERE id = ?")
+            .bind(&now)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+}
+
+fn row_to_supplier(r: sqlx::sqlite::SqliteRow) -> Supplier {
+    Supplier {
+        id: r.get("id"),
+        code: r.get("code"),
+        name: r.get("name"),
+        phone: r.get("phone"),
+        city: r.get("city"),
+        address: r.get("address"),
+        pic_name: r.get("pic_name"),
+        notes: r.get("notes"),
+        is_active: r.get::<i64, _>("is_active") != 0,
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PurchaseFilter {
+    pub status: Option<String>,
+    pub payment_status: Option<String>,
+    pub search: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub limit: i64,
+}
+
+pub struct PurchaseRepo;
+
+impl PurchaseRepo {
+    pub async fn next_purchase_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
+        let prefix = format!("PB-{}-", date.format("%Y%m"));
+        let like_pat = format!("{prefix}%");
+        let existing: Vec<String> =
+            sqlx::query_scalar("SELECT purchase_no FROM purchases WHERE purchase_no LIKE ?")
+                .bind(&like_pat)
+                .fetch_all(pool)
+                .await?;
+        let mut max_seq = 0i64;
+        for no in existing {
+            if let Some(tail) = no.strip_prefix(&prefix)
+                && let Ok(n) = tail.parse::<i64>()
+            {
+                max_seq = max_seq.max(n);
+            }
+        }
+        Ok(format!("{prefix}{:03}", max_seq + 1))
+    }
+
+    pub async fn list(pool: &SqlitePool, f: &PurchaseFilter) -> anyhow::Result<Vec<Purchase>> {
+        let mut sql = String::from(
+            "SELECT id, purchase_no, purchase_date, supplier_id, supplier_name, supplier_invoice_no,
+                    status, payment_status, subtotal_amount, tax_rate_bps, tax_amount, grand_total,
+                    paid_amount, notes, created_by, created_at, updated_at
+             FROM purchases WHERE 1=1",
+        );
+        let mut binds: Vec<String> = Vec::new();
+        if let Some(st) = f
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "ALL")
+        {
+            sql.push_str(" AND status = ?");
+            binds.push(st.to_string());
+        }
+        if let Some(ps) = f
+            .payment_status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "ALL")
+        {
+            sql.push_str(" AND payment_status = ?");
+            binds.push(ps.to_string());
+        }
+        if let Some(df) = f
+            .date_from
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            sql.push_str(" AND purchase_date >= ?");
+            binds.push(df.to_string());
+        }
+        if let Some(dt) = f
+            .date_to
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            sql.push_str(" AND purchase_date <= ?");
+            binds.push(dt.to_string());
+        }
+        if let Some(q) = f.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            sql.push_str(
+                " AND (purchase_no LIKE ? OR supplier_name LIKE ? OR supplier_invoice_no LIKE ? OR notes LIKE ?)",
+            );
+            let pat = format!("%{q}%");
+            binds.push(pat.clone());
+            binds.push(pat.clone());
+            binds.push(pat.clone());
+            binds.push(pat);
+        }
+        sql.push_str(" ORDER BY purchase_date DESC, created_at DESC");
+        let limit = if f.limit <= 0 { 500 } else { f.limit };
+        sql.push_str(&format!(" LIMIT {limit}"));
+
+        let mut query = sqlx::query(&sql);
+        for b in &binds {
+            query = query.bind(b);
+        }
+        let rows = query.fetch_all(pool).await?;
+        Ok(rows.into_iter().map(row_to_purchase).collect())
+    }
+
+    pub async fn get_detail(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<PurchaseDetail>> {
+        let row = sqlx::query(
+            "SELECT id, purchase_no, purchase_date, supplier_id, supplier_name, supplier_invoice_no,
+                    status, payment_status, subtotal_amount, tax_rate_bps, tax_amount, grand_total,
+                    paid_amount, notes, created_by, created_at, updated_at
+             FROM purchases WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let purchase = row_to_purchase(r);
+
+        let item_rows = sqlx::query(
+            "SELECT id, purchase_id, line_no, product_id, product_name_snapshot, unit_snapshot, qty, unit_cost, line_total, item_note
+             FROM purchase_items WHERE purchase_id = ? ORDER BY line_no ASC",
+        )
+        .bind(id)
+        .fetch_all(pool)
+        .await?;
+        let items = item_rows
+            .into_iter()
+            .map(|ir| PurchaseItem {
+                id: ir.get("id"),
+                purchase_id: ir.get("purchase_id"),
+                line_no: ir.get("line_no"),
+                product_id: ir.get("product_id"),
+                product_name_snapshot: ir.get("product_name_snapshot"),
+                unit_snapshot: ir.get("unit_snapshot"),
+                qty: ir.get("qty"),
+                unit_cost: ir.get("unit_cost"),
+                line_total: ir.get("line_total"),
+                item_note: ir.get("item_note"),
+            })
+            .collect();
+
+        let pay_rows = sqlx::query(
+            "SELECT id, purchase_id, payment_date, amount, method, reference_no, notes, created_by, created_at
+             FROM purchase_payments WHERE purchase_id = ? ORDER BY payment_date DESC, created_at DESC",
+        )
+        .bind(id)
+        .fetch_all(pool)
+        .await?;
+        let payments = pay_rows
+            .into_iter()
+            .map(|pr| PurchasePayment {
+                id: pr.get("id"),
+                purchase_id: pr.get("purchase_id"),
+                payment_date: pr.get("payment_date"),
+                amount: pr.get("amount"),
+                method: pr.get("method"),
+                reference_no: pr.get("reference_no"),
+                notes: pr.get("notes"),
+                created_by: pr.get("created_by"),
+                created_at: pr.get("created_at"),
+            })
+            .collect();
+
+        Ok(Some(PurchaseDetail {
+            purchase,
+            items,
+            payments,
+        }))
+    }
+
+    pub async fn create_purchase(
+        pool: &SqlitePool,
+        input: CreatePurchaseInput,
+        actor_name: &str,
+    ) -> anyhow::Result<PurchaseDetail> {
+        if input.items.is_empty() {
+            return Err(anyhow!("Minimal harus ada 1 item barang pembelian"));
+        }
+        let date = NaiveDate::parse_from_str(input.purchase_date.trim(), "%Y-%m-%d")
+            .context("Format tanggal pembelian harus YYYY-MM-DD")?;
+
+        let (supplier_id, supplier_name) = if let Some(sid) = input
+            .supplier_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            if let Some(sup) = SupplierRepo::get_by_id(pool, sid).await? {
+                (Some(sup.id), sup.name)
+            } else {
+                (None, input.supplier_name.trim().to_string())
+            }
+        } else {
+            (None, input.supplier_name.trim().to_string())
+        };
+
+        if supplier_name.is_empty() {
+            return Err(anyhow!("Nama supplier wajib diisi"));
+        }
+
+        let existing_products = ProductRepo::list(pool, None, 50_000)
+            .await
+            .unwrap_or_default();
+        let mut prod_by_key: HashMap<String, (String, String)> = existing_products
+            .into_iter()
+            .map(|p| (canonical_product_key(&p.name), (p.id, p.name)))
+            .collect();
+
+        let mut normalized_items: Vec<CreatePurchaseItemInput> =
+            Vec::with_capacity(input.items.len());
+        let mut line_key_idx: HashMap<(String, String, i64, String), usize> = HashMap::new();
+
+        for (idx, mut item) in input.items.into_iter().enumerate() {
+            let clean_name = clean_product_display_name(&item.product_name);
+            if clean_name.is_empty() {
+                return Err(anyhow!(
+                    "Nama barang pada baris {} tidak boleh kosong",
+                    idx + 1
+                ));
+            }
+            if item.qty <= 0.0 {
+                return Err(anyhow!("Qty pada baris {} harus lebih dari 0", idx + 1));
+            }
+            let raw_unit = item.unit_code.trim().to_uppercase();
+            let unit = if raw_unit.is_empty() {
+                "PCS".to_string()
+            } else {
+                raw_unit
+            };
+            let _ = SettingsRepo::ensure_unit(pool, &unit).await;
+            let key = canonical_product_key(&clean_name);
+
+            if let Some((pid, pname)) = prod_by_key.get(&key) {
+                if item
+                    .product_id
+                    .as_deref()
+                    .is_none_or(|s| s.trim().is_empty())
+                {
+                    item.product_id = Some(pid.clone());
+                }
+                item.product_name = pname.clone();
+            } else if item
+                .product_id
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty())
+            {
+                let created = ProductRepo::upsert(
+                    pool,
+                    None,
+                    None,
+                    &clean_name,
+                    &unit,
+                    item.unit_cost.max(0),
+                    item.unit_cost.max(0),
+                )
+                .await?;
+                prod_by_key.insert(key.clone(), (created.id.clone(), created.name.clone()));
+                item.product_id = Some(created.id);
+                item.product_name = created.name;
+            } else {
+                item.product_name = clean_name;
+            }
+            item.unit_code = unit;
+
+            let dedup_key = (
+                key,
+                item.unit_code.clone(),
+                item.unit_cost,
+                item.item_note.trim().to_string(),
+            );
+            if let Some(&existing_idx) = line_key_idx.get(&dedup_key) {
+                normalized_items[existing_idx].qty += item.qty;
+            } else {
+                line_key_idx.insert(dedup_key, normalized_items.len());
+                normalized_items.push(item);
+            }
+        }
+
+        let mut subtotal: i64 = 0;
+        let mut line_rows = Vec::with_capacity(normalized_items.len());
+        for (idx, it) in normalized_items.into_iter().enumerate() {
+            let line_total = (it.qty * it.unit_cost as f64).round() as i64;
+            subtotal += line_total;
+            line_rows.push((idx as i32 + 1, it, line_total));
+        }
+
+        let tax_amount = ((subtotal as i128 * input.tax_rate_bps as i128) / 10_000) as i64;
+        let grand_total = subtotal + tax_amount;
+        let status = if input.mark_received {
+            "RECEIVED"
+        } else {
+            "ORDERED"
+        };
+
+        let purchase_id = Uuid::new_v4().to_string();
+        let purchase_no = Self::next_purchase_no(pool, date).await?;
+        let now = Utc::now().to_rfc3339();
+
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO purchases (
+                id, purchase_no, purchase_date, supplier_id, supplier_name, supplier_invoice_no,
+                status, payment_status, subtotal_amount, tax_rate_bps, tax_amount, grand_total,
+                paid_amount, notes, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+        )
+        .bind(&purchase_id)
+        .bind(&purchase_no)
+        .bind(date.format("%Y-%m-%d").to_string())
+        .bind(&supplier_id)
+        .bind(&supplier_name)
+        .bind(input.supplier_invoice_no.trim())
+        .bind(status)
+        .bind(subtotal)
+        .bind(input.tax_rate_bps)
+        .bind(tax_amount)
+        .bind(grand_total)
+        .bind(input.notes.trim())
+        .bind(actor_name)
+        .bind(&now)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        for (line_no, it, line_total) in &line_rows {
+            sqlx::query(
+                "INSERT INTO purchase_items (
+                    id, purchase_id, line_no, product_id, product_name_snapshot, unit_snapshot, qty, unit_cost, line_total, item_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&purchase_id)
+            .bind(line_no)
+            .bind(&it.product_id)
+            .bind(&it.product_name)
+            .bind(&it.unit_code)
+            .bind(it.qty)
+            .bind(it.unit_cost)
+            .bind(line_total)
+            .bind(it.item_note.trim())
+            .execute(&mut *tx)
+            .await?;
+
+            if input.mark_received
+                && it.unit_cost > 0
+                && let Some(pid) = it.product_id.as_deref()
+            {
+                sqlx::query("UPDATE products SET buy_price = ?, updated_at = ? WHERE id = ?")
+                    .bind(it.unit_cost)
+                    .bind(&now)
+                    .bind(pid)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+
+        tx.commit().await?;
+        Self::get_detail(pool, &purchase_id)
+            .await?
+            .context("Pembelian tidak ditemukan setelah disimpan")
+    }
+
+    pub async fn mark_received(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        let detail = Self::get_detail(pool, id)
+            .await?
+            .context("Pembelian tidak ditemukan")?;
+        if detail.purchase.status == "CANCELLED" {
+            return Err(anyhow!(
+                "Pembelian yang sudah dibatalkan tidak bisa diterima"
+            ));
+        }
+        let now = Utc::now().to_rfc3339();
+        let mut tx = pool.begin().await?;
+        sqlx::query("UPDATE purchases SET status = 'RECEIVED', updated_at = ? WHERE id = ?")
+            .bind(&now)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+
+        for it in detail.items {
+            if it.unit_cost > 0
+                && let Some(pid) = it.product_id.as_deref()
+            {
+                sqlx::query("UPDATE products SET buy_price = ?, updated_at = ? WHERE id = ?")
+                    .bind(it.unit_cost)
+                    .bind(&now)
+                    .bind(pid)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn record_payment(
+        pool: &SqlitePool,
+        id: &str,
+        input: RecordPurchasePaymentInput,
+        actor_name: &str,
+    ) -> anyhow::Result<()> {
+        if input.amount <= 0 {
+            return Err(anyhow!("Nominal pembayaran harus lebih dari 0"));
+        }
+        let detail = Self::get_detail(pool, id)
+            .await?
+            .context("Pembelian tidak ditemukan")?;
+        if detail.purchase.status == "CANCELLED" {
+            return Err(anyhow!(
+                "Tidak bisa mencatat pembayaran pada pembelian yang dibatalkan"
+            ));
+        }
+        let date = NaiveDate::parse_from_str(input.payment_date.trim(), "%Y-%m-%d")
+            .context("Format tanggal bayar harus YYYY-MM-DD")?;
+        let new_paid = detail.purchase.paid_amount + input.amount;
+        let pay_status = if new_paid >= detail.purchase.grand_total {
+            "PAID"
+        } else if new_paid > 0 {
+            "PARTIAL"
+        } else {
+            "UNPAID"
+        };
+        let now = Utc::now().to_rfc3339();
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO purchase_payments (id, purchase_id, payment_date, amount, method, reference_no, notes, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(id)
+        .bind(date.format("%Y-%m-%d").to_string())
+        .bind(input.amount)
+        .bind(input.method.trim())
+        .bind(input.reference_no.trim())
+        .bind(input.notes.trim())
+        .bind(actor_name)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE purchases SET paid_amount = ?, payment_status = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(new_paid)
+        .bind(pay_status)
+        .bind(&now)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn cancel_purchase(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        let detail = Self::get_detail(pool, id)
+            .await?
+            .context("Pembelian tidak ditemukan")?;
+        if detail.purchase.paid_amount > 0 {
+            return Err(anyhow!(
+                "Pembelian yang sudah memiliki pembayaran tidak dapat dibatalkan"
+            ));
+        }
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("UPDATE purchases SET status = 'CANCELLED', updated_at = ? WHERE id = ?")
+            .bind(&now)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+}
+
+fn row_to_purchase(r: sqlx::sqlite::SqliteRow) -> Purchase {
+    let grand_total: i64 = r.get("grand_total");
+    let paid_amount: i64 = r.get("paid_amount");
+    Purchase {
+        id: r.get("id"),
+        purchase_no: r.get("purchase_no"),
+        purchase_date: r.get("purchase_date"),
+        supplier_id: r.get("supplier_id"),
+        supplier_name: r.get("supplier_name"),
+        supplier_invoice_no: r.get("supplier_invoice_no"),
+        status: r.get("status"),
+        payment_status: r.get("payment_status"),
+        subtotal_amount: r.get("subtotal_amount"),
+        tax_rate_bps: r.get("tax_rate_bps"),
+        tax_amount: r.get("tax_amount"),
+        grand_total,
+        paid_amount,
+        remaining_amount: (grand_total - paid_amount).max(0),
+        notes: r.get("notes"),
+        created_by: r.get("created_by"),
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+    }
+}

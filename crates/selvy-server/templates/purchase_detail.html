@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}{{ detail.purchase.purchase_no }} — Pembelian Barang{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>{{ detail.purchase.purchase_no }} — {{ detail.purchase.supplier_name }}</h1>
+    <div class="subtitle">
+      Tanggal: {{ detail.purchase.purchase_date }} •
+      No. Nota Supplier: <strong>{% if detail.purchase.supplier_invoice_no.is_empty() %}-{% else %}{{ detail.purchase.supplier_invoice_no }}{% endif %}</strong>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a href="/purchases" class="btn btn-secondary">← Daftar Pembelian</a>
+    {% if detail.purchase.status == "ORDERED" && user.can_manage_products() %}
+    <form method="post" action="/purchases/{{ detail.purchase.id }}/receive" style="display:inline;">
+      <button type="submit" class="btn" style="background:var(--ok);">✓ Tandai Barang Diterima (Update HPP)</button>
+    </form>
+    {% endif %}
+    {% if detail.purchase.status != "CANCELLED" && detail.purchase.paid_amount == 0 && user.can_manage_products() %}
+    <form method="post" action="/purchases/{{ detail.purchase.id }}/cancel" style="display:inline;" onsubmit="return confirm('Batalkan pembelian {{ detail.purchase.purchase_no }}?');">
+      <button type="submit" class="btn btn-danger">Batalkan</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Status Barang</div>
+    <div class="kpi-val" style="font-size:18px;">{{ detail.purchase.status_label() }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Pembelian</div>
+    <div class="kpi-val">{{ detail.purchase.grand_total|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sudah Dibayar</div>
+    <div class="kpi-val" style="color:var(--ok);">{{ detail.purchase.paid_amount|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sisa Hutang</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ detail.purchase.remaining_amount|idr }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Rincian Barang Pembelian</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>No</th>
+          <th>Nama Barang</th>
+          <th class="num">Qty</th>
+          <th>Unit</th>
+          <th class="num">Harga Beli / Unit</th>
+          <th class="num">Subtotal</th>
+          <th>Catatan</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in detail.items %}
+        <tr>
+          <td>{{ it.line_no }}</td>
+          <td><strong>{{ it.product_name_snapshot }}</strong></td>
+          <td class="num">{{ it.qty|qty_fmt }}</td>
+          <td>{{ it.unit_snapshot }}</td>
+          <td class="num">{{ it.unit_cost|idr }}</td>
+          <td class="num"><strong>{{ it.line_total|idr }}</strong></td>
+          <td class="muted">{{ it.item_note }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+    <div style="min-width:280px;">
+      {% if detail.purchase.tax_amount > 0 %}
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Subtotal</span><strong>{{ detail.purchase.subtotal_amount|idr }}</strong></div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>PPN ({{ detail.purchase.tax_rate_bps|bps }})</span><strong>{{ detail.purchase.tax_amount|idr }}</strong></div>
+      {% endif %}
+      <div style="display:flex;justify-content:space-between;font-size:15px;padding-top:6px;border-top:1px solid var(--border);"><span>Total Pembelian</span><strong>{{ detail.purchase.grand_total|idr }}</strong></div>
+    </div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Catat Pembayaran ke Supplier</h2>
+    {% if detail.purchase.status == "CANCELLED" %}
+      <div class="muted">Pembelian sudah dibatalkan.</div>
+    {% else if detail.purchase.remaining_amount == 0 %}
+      <div class="badge b-ok">Pembayaran sudah LUNAS</div>
+    {% else if user.can_record_payment() %}
+    <form method="post" action="/purchases/{{ detail.purchase.id }}/payments">
+      <div class="form-row">
+        <div><label>Tanggal Bayar *</label><input type="date" name="payment_date" value="{{ today }}" required></div>
+        <div><label>Nominal Bayar (Rp) *</label><input type="number" name="amount" min="1" value="{{ detail.purchase.remaining_amount }}" required></div>
+        <div>
+          <label>Metode</label>
+          <select name="method">
+            <option value="TRANSFER">Transfer Bank</option>
+            <option value="TUNAI">Tunai / Kas</option>
+            <option value="GIRO">Cek / Giro</option>
+          </select>
+        </div>
+        <div><label>No. Referensi / Bukti</label><input type="text" name="reference_no" placeholder="TRF-2026..."></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Catatan</label><input type="text" name="notes" placeholder="Pelunasan / DP pembelian"></div>
+      <button type="submit" class="btn btn-sm">Simpan Pembayaran</button>
+    </form>
+    {% else %}
+      <div class="muted">Role Anda tidak memiliki izin mencatat pembayaran.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Riwayat Pembayaran ({{ detail.payments.len() }})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Tanggal</th><th>Metode</th><th>Referensi</th><th class="num">Nominal</th></tr>
+        </thead>
+        <tbody>
+          {% if detail.payments.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;">Belum ada pembayaran ke supplier.</td></tr>
+          {% else %}
+          {% for pay in detail.payments %}
+          <tr>
+            <td>{{ pay.payment_date }}</td>
+            <td>{{ pay.method }}</td>
+            <td class="mono">{{ pay.reference_no }}</td>
+            <td class="num"><strong>{{ pay.amount|idr }}</strong></td>
+          </tr>
+          {% endfor %}
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

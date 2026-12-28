@@ -79,6 +79,7 @@ pub fn build_router(state: AppState) -> Router {
             "/customers",
             get(handlers::customers_page).post(handlers::customer_save),
         )
+        .route("/customers/{id}/delete", post(handlers::customer_delete))
         .route("/customers/prices", post(handlers::customer_price_save))
         .route(
             "/customers/prices/{id}/delete",
@@ -88,6 +89,22 @@ pub fn build_router(state: AppState) -> Router {
             "/products",
             get(handlers::products_page).post(handlers::product_save),
         )
+        .route("/products/{id}/delete", post(handlers::product_delete))
+        // Pembelian Barang & Supplier
+        .route("/purchases", get(handlers::purchases_page))
+        .route(
+            "/purchases/new",
+            get(handlers::purchase_new_page).post(handlers::purchase_create_submit),
+        )
+        .route("/purchases/{id}", get(handlers::purchase_detail_page))
+        .route("/purchases/{id}/receive", post(handlers::purchase_receive))
+        .route(
+            "/purchases/{id}/payments",
+            post(handlers::purchase_record_payment),
+        )
+        .route("/purchases/{id}/cancel", post(handlers::purchase_cancel))
+        .route("/suppliers", post(handlers::supplier_save))
+        .route("/suppliers/{id}/delete", post(handlers::supplier_delete))
         // Reports & Export
         .route("/reports", get(handlers::reports_page))
         .route("/reports/export.xlsx", get(handlers::reports_export_xlsx))

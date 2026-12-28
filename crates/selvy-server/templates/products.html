@@ -9,24 +9,28 @@
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
-<div class="card">
-  <h2>Tambah Barang / Jasa Baru</h2>
-  <form method="post" action="/products">
+<div class="card" id="prodFormCard">
+  <h2 id="prodFormTitle">Tambah Barang / Jasa Baru</h2>
+  <form method="post" action="/products" id="prodForm">
+    <input type="hidden" name="id" id="prodId" value="">
     <div class="form-row">
-      <div><label>SKU (Kosongkan = Auto)</label><input type="text" name="sku" placeholder="PRD-0984"></div>
-      <div><label>Nama Barang / Jasa *</label><input type="text" name="name" required></div>
+      <div><label>SKU (Kosongkan = Auto)</label><input type="text" name="sku" id="prodSku" placeholder="PRD-0984"></div>
+      <div><label>Nama Barang / Jasa *</label><input type="text" name="name" id="prodName" required></div>
       <div>
         <label>Satuan / Unit *</label>
-        <select name="unit_code">
+        <select name="unit_code" id="prodUnit">
           {% for u in units %}
           <option value="{{ u.code }}">{{ u.code }}</option>
           {% endfor %}
         </select>
       </div>
-      <div><label>Harga Jual (Rp) *</label><input type="number" min="0" name="sell_price" required></div>
-      <div><label>Harga Beli / HPP (Rp) *</label><input type="number" min="0" name="buy_price" value="0" required></div>
+      <div><label>Harga Jual (Rp) *</label><input type="number" min="0" name="sell_price" id="prodSellPrice" required></div>
+      <div><label>Harga Beli / HPP (Rp) *</label><input type="number" min="0" name="buy_price" id="prodBuyPrice" value="0" required></div>
     </div>
-    <button type="submit" class="btn btn-sm">Simpan Barang</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button type="submit" class="btn btn-sm" id="prodSubmitBtn">Simpan Barang</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="prodCancelEditBtn" style="display:none;" onclick="resetProdForm()">Batal Edit</button>
+    </div>
   </form>
 </div>
 
@@ -63,6 +67,7 @@
           <th class="num">Profit</th>
           <th class="num">Margin</th>
           {% endif %}
+          <th>Aksi</th>
         </tr>
       </thead>
       <tbody>
@@ -77,6 +82,21 @@
           <td class="num" style="color:var(--ok);">{{ p.profit()|idr }}</td>
           <td class="num">{{ p.margin_percent()|pct }}</td>
           {% endif %}
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm"
+                data-id="{{ p.id }}"
+                data-sku="{{ p.sku }}"
+                data-name="{{ p.name }}"
+                data-unit="{{ p.unit_code }}"
+                data-sell="{{ p.sell_price }}"
+                data-buy="{{ p.buy_price }}"
+                onclick="editProduct(this)">Edit</button>
+              <form method="post" action="/products/{{ p.id }}/delete" style="display:inline;" onsubmit="return confirm('Hapus barang {{ p.name }} dari daftar aktif?');">
+                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+              </form>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
@@ -91,4 +111,25 @@
     </div>
   </div>
 </div>
+<script>
+function editProduct(btn) {
+  document.getElementById('prodId').value = btn.dataset.id || '';
+  document.getElementById('prodSku').value = btn.dataset.sku || '';
+  document.getElementById('prodName').value = btn.dataset.name || '';
+  document.getElementById('prodUnit').value = btn.dataset.unit || 'PCS';
+  document.getElementById('prodSellPrice').value = btn.dataset.sell || '0';
+  document.getElementById('prodBuyPrice').value = btn.dataset.buy || '0';
+  document.getElementById('prodFormTitle').textContent = 'Edit Barang: ' + (btn.dataset.name || '');
+  document.getElementById('prodSubmitBtn').textContent = 'Update Barang';
+  document.getElementById('prodCancelEditBtn').style.display = 'inline-flex';
+  document.getElementById('prodFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function resetProdForm() {
+  document.getElementById('prodForm').reset();
+  document.getElementById('prodId').value = '';
+  document.getElementById('prodFormTitle').textContent = 'Tambah Barang / Jasa Baru';
+  document.getElementById('prodSubmitBtn').textContent = 'Simpan Barang';
+  document.getElementById('prodCancelEditBtn').style.display = 'none';
+}
+</script>
 {% endblock %}

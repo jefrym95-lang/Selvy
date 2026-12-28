@@ -10,14 +10,15 @@ use axum_extra::extract::{
 };
 use chrono::{Datelike, NaiveDate, Utc};
 use selvy_domain::{
-    ALL_PERMISSIONS, CompanySettings, CreateOrderInput, CreateOrderItemInput, PaymentType,
-    RecordPaymentInput, format_date_id, parse_percent_to_bps,
+    ALL_PERMISSIONS, CompanySettings, CreateOrderInput, CreateOrderItemInput, CreatePurchaseInput,
+    CreatePurchaseItemInput, PaymentType, RecordPaymentInput, RecordPurchasePaymentInput,
+    format_date_id, parse_percent_to_bps,
 };
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo,
-    ProductRepo, RoleRepo, SettingsRepo, SmartAiRepo, SyncLogRepo, export_orders_xlsx,
-    generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf,
-    sync_backup_to_google_sheets,
+    ProductRepo, PurchaseFilter, PurchaseRepo, RoleRepo, SettingsRepo, SmartAiRepo, SupplierRepo,
+    SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf, generate_invoice_pdf,
+    generate_quotation_pdf, sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
 
@@ -1465,6 +1466,36 @@ pub async fn customer_save(
     }
 }
 
+pub async fn customer_delete(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_customers() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus customer",
+        )
+            .into_response();
+    }
+    match CustomerRepo::deactivate(&state.pool, &id).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "CUSTOMER",
+                &id,
+                "DELETE_CUSTOMER",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "id": id }),
+            )
+            .await;
+            Redirect::to("/customers?flash=Customer+berhasil+dihapus").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/customers?flash=Error:+{e}")).into_response(),
+    }
+}
+
 // ==================== PRODUCTS ====================
 
 pub async fn products_page(
@@ -1553,6 +1584,36 @@ pub async fn product_save(
     }
 }
 
+pub async fn product_delete(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus master barang",
+        )
+            .into_response();
+    }
+    match ProductRepo::deactivate(&state.pool, &id).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "PRODUCT",
+                &id,
+                "DELETE_PRODUCT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "id": id }),
+            )
+            .await;
+            Redirect::to("/products?flash=Barang+berhasil+dihapus").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/products?flash=Error:+{e}")).into_response(),
+    }
+}
+
 // ==================== REPORTS & EXPORT ====================
 
 #[derive(Deserialize, Default)]
@@ -1589,52 +1650,204 @@ pub async fn reports_page(
     let customers = CustomerRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
-    let filter = OrderFilter {
-        customer_id: if customer_id.is_empty() {
-            None
-        } else {
-            Some(customer_id.clone())
-        },
-        date_from: period.date_from.clone(),
-        date_to: period.date_to.clone(),
-        po_only: mode == "po" || mode == "unpaid",
-        payment_status: if mode == "unpaid" {
-            Some("UNPAID".to_string())
-        } else {
-            None
-        },
-        ..Default::default()
-    };
 
-    let mut all_orders = OrderRepo::list_orders(&state.pool, &filter)
-        .await
-        .unwrap_or_default();
-    if mode == "unpaid" {
-        let filter_p = OrderFilter {
-            payment_status: Some("PARTIAL".to_string()),
-            ..filter
+    let mut all_orders = Vec::new();
+    let mut all_purchases = Vec::new();
+    let mut all_cash = Vec::new();
+
+    let mut total_revenue: i64 = 0;
+    let mut total_cogs: i64 = 0;
+    let mut total_profit: i64 = 0;
+    let mut total_unpaid: i64 = 0;
+    let mut total_purchases_amt: i64 = 0;
+    let mut total_payables_unpaid: i64 = 0;
+    let mut cash_in: i64 = 0;
+    let mut cash_out: i64 = 0;
+
+    if mode == "payables" || mode == "purchases" {
+        let pfilter = PurchaseFilter {
+            date_from: period.date_from.clone(),
+            date_to: period.date_to.clone(),
+            limit: 5_000,
+            ..Default::default()
         };
-        let mut partial = OrderRepo::list_orders(&state.pool, &filter_p)
+        let list = PurchaseRepo::list(&state.pool, &pfilter)
             .await
             .unwrap_or_default();
-        all_orders.append(&mut partial);
-        all_orders.sort_by(|a, b| b.order_date.cmp(&a.order_date));
+        for p in list {
+            if p.status == "CANCELLED" {
+                continue;
+            }
+            if mode == "payables" && p.remaining_amount <= 0 {
+                continue;
+            }
+            total_purchases_amt += p.grand_total;
+            total_payables_unpaid += p.remaining_amount;
+            all_purchases.push(p);
+        }
+    } else if mode == "cashflow" {
+        use sqlx::Row;
+        let df = period.date_from.as_deref().unwrap_or("1900-01-01");
+        let dt = period.date_to.as_deref().unwrap_or("2999-12-31");
+        let in_rows = sqlx::query(
+            "SELECT py.payment_date, py.amount, py.method, py.reference_no,
+                    o.id AS order_id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                    c.name AS party_name
+             FROM payments py
+             JOIN orders o ON o.id = py.order_id
+             JOIN customers c ON c.id = o.customer_id
+             WHERE py.payment_date >= ? AND py.payment_date <= ?
+             ORDER BY py.payment_date DESC",
+        )
+        .bind(df)
+        .bind(dt)
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+        for r in in_rows {
+            let amt: i64 = r.get("amount");
+            cash_in += amt;
+            let method: String = r.get("method");
+            let ref_no: String = r.get("reference_no");
+            let oid: String = r.get("order_id");
+            all_cash.push(CashLedgerEntry {
+                tx_date: r.get("payment_date"),
+                direction: "IN".to_string(),
+                doc_no: r.get("doc_no"),
+                link_url: format!("/orders/{oid}"),
+                party_name: r.get("party_name"),
+                method_ref: if ref_no.is_empty() {
+                    method
+                } else {
+                    format!("{method} • {ref_no}")
+                },
+                amount: amt,
+            });
+        }
+
+        let out_rows = sqlx::query(
+            "SELECT pp.payment_date, pp.amount, pp.method, pp.reference_no,
+                    p.id AS purchase_id, p.purchase_no, p.supplier_name
+             FROM purchase_payments pp
+             JOIN purchases p ON p.id = pp.purchase_id
+             WHERE pp.payment_date >= ? AND pp.payment_date <= ?
+             ORDER BY pp.payment_date DESC",
+        )
+        .bind(df)
+        .bind(dt)
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+        for r in out_rows {
+            let amt: i64 = r.get("amount");
+            cash_out += amt;
+            let method: String = r.get("method");
+            let ref_no: String = r.get("reference_no");
+            let pid: String = r.get("purchase_id");
+            all_cash.push(CashLedgerEntry {
+                tx_date: r.get("payment_date"),
+                direction: "OUT".to_string(),
+                doc_no: r.get("purchase_no"),
+                link_url: format!("/purchases/{pid}"),
+                party_name: r.get("supplier_name"),
+                method_ref: if ref_no.is_empty() {
+                    method
+                } else {
+                    format!("{method} • {ref_no}")
+                },
+                amount: amt,
+            });
+        }
+        all_cash.sort_by(|a, b| b.tx_date.cmp(&a.tx_date));
+    } else {
+        let filter = OrderFilter {
+            customer_id: if customer_id.is_empty() {
+                None
+            } else {
+                Some(customer_id.clone())
+            },
+            date_from: period.date_from.clone(),
+            date_to: period.date_to.clone(),
+            po_only: mode == "po" || mode == "unpaid" || mode == "profit_loss",
+            payment_status: if mode == "unpaid" {
+                Some("UNPAID".to_string())
+            } else {
+                None
+            },
+            ..Default::default()
+        };
+
+        all_orders = OrderRepo::list_orders(&state.pool, &filter)
+            .await
+            .unwrap_or_default();
+        if mode == "unpaid" {
+            let filter_p = OrderFilter {
+                payment_status: Some("PARTIAL".to_string()),
+                ..filter
+            };
+            let mut partial = OrderRepo::list_orders(&state.pool, &filter_p)
+                .await
+                .unwrap_or_default();
+            all_orders.append(&mut partial);
+            all_orders.sort_by(|a, b| b.order_date.cmp(&a.order_date));
+        }
+        total_revenue = all_orders.iter().map(|o| o.grand_total).sum();
+        total_cogs = all_orders.iter().map(|o| o.total_cogs).sum();
+        total_profit = all_orders.iter().map(|o| o.total_profit).sum();
+        total_unpaid = all_orders.iter().map(|o| o.remaining_amount).sum();
+
+        if mode == "profit_loss" {
+            let pfilter = PurchaseFilter {
+                date_from: period.date_from.clone(),
+                date_to: period.date_to.clone(),
+                limit: 5_000,
+                ..Default::default()
+            };
+            total_purchases_amt = PurchaseRepo::list(&state.pool, &pfilter)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| p.status != "CANCELLED")
+                .map(|p| p.grand_total)
+                .sum();
+        }
     }
 
-    let total_tx = all_orders.len();
-    let total_revenue: i64 = all_orders.iter().map(|o| o.grand_total).sum();
-    let total_unpaid: i64 = all_orders.iter().map(|o| o.remaining_amount).sum();
+    let margin_pct = if total_revenue > 0 {
+        (total_profit as f64 / total_revenue as f64) * 100.0
+    } else {
+        0.0
+    };
+
+    let total_tx = if mode == "payables" || mode == "purchases" {
+        all_purchases.len()
+    } else if mode == "cashflow" {
+        all_cash.len()
+    } else {
+        all_orders.len()
+    };
 
     let (pager, limit_opt, offset) =
         PageInfo::compute(q.per_page.as_deref(), q.page, total_tx as i64);
-    let orders = match limit_opt {
-        Some(lim) => all_orders
-            .into_iter()
-            .skip(offset.max(0) as usize)
-            .take(lim.max(0) as usize)
-            .collect(),
-        None => all_orders,
+
+    let paginate = |len: usize| -> (usize, usize) {
+        let start = offset.max(0) as usize;
+        let take = limit_opt.map(|l| l.max(0) as usize).unwrap_or(len);
+        (start, take)
     };
+
+    let (start_o, take_o) = paginate(all_orders.len());
+    let orders = all_orders.into_iter().skip(start_o).take(take_o).collect();
+
+    let (start_p, take_p) = paginate(all_purchases.len());
+    let purchases = all_purchases
+        .into_iter()
+        .skip(start_p)
+        .take(take_p)
+        .collect();
+
+    let (start_c, take_c) = paginate(all_cash.len());
+    let cash_entries = all_cash.into_iter().skip(start_c).take(take_c).collect();
 
     HtmlTemplate(ReportsTemplate {
         active_nav: "reports",
@@ -1643,6 +1856,8 @@ pub async fn reports_page(
         company,
         customers,
         orders,
+        purchases,
+        cash_entries,
         preset: period.preset,
         date_from: period.date_from.unwrap_or_default(),
         date_to: period.date_to.unwrap_or_default(),
@@ -1650,7 +1865,15 @@ pub async fn reports_page(
         mode,
         total_tx,
         total_revenue,
+        total_cogs,
+        total_profit,
+        margin_pct,
         total_unpaid,
+        total_purchases_amt,
+        total_payables_unpaid,
+        cash_in,
+        cash_out,
+        cash_net: cash_in - cash_out,
         pager,
     })
     .into_response()
@@ -3109,6 +3332,404 @@ pub async fn trigger_dedup_products(
         .into_response(),
         Err(e) => Redirect::to(&format!(
             "/settings?tab=backup&flash=Gagal+deduplikasi:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+// ==================== PURCHASING / PEMBELIAN BARANG ====================
+
+#[derive(Deserialize, Default)]
+pub struct PurchasesQuery {
+    pub status: Option<String>,
+    pub preset: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub q: Option<String>,
+    pub per_page: Option<String>,
+    pub page: Option<i64>,
+    pub flash: Option<String>,
+}
+
+pub async fn purchases_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<PurchasesQuery>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let period = resolve_period(
+        q.preset.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        None,
+        None,
+        "this_year",
+    );
+    let status = q.status.unwrap_or_else(|| "ALL".to_string());
+    let search_query = q.q.unwrap_or_default();
+    let filter = PurchaseFilter {
+        status: if status == "ALL" {
+            None
+        } else {
+            Some(status.clone())
+        },
+        date_from: period.date_from.clone(),
+        date_to: period.date_to.clone(),
+        search: if search_query.trim().is_empty() {
+            None
+        } else {
+            Some(search_query.clone())
+        },
+        limit: 5_000,
+        ..Default::default()
+    };
+    let all_purchases = PurchaseRepo::list(&state.pool, &filter)
+        .await
+        .unwrap_or_default();
+    let total_count = all_purchases.len();
+    let total_amount: i64 = all_purchases
+        .iter()
+        .filter(|p| p.status != "CANCELLED")
+        .map(|p| p.grand_total)
+        .sum();
+    let total_paid: i64 = all_purchases
+        .iter()
+        .filter(|p| p.status != "CANCELLED")
+        .map(|p| p.paid_amount)
+        .sum();
+    let total_unpaid: i64 = all_purchases
+        .iter()
+        .filter(|p| p.status != "CANCELLED")
+        .map(|p| p.remaining_amount)
+        .sum();
+
+    let (pager, limit_opt, offset) =
+        PageInfo::compute(q.per_page.as_deref(), q.page, total_count as i64);
+    let start = offset.max(0) as usize;
+    let take = limit_opt.map(|l| l.max(0) as usize).unwrap_or(total_count);
+    let purchases = all_purchases.into_iter().skip(start).take(take).collect();
+    let suppliers = SupplierRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default();
+
+    HtmlTemplate(PurchasesTemplate {
+        active_nav: "purchases",
+        user,
+        company,
+        purchases,
+        suppliers,
+        status,
+        preset: period.preset,
+        date_from: period.date_from.unwrap_or_default(),
+        date_to: period.date_to.unwrap_or_default(),
+        search_query,
+        total_count,
+        total_amount,
+        total_paid,
+        total_unpaid,
+        pager,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+pub async fn purchase_new_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mencatat pembelian barang",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let suppliers = SupplierRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default();
+    let products = ProductRepo::list(&state.pool, None, 5_000)
+        .await
+        .unwrap_or_default();
+    let units = SettingsRepo::list_units(&state.pool)
+        .await
+        .unwrap_or_default();
+
+    let catalog_json = serde_json::to_string(&products).unwrap_or_else(|_| "[]".into());
+    let unit_codes: Vec<String> = units.into_iter().map(|u| u.code).collect();
+    let units_json = serde_json::to_string(&unit_codes).unwrap_or_else(|_| "[\"PCS\"]".into());
+    let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+
+    HtmlTemplate(PurchaseNewTemplate {
+        active_nav: "purchases",
+        user,
+        company,
+        suppliers,
+        today,
+        catalog_json,
+        units_json,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct CreatePurchaseForm {
+    pub supplier_id: Option<String>,
+    pub supplier_name: String,
+    pub supplier_invoice_no: Option<String>,
+    pub purchase_date: String,
+    pub tax_rate_percent: Option<String>,
+    pub mark_received: Option<String>,
+    pub notes: Option<String>,
+    pub items_json: String,
+}
+
+pub async fn purchase_create_submit(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<CreatePurchaseForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mencatat pembelian barang",
+        )
+            .into_response();
+    }
+    let items: Vec<CreatePurchaseItemInput> = match serde_json::from_str(&f.items_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                format!("Format item tidak valid: {e}"),
+            )
+                .into_response();
+        }
+    };
+    let tax_rate_bps = f
+        .tax_rate_percent
+        .as_deref()
+        .map(parse_percent_to_bps)
+        .unwrap_or(0);
+    let mark_received = f
+        .mark_received
+        .as_deref()
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(true);
+
+    let input = CreatePurchaseInput {
+        supplier_id: f.supplier_id,
+        supplier_name: f.supplier_name,
+        supplier_invoice_no: f.supplier_invoice_no.unwrap_or_default(),
+        purchase_date: f.purchase_date,
+        tax_rate_bps,
+        mark_received,
+        notes: f.notes.unwrap_or_default(),
+        items,
+    };
+
+    match PurchaseRepo::create_purchase(&state.pool, input, &user.full_name).await {
+        Ok(detail) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "PURCHASE",
+                &detail.purchase.id,
+                "CREATE_PURCHASE",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "purchase_no": detail.purchase.purchase_no, "total": detail.purchase.grand_total }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/purchases/{}?flash=Pembelian+berhasil+disimpan",
+                detail.purchase.id
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/purchases?flash=Gagal+menyimpan+pembelian:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn purchase_detail_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<FlashQuery>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(detail) = PurchaseRepo::get_detail(&state.pool, &id)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return (StatusCode::NOT_FOUND, "Data pembelian tidak ditemukan").into_response();
+    };
+    let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    HtmlTemplate(PurchaseDetailTemplate {
+        active_nav: "purchases",
+        user,
+        company,
+        detail,
+        today,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+pub async fn purchase_receive(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match PurchaseRepo::mark_received(&state.pool, &id).await {
+        Ok(()) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Barang+diterima+dan+HPP+Master+Barang+diperbarui"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PurchasePaymentForm {
+    pub payment_date: String,
+    pub amount: i64,
+    pub method: String,
+    pub reference_no: Option<String>,
+    pub notes: Option<String>,
+}
+
+pub async fn purchase_record_payment(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<PurchasePaymentForm>,
+) -> Response {
+    if !user.can_record_payment() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mencatat pembayaran",
+        )
+            .into_response();
+    }
+    let input = RecordPurchasePaymentInput {
+        payment_date: f.payment_date,
+        amount: f.amount,
+        method: f.method,
+        reference_no: f.reference_no.unwrap_or_default(),
+        notes: f.notes.unwrap_or_default(),
+    };
+    match PurchaseRepo::record_payment(&state.pool, &id, input, &user.full_name).await {
+        Ok(()) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Pembayaran+ke+supplier+berhasil+dicatat"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn purchase_cancel(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match PurchaseRepo::cancel_purchase(&state.pool, &id).await {
+        Ok(()) => {
+            Redirect::to(&format!("/purchases/{id}?flash=Pembelian+dibatalkan")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SupplierForm {
+    pub id: Option<String>,
+    pub code: Option<String>,
+    pub name: String,
+    pub phone: Option<String>,
+    pub city: Option<String>,
+    pub address: Option<String>,
+    pub pic_name: Option<String>,
+    pub notes: Option<String>,
+}
+
+pub async fn supplier_save(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<SupplierForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match SupplierRepo::upsert(
+        &state.pool,
+        f.id.as_deref(),
+        f.code.as_deref(),
+        &f.name,
+        f.phone.as_deref().unwrap_or(""),
+        f.city.as_deref().unwrap_or(""),
+        f.address.as_deref().unwrap_or(""),
+        f.pic_name.as_deref().unwrap_or(""),
+        f.notes.as_deref().unwrap_or(""),
+    )
+    .await
+    {
+        Ok(_) => Redirect::to("/purchases?flash=Data+supplier+berhasil+disimpan#suppliers")
+            .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/purchases?flash=Error:+{}#suppliers",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn supplier_delete(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match SupplierRepo::deactivate(&state.pool, &id).await {
+        Ok(()) => {
+            Redirect::to("/purchases?flash=Supplier+berhasil+dihapus#suppliers").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/purchases?flash=Error:+{}#suppliers",
             wa_percent_encode(&e.to_string())
         ))
         .into_response(),

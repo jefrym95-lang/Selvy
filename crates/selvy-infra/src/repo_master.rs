@@ -497,6 +497,16 @@ impl CustomerRepo {
             .await?;
         Ok(())
     }
+
+    pub async fn deactivate(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("UPDATE customers SET is_active = 0, updated_at = ? WHERE id = ?")
+            .bind(&now)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
 }
 
 fn row_to_customer(r: sqlx::sqlite::SqliteRow) -> Customer {
@@ -695,6 +705,16 @@ impl ProductRepo {
         Self::get_by_id(pool, &new_id)
             .await?
             .context("Produk tidak ditemukan setelah insert")
+    }
+
+    pub async fn deactivate(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("UPDATE products SET is_active = 0, updated_at = ? WHERE id = ?")
+            .bind(&now)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
     }
 }
 

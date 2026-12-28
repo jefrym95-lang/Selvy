@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Pembelian Barang — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Pembelian Barang &amp; Supplier</h1>
+    <div class="subtitle">Catat pembelian barang ke supplier, update HPP otomatis, dan pantau hutang pembelian (AP).</div>
+  </div>
+  {% if user.can_manage_products() %}
+  <a href="/purchases/new" class="btn">+ Input Pembelian Baru</a>
+  {% endif %}
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Transaksi Pembelian</div>
+    <div class="kpi-val">{{ total_count }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Nilai Pembelian</div>
+    <div class="kpi-val">{{ total_amount|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sudah Dibayar</div>
+    <div class="kpi-val" style="color:var(--ok);">{{ total_paid|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Hutang Supplier (AP)</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ total_unpaid|idr }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="/purchases" id="purFilterForm">
+    <input type="hidden" name="page" value="1">
+    <div class="form-row">
+      <div>
+        <label>Status Barang</label>
+        <select name="status" onchange="document.getElementById('purFilterForm').submit()">
+          <option value="ALL" {% if status == "ALL" %}selected{% endif %}>Semua Status</option>
+          <option value="ORDERED" {% if status == "ORDERED" %}selected{% endif %}>Dipesan (PO)</option>
+          <option value="RECEIVED" {% if status == "RECEIVED" %}selected{% endif %}>Barang Diterima</option>
+          <option value="CANCELLED" {% if status == "CANCELLED" %}selected{% endif %}>Dibatalkan</option>
+        </select>
+      </div>
+      <div>
+        <label>Periode Cepat</label>
+        <select name="preset" id="purPreset" onchange="if(this.value!=='custom'){document.getElementById('purDf').value='';document.getElementById('purDt').value='';document.getElementById('purFilterForm').submit();}">
+          <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+          <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+          <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+          <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+          <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+          <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
+        </select>
+      </div>
+      <div><label>Dari Tanggal</label><input type="date" name="date_from" id="purDf" value="{{ date_from }}" onchange="document.getElementById('purPreset').value='custom'"></div>
+      <div><label>Sampai Tanggal</label><input type="date" name="date_to" id="purDt" value="{{ date_to }}" onchange="document.getElementById('purPreset').value='custom'"></div>
+    </div>
+    <div class="table-toolbar" style="margin-top:10px;margin-bottom:0;">
+      <div class="entries-ctrl">
+        <span>Tampilkan</span>
+        <select name="per_page" onchange="document.getElementById('purFilterForm').submit()">
+          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
+          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
+          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
+          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+        </select>
+        <span>data</span>
+      </div>
+      <div style="display:flex;gap:8px;flex:1;max-width:460px;">
+        <input type="text" name="q" value="{{ search_query }}" placeholder="Cari no pembelian, supplier, atau no nota supplier...">
+        <button type="submit" class="btn btn-secondary">Cari</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="table-wrap" style="margin-top:12px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No. Pembelian</th>
+          <th>Supplier</th>
+          <th>Nota Supplier</th>
+          <th>Status</th>
+          <th>Bayar</th>
+          <th class="num">Total</th>
+          <th class="num">Sisa Hutang</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if purchases.is_empty() %}
+        <tr><td colspan="9" class="muted" style="text-align:center;padding:20px;">Belum ada data pembelian barang pada periode ini. Klik <strong>+ Input Pembelian Baru</strong> untuk mencatat pembelian.</td></tr>
+        {% else %}
+        {% for p in purchases %}
+        <tr>
+          <td>{{ p.purchase_date }}</td>
+          <td><a href="/purchases/{{ p.id }}"><strong>{{ p.purchase_no }}</strong></a></td>
+          <td>{{ p.supplier_name }}</td>
+          <td class="mono">{{ p.supplier_invoice_no }}</td>
+          <td>
+            {% if p.status == "RECEIVED" %}<span class="badge b-ok">{{ p.status_label() }}</span>
+            {% else if p.status == "CANCELLED" %}<span class="badge b-cancel">{{ p.status_label() }}</span>
+            {% else %}<span class="badge b-wait">{{ p.status_label() }}</span>{% endif %}
+          </td>
+          <td>
+            {% if p.payment_status == "PAID" %}<span class="badge b-ok">{{ p.payment_label() }}</span>
+            {% else if p.payment_status == "PARTIAL" %}<span class="badge b-wait">{{ p.payment_label() }}</span>
+            {% else %}<span class="badge b-cancel">{{ p.payment_label() }}</span>{% endif %}
+          </td>
+          <td class="num"><strong>{{ p.grand_total|idr }}</strong></td>
+          <td class="num" style="{% if p.remaining_amount > 0 %}color:var(--danger);font-weight:700;{% endif %}">{{ p.remaining_amount|idr }}</td>
+          <td><a href="/purchases/{{ p.id }}" class="btn btn-secondary btn-sm">Detail</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pager-bar">
+    <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> pembelian</div>
+    <div class="pager-btns">
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/purchases?status={{ status }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/purchases?status={{ status }}&q={{ search_query }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+    </div>
+  </div>
+</div>
+
+<div class="card" id="suppliers">
+  <h2 id="supFormTitle">Master Supplier ({{ suppliers.len() }})</h2>
+  <form method="post" action="/suppliers" id="supForm" style="margin-bottom:16px;">
+    <input type="hidden" name="id" id="supId" value="">
+    <div class="form-row">
+      <div><label>Kode (Auto jika kosong)</label><input type="text" name="code" id="supCode" placeholder="SUP-001"></div>
+      <div><label>Nama Supplier *</label><input type="text" name="name" id="supName" required></div>
+      <div><label>No. Telepon / WA</label><input type="text" name="phone" id="supPhone"></div>
+      <div><label>Kota</label><input type="text" name="city" id="supCity"></div>
+    </div>
+    <div class="form-row">
+      <div><label>Alamat</label><input type="text" name="address" id="supAddress"></div>
+      <div><label>Nama PIC</label><input type="text" name="pic_name" id="supPic"></div>
+      <div><label>Catatan</label><input type="text" name="notes" id="supNotes"></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button type="submit" class="btn btn-sm" id="supSubmitBtn">Simpan Supplier</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="supCancelBtn" style="display:none;" onclick="resetSupForm()">Batal Edit</button>
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Kode</th><th>Nama Supplier</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon</th><th>Catatan</th><th>Aksi</th></tr>
+      </thead>
+      <tbody>
+        {% if suppliers.is_empty() %}
+        <tr><td colspan="7" class="muted" style="text-align:center;">Belum ada supplier terdaftar.</td></tr>
+        {% else %}
+        {% for s in suppliers %}
+        <tr>
+          <td><strong>{{ s.code }}</strong></td>
+          <td>{{ s.name }}</td>
+          <td><div>{{ s.city }}</div><div class="muted" style="font-size:11px;">{{ s.address }}</div></td>
+          <td>{{ s.pic_name }}</td>
+          <td>{{ s.phone }}</td>
+          <td class="muted" style="font-size:12px;">{{ s.notes }}</td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="btn btn-secondary btn-sm"
+                data-id="{{ s.id }}" data-code="{{ s.code }}" data-name="{{ s.name }}"
+                data-phone="{{ s.phone }}" data-city="{{ s.city }}" data-address="{{ s.address }}"
+                data-pic="{{ s.pic_name }}" data-notes="{{ s.notes }}"
+                onclick="editSupplier(this)">Edit</button>
+              <form method="post" action="/suppliers/{{ s.id }}/delete" style="display:inline;" onsubmit="return confirm('Hapus supplier {{ s.name }}?');">
+                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+function editSupplier(btn) {
+  document.getElementById('supId').value = btn.dataset.id || '';
+  document.getElementById('supCode').value = btn.dataset.code || '';
+  document.getElementById('supName').value = btn.dataset.name || '';
+  document.getElementById('supPhone').value = btn.dataset.phone || '';
+  document.getElementById('supCity').value = btn.dataset.city || '';
+  document.getElementById('supAddress').value = btn.dataset.address || '';
+  document.getElementById('supPic').value = btn.dataset.pic || '';
+  document.getElementById('supNotes').value = btn.dataset.notes || '';
+  document.getElementById('supFormTitle').textContent = 'Edit Supplier: ' + (btn.dataset.name || '');
+  document.getElementById('supSubmitBtn').textContent = 'Update Supplier';
+  document.getElementById('supCancelBtn').style.display = 'inline-flex';
+  document.getElementById('suppliers').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function resetSupForm() {
+  document.getElementById('supForm').reset();
+  document.getElementById('supId').value = '';
+  document.getElementById('supFormTitle').textContent = 'Master Supplier ({{ suppliers.len() }})';
+  document.getElementById('supSubmitBtn').textContent = 'Simpan Supplier';
+  document.getElementById('supCancelBtn').style.display = 'none';
+}
+</script>
+{% endblock %}

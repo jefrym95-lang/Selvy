@@ -7,6 +7,7 @@ pub mod pdf;
 pub mod repo_dashboard;
 pub mod repo_master;
 pub mod repo_orders;
+pub mod repo_purchases;
 pub mod repo_smart_ai;
 
 pub use auth::{AuthRepo, RoleRepo};
@@ -26,4 +27,5 @@ pub use repo_master::{
     AuditRepo, CustomerPriceRepo, CustomerRepo, ProductRepo, SettingsRepo, SyncLogRepo,
 };
 pub use repo_orders::{OrderFilter, OrderRepo};
+pub use repo_purchases::{PurchaseFilter, PurchaseRepo, SupplierRepo};
 pub use repo_smart_ai::SmartAiRepo;

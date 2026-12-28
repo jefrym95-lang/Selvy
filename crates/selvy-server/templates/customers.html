@@ -9,23 +9,27 @@
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
-<div class="card">
-  <h2>Tambah Customer Baru</h2>
-  <form method="post" action="/customers">
+<div class="card" id="custFormCard">
+  <h2 id="custFormTitle">Tambah Customer Baru</h2>
+  <form method="post" action="/customers" id="custForm">
+    <input type="hidden" name="id" id="custId" value="">
     <div class="form-row">
-      <div><label>Kode (Kosongkan = Auto ID)</label><input type="text" name="code" placeholder="ID037"></div>
-      <div><label>Nama Perusahaan / Customer *</label><input type="text" name="name" required></div>
-      <div><label>Kota</label><input type="text" name="city" placeholder="Samarinda"></div>
-      <div><label>No Telepon</label><input type="text" name="phone"></div>
+      <div><label>Kode (Kosongkan = Auto ID)</label><input type="text" name="code" id="custCode" placeholder="ID037"></div>
+      <div><label>Nama Perusahaan / Customer *</label><input type="text" name="name" id="custName" required></div>
+      <div><label>Kota</label><input type="text" name="city" id="custCity" placeholder="Samarinda"></div>
+      <div><label>No Telepon</label><input type="text" name="phone" id="custPhone"></div>
     </div>
     <div class="form-row">
-      <div><label>Alamat Lengkap</label><input type="text" name="address"></div>
-      <div><label>Nama PIC</label><input type="text" name="pic_name"></div>
-      <div><label>HP PIC (WA Utama)</label><input type="text" name="pic_phone"></div>
-      <div><label>No WA Cadangan / Alternatif</label><input type="text" name="alt_phone" placeholder="Jika nomor utama tidak aktif"></div>
-      <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday"></div>
+      <div><label>Alamat Lengkap</label><input type="text" name="address" id="custAddress"></div>
+      <div><label>Nama PIC</label><input type="text" name="pic_name" id="custPicName"></div>
+      <div><label>HP PIC (WA Utama)</label><input type="text" name="pic_phone" id="custPicPhone"></div>
+      <div><label>No WA Cadangan / Alternatif</label><input type="text" name="alt_phone" id="custAltPhone" placeholder="Jika nomor utama tidak aktif"></div>
+      <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday" id="custPicBirthday"></div>
     </div>
-    <button type="submit" class="btn btn-sm">Simpan Customer</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button type="submit" class="btn btn-sm" id="custSubmitBtn">Simpan Customer</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="custCancelEditBtn" style="display:none;" onclick="resetCustForm()">Batal Edit</button>
+    </div>
   </form>
 </div>
 
@@ -131,7 +135,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon / WA</th><th>Ultah PIC</th><th>Rekap Bulk WA</th></tr>
+        <tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon / WA</th><th>Ultah PIC</th><th>Rekap Bulk WA</th><th>Aksi</th></tr>
       </thead>
       <tbody>
         {% for c in customers %}
@@ -151,6 +155,25 @@
               <button type="button" class="btn btn-secondary btn-sm" onclick="sendBulkRecap('{{ c.id }}', true)">WA Tagihan</button>
             </div>
           </td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm"
+                data-id="{{ c.id }}"
+                data-code="{{ c.code }}"
+                data-name="{{ c.name }}"
+                data-city="{{ c.city }}"
+                data-phone="{{ c.phone }}"
+                data-address="{{ c.address }}"
+                data-pic-name="{{ c.pic_name }}"
+                data-pic-phone="{{ c.pic_phone }}"
+                data-alt-phone="{{ c.alt_phone }}"
+                data-pic-birthday="{{ c.pic_birthday.as_deref().unwrap_or("") }}"
+                onclick="editCustomer(this)">Edit</button>
+              <form method="post" action="/customers/{{ c.id }}/delete" style="display:inline;" onsubmit="return confirm('Hapus customer {{ c.name }} dari daftar aktif?');">
+                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+              </form>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
@@ -166,6 +189,29 @@
   </div>
 </div>
 <script>
+function editCustomer(btn) {
+  document.getElementById('custId').value = btn.dataset.id || '';
+  document.getElementById('custCode').value = btn.dataset.code || '';
+  document.getElementById('custName').value = btn.dataset.name || '';
+  document.getElementById('custCity').value = btn.dataset.city || '';
+  document.getElementById('custPhone').value = btn.dataset.phone || '';
+  document.getElementById('custAddress').value = btn.dataset.address || '';
+  document.getElementById('custPicName').value = btn.dataset.picName || '';
+  document.getElementById('custPicPhone').value = btn.dataset.picPhone || '';
+  document.getElementById('custAltPhone').value = btn.dataset.altPhone || '';
+  document.getElementById('custPicBirthday').value = btn.dataset.picBirthday || '';
+  document.getElementById('custFormTitle').textContent = 'Edit Customer: ' + (btn.dataset.name || '');
+  document.getElementById('custSubmitBtn').textContent = 'Update Customer';
+  document.getElementById('custCancelEditBtn').style.display = 'inline-flex';
+  document.getElementById('custFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function resetCustForm() {
+  document.getElementById('custForm').reset();
+  document.getElementById('custId').value = '';
+  document.getElementById('custFormTitle').textContent = 'Tambah Customer Baru';
+  document.getElementById('custSubmitBtn').textContent = 'Simpan Customer';
+  document.getElementById('custCancelEditBtn').style.display = 'none';
+}
 async function sendBulkRecap(custId, onlyUnpaid) {
   const res = await fetch('/api/v1/customers/' + encodeURIComponent(custId) + '/recap?only_unpaid=' + (onlyUnpaid ? 'true' : 'false'));
   if (!res.ok) { alert('Gagal memuat rekapan penjualan customer.'); return; }

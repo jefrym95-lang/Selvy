@@ -458,6 +458,15 @@
         <a href="/orders?stage=delivery" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Surat Jalan (DO)</a>
         <a href="/orders?stage=invoice" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Invoice &amp; Tagihan</a>
       </div>
+      <a href="/purchases" class="{% if active_nav == "purchases" %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        <span>Pembelian Barang</span>
+      </a>
+      <div style="display:flex;flex-direction:column;gap:2px;padding-left:28px;margin:-2px 0 4px;">
+        <a href="/purchases" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Daftar Pembelian</a>
+        <a href="/purchases/new" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Input Pembelian Baru</a>
+        <a href="/purchases#suppliers" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Master Supplier</a>
+      </div>
       <a href="/customers" class="{% if active_nav == "customers" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span>Customer &amp; Harga Khusus</span>
@@ -469,8 +478,16 @@
       {% if user.can_view_reports() %}
       <a href="/reports" class="{% if active_nav == "reports" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        <span>Laporan &amp; Export</span>
+        <span>Buku Besar &amp; Laporan</span>
       </a>
+      <div style="display:flex;flex-direction:column;gap:2px;padding-left:28px;margin:-2px 0 4px;">
+        <a href="/reports?mode=po" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Jurnal Penjualan (PO)</a>
+        <a href="/reports?mode=profit_loss" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Laba Rugi (Profit &amp; Loss)</a>
+        <a href="/reports?mode=unpaid" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Buku Besar Piutang (AR)</a>
+        <a href="/reports?mode=payables" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Buku Besar Hutang (AP)</a>
+        <a href="/reports?mode=cashflow" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Buku Besar Kas &amp; Bank</a>
+        <a href="/reports?mode=purchases" style="min-height:30px;padding:4px 10px;font-size:12px;color:#94a3b8;">• Buku Besar Pembelian</a>
+      </div>
       {% endif %}
       <a href="/docs" class="{% if active_nav == "docs" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
