@@ -49,6 +49,7 @@
       <input type="hidden" name="page" value="1">
       <input type="hidden" name="mode" value="{{ mode }}">
       <div class="form-row">
+        {% if mode != "payables" && mode != "purchases" && mode != "purchase_items" && mode != "purchase_payments" && mode != "expenses_report" && mode != "stock" && mode != "top_products" && mode != "balance_sheet" && mode != "trial_balance" && mode != "activity_log" %}
         <div>
           <label>Customer</label>
           <select name="customer_id">
@@ -58,6 +59,8 @@
             {% endfor %}
           </select>
         </div>
+        {% endif %}
+        {% if mode != "unpaid" && mode != "po" && mode != "prospect" && mode != "sell_items" && mode != "sell_payments" && mode != "sales_rep" && mode != "expenses_report" && mode != "stock" && mode != "top_products" && mode != "balance_sheet" && mode != "trial_balance" && mode != "activity_log" %}
         <div>
           <label>Supplier</label>
           <select name="supplier_id">
@@ -67,6 +70,7 @@
             {% endfor %}
           </select>
         </div>
+        {% endif %}
         <div>
           <label>Periode Cepat</label>
           <select name="preset" id="repPreset" onchange="if(this.value!=='custom'){document.getElementById('repDf').value='';document.getElementById('repDt').value='';document.getElementById('repFilterForm').submit();}">
