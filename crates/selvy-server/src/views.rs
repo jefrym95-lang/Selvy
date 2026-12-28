@@ -262,6 +262,7 @@ pub struct PurchasesTemplate {
     pub user: User,
     pub company: CompanySettings,
     pub purchases: Vec<Purchase>,
+    #[allow(dead_code)]
     pub suppliers: Vec<Supplier>,
     pub status: String,
     pub preset: String,

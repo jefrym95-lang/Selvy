@@ -3947,20 +3947,49 @@ pub async fn api_customer_recap(
     let banks = SettingsRepo::list_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
-    let mut orders = OrderRepo::list_orders(
+    let all_orders = OrderRepo::list_orders(
         &state.pool,
         &OrderFilter {
             customer_id: Some(id),
-            po_only: true,
-            limit: Some(100),
+            po_only: false,
+            limit: Some(200),
             ..Default::default()
         },
     )
     .await
     .unwrap_or_default();
-    if q.only_unpaid.unwrap_or(false) {
-        orders.retain(|o| o.remaining_amount > 0);
+
+    let only_unpaid = q.only_unpaid.unwrap_or(false);
+    let mut po_orders = Vec::new();
+    let mut quote_orders = Vec::new();
+    for o in all_orders {
+        if o.status == selvy_domain::OrderStatus::Cancelled {
+            continue;
+        }
+        if only_unpaid && o.remaining_amount <= 0 {
+            continue;
+        }
+        let is_po_or_inv = matches!(
+            o.status,
+            selvy_domain::OrderStatus::PoReceived
+                | selvy_domain::OrderStatus::Delivering
+                | selvy_domain::OrderStatus::Delivered
+                | selvy_domain::OrderStatus::Paid
+        ) || o.invoice_no.is_some()
+            || o.do_no.is_some()
+            || !o.po_number.trim().is_empty();
+        if is_po_or_inv {
+            po_orders.push(o);
+        } else {
+            quote_orders.push(o);
+        }
     }
+
+    let orders = if !po_orders.is_empty() {
+        po_orders
+    } else {
+        quote_orders.clone()
+    };
 
     let mut total_grand: i64 = 0;
     let mut total_paid: i64 = 0;
@@ -3976,28 +4005,59 @@ pub async fn api_customer_recap(
     } else {
         format!("Halo *{}* (PIC: {}),", cust.name, cust.pic_name.trim())
     };
-    let mut lines = vec![
-        greet,
+    let header_line = if only_unpaid {
+        format!(
+            "Berikut *Tagihan Belum Dibayar* dari *{}*:",
+            company.company_name
+        )
+    } else {
         format!(
             "Berikut *Rekapan Penjualan & Tagihan* dari *{}*:",
             company.company_name
-        ),
-        String::new(),
-    ];
+        )
+    };
+    let mut lines = vec![greet, header_line, String::new()];
     if orders.is_empty() {
-        lines.push("Belum ada transaksi PO/Invoice pada filter ini.".to_string());
+        lines.push(if only_unpaid {
+            "Tidak ada tagihan yang belum dibayar saat ini.".to_string()
+        } else {
+            "Belum ada transaksi untuk customer ini.".to_string()
+        });
     } else {
         for (idx, o) in orders.iter().enumerate() {
-            let doc = o.invoice_no.as_deref().unwrap_or(&o.quotation_no);
+            let doc = o
+                .invoice_no
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&o.quotation_no);
+            let po_label = if o.po_number.trim().is_empty() {
+                o.status.label_id()
+            } else {
+                o.po_number.as_str()
+            };
             lines.push(format!(
-                "{}. *{}* ({}) — PO: {} | Total: {} | Sisa: *{}*",
+                "{}. *{}* ({}) — {} | Total: {} | Sisa: *{}*",
                 idx + 1,
                 doc,
                 o.order_date,
-                o.po_number,
+                po_label,
                 fmt_idr_wa(o.grand_total),
                 fmt_idr_wa(o.remaining_amount)
             ));
+        }
+        if !only_unpaid && !quote_orders.is_empty() && orders.len() != quote_orders.len() {
+            lines.push(String::new());
+            lines.push("*Penawaran / Prospek Aktif:*".to_string());
+            for (idx, o) in quote_orders.iter().enumerate() {
+                lines.push(format!(
+                    "{}. *{}* ({}) — {} | Nilai: {}",
+                    idx + 1,
+                    o.quotation_no,
+                    o.order_date,
+                    o.status.label_id(),
+                    fmt_idr_wa(o.grand_total)
+                ));
+            }
         }
         lines.push(String::new());
         lines.push(format!("• Total Transaksi: *{}*", fmt_idr_wa(total_grand)));

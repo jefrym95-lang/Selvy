@@ -4,23 +4,20 @@
 <div class="topbar">
   <div>
     <h1>
-      {% if stage == "quotation" %}Panel Penawaran &amp; ACC Owner
-      {% else if stage == "po" %}Panel Purchase Order (PO)
-      {% else if stage == "delivery" %}Panel Surat Jalan (DO) &amp; Pengiriman
-      {% else if stage == "invoice" %}Panel Invoice &amp; Penagihan
-      {% else %}Pipeline Prospek, PO &amp; Penjualan{% endif %}
+      {% if stage == "quotation" %}Penjualan › Penawaran &amp; ACC Owner
+      {% else if stage == "po" %}Penjualan › Purchase Order (PO)
+      {% else if stage == "delivery" %}Penjualan › Surat Jalan (DO) &amp; Pengiriman
+      {% else if stage == "invoice" %}Penjualan › Invoice &amp; Penagihan
+      {% else %}Penjualan › Pipeline Prospek, PO &amp; Penjualan{% endif %}
     </h1>
-    <div class="subtitle">Sub-navigasi terpisah untuk Penawaran, PO, Surat Jalan, dan Invoice dengan tarik data otomatis setelah ACC Owner.</div>
+    <div class="subtitle">Kelola penawaran harga, ACC Owner, PO customer, surat jalan, dan penagihan invoice dalam satu alur.</div>
   </div>
-  <a href="/orders/new" class="btn">+ Penawaran Baru</a>
-</div>
-
-<div class="tabs" style="margin-bottom:10px;">
-  <a href="/orders?stage=all&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "all" || stage.is_empty() %}active{% endif %}">Semua Order</a>
-  <a href="/orders?stage=quotation&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "quotation" %}active{% endif %}">1. Penawaran &amp; ACC</a>
-  <a href="/orders?stage=po&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "po" %}active{% endif %}">2. Purchase Order (PO)</a>
-  <a href="/orders?stage=delivery&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "delivery" %}active{% endif %}">3. Surat Jalan (DO)</a>
-  <a href="/orders?stage=invoice&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "invoice" %}active{% endif %}">4. Invoice &amp; Tagihan</a>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user.can_manage_orders() %}
+    <a href="/orders/new" class="btn btn-pill">+ Penawaran Baru</a>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="dtExportExcel('ordersTable', 'daftar-penjualan')">Download Excel</button>
+  </div>
 </div>
 
 {% if stage == "delivery" %}
@@ -81,53 +78,97 @@
 </div>
 {% endif %}
 
-<div class="tabs">
-  <a href="/orders?stage={{ stage }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter.is_empty() && payment_filter.is_empty() %}active{% endif %}">Semua Status</a>
-  <a href="/orders?stage={{ stage }}&status=DRAFT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "DRAFT" %}active{% endif %}">Draft</a>
-  <a href="/orders?stage={{ stage }}&status=QUOTATION_SENT&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "QUOTATION_SENT" %}active{% endif %}">Penawaran Terkirim</a>
-  <a href="/orders?stage={{ stage }}&status=PO_RECEIVED&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if status_filter == "PO_RECEIVED" %}active{% endif %}">PO Diterima</a>
-  <a href="/orders?stage={{ stage }}&payment=UNPAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "UNPAID" %}active{% endif %}">Belum Bayar</a>
-  <a href="/orders?stage={{ stage }}&payment=PARTIAL&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PARTIAL" %}active{% endif %}">DP / Sebagian</a>
-  <a href="/orders?stage={{ stage }}&payment=PAID&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if payment_filter == "PAID" %}active{% endif %}">Lunas</a>
+<div class="filter-box" id="ordersFilterBox">
+  <div class="filter-head" onclick="document.getElementById('ordersFilterBox').classList.toggle('collapsed')">
+    <span>▾ Filters, Periode &amp; Pencarian Order</span>
+    <span class="muted" style="font-size:12px;">Klik untuk buka/tutup</span>
+  </div>
+  <div class="filter-body">
+    <form method="get" action="/orders" id="ordersFilterForm" style="padding-top:10px;">
+      <input type="hidden" name="stage" value="{{ stage }}">
+      <input type="hidden" name="page" value="1" id="ordersPageInput">
+      <div class="form-row">
+        <div>
+          <label>Status Order</label>
+          <select name="status" onchange="document.getElementById('ordersFilterForm').submit()">
+            <option value="" {% if status_filter.is_empty() %}selected{% endif %}>Semua Status</option>
+            <option value="DRAFT" {% if status_filter == "DRAFT" %}selected{% endif %}>Draft</option>
+            <option value="QUOTATION_SENT" {% if status_filter == "QUOTATION_SENT" %}selected{% endif %}>Penawaran Terkirim</option>
+            <option value="PO_RECEIVED" {% if status_filter == "PO_RECEIVED" %}selected{% endif %}>PO Diterima</option>
+            <option value="DELIVERING" {% if status_filter == "DELIVERING" %}selected{% endif %}>Dikirim (SJ)</option>
+            <option value="DELIVERED" {% if status_filter == "DELIVERED" %}selected{% endif %}>Diterima</option>
+            <option value="PAID" {% if status_filter == "PAID" %}selected{% endif %}>Selesai / Lunas</option>
+          </select>
+        </div>
+        <div>
+          <label>Status Bayar</label>
+          <select name="payment" onchange="document.getElementById('ordersFilterForm').submit()">
+            <option value="" {% if payment_filter.is_empty() %}selected{% endif %}>Semua Pembayaran</option>
+            <option value="UNPAID" {% if payment_filter == "UNPAID" %}selected{% endif %}>Belum Bayar</option>
+            <option value="PARTIAL" {% if payment_filter == "PARTIAL" %}selected{% endif %}>DP / Sebagian</option>
+            <option value="PAID" {% if payment_filter == "PAID" %}selected{% endif %}>Lunas</option>
+          </select>
+        </div>
+        <div>
+          <label>Periode Cepat</label>
+          <select name="preset" id="ordersPreset" onchange="if(this.value!=='custom'){document.getElementById('ordersDf').value='';document.getElementById('ordersDt').value='';document.getElementById('ordersFilterForm').submit();}">
+            <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+            <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+            <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+            <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+            <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+            <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
+          </select>
+        </div>
+        <div><label>Dari Tanggal</label><input type="date" name="date_from" id="ordersDf" value="{{ date_from }}" onchange="document.getElementById('ordersPreset').value='custom'"></div>
+        <div><label>Sampai Tanggal</label><input type="date" name="date_to" id="ordersDt" value="{{ date_to }}" onchange="document.getElementById('ordersPreset').value='custom'"></div>
+      </div>
+      <div class="form-row" style="margin-bottom:0;">
+        <div style="grid-column:span 3;">
+          <label>Cari No Penawaran / Invoice / PO / Nama Customer</label>
+          <input type="text" name="q" value="{{ search_query }}" placeholder="Ketik kata kunci...">
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          <button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Terapkan Filter</button>
+        </div>
+      </div>
+    </form>
+  </div>
 </div>
 
 <div class="card">
-  <form method="get" action="/orders" id="ordersFilterForm">
-    <input type="hidden" name="stage" value="{{ stage }}">
-    <input type="hidden" name="status" value="{{ status_filter }}">
-    <input type="hidden" name="payment" value="{{ payment_filter }}">
-    <input type="hidden" name="page" value="1" id="ordersPageInput">
-    <div class="table-toolbar">
-      <div class="entries-ctrl">
-        <span>Tampilkan</span>
-        <select name="per_page" onchange="document.getElementById('ordersFilterForm').submit()">
-          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
-          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
-          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
-          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
-        </select>
-        <span>data</span>
-      </div>
-      <div class="period-bar">
-        <select name="preset" id="ordersPreset" onchange="if(this.value!=='custom'){document.getElementById('ordersDf').value='';document.getElementById('ordersDt').value='';document.getElementById('ordersFilterForm').submit();}">
-          <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
-          <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
-          <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
-          <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
-          <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
-          <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
-        </select>
-        <input type="date" name="date_from" id="ordersDf" value="{{ date_from }}" onchange="document.getElementById('ordersPreset').value='custom'">
-        <input type="date" name="date_to" id="ordersDt" value="{{ date_to }}" onchange="document.getElementById('ordersPreset').value='custom'">
-        <input type="text" name="q" value="{{ search_query }}" placeholder="Cari No Penawaran / Invoice / PO / Customer..." style="min-width:210px;">
-        <button type="submit" class="btn btn-secondary">Terapkan</button>
-      </div>
+  <div class="tabs" style="margin-bottom:12px;">
+    <a href="/orders?stage=all&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "all" || stage.is_empty() %}active{% endif %}">Semua Order</a>
+    <a href="/orders?stage=quotation&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "quotation" %}active{% endif %}">1. Penawaran &amp; ACC</a>
+    <a href="/orders?stage=po&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "po" %}active{% endif %}">2. Purchase Order (PO)</a>
+    <a href="/orders?stage=delivery&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "delivery" %}active{% endif %}">3. Surat Jalan (DO)</a>
+    <a href="/orders?stage=invoice&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "invoice" %}active{% endif %}">4. Invoice &amp; Tagihan</a>
+  </div>
+
+  <div class="table-toolbar">
+    <div class="entries-ctrl">
+      <span>Tampilkan</span>
+      <select name="per_page" form="ordersFilterForm" onchange="document.getElementById('ordersFilterForm').submit()">
+        <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
+        <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
+        <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
+        <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+      </select>
+      <span>data (Total: <strong>{{ pager.total_items }}</strong>)</span>
     </div>
-  </form>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('ordersTable','daftar-penjualan')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('ordersTable','daftar-penjualan')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('ordersTable','Pipeline Penjualan & Order')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('ordersTable', this)">Column Visibility</button>
+    </div>
+  </div>
+
   <div class="table-wrap">
-    <table>
+    <table id="ordersTable">
       <thead>
         <tr>
+          <th class="no-export">Aksi</th>
           <th>Tanggal</th>
           <th>No Dokumen</th>
           <th>Customer</th>
@@ -136,7 +177,6 @@
           <th>Bayar</th>
           <th class="num">Grand Total</th>
           <th class="num">Sisa</th>
-          <th>Aksi</th>
         </tr>
       </thead>
       <tbody>
@@ -145,19 +185,35 @@
         {% else %}
         {% for o in orders %}
         <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <div class="row-actions">
+              <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
+              <div class="row-menu">
+                <a href="/orders/{{ o.id }}">Lihat &amp; Proses Order</a>
+                {% if can_approve_quotation && o.approval_status != "APPROVED" %}
+                <form method="post" action="/orders/{{ o.id }}/approve-quotation">
+                  <button type="submit" style="color:var(--ok);font-weight:700;">✓ ACC Penawaran (Owner)</button>
+                </form>
+                {% endif %}
+                <a href="/orders/{{ o.id }}/print/quotation" target="_blank">Cetak A4 Penawaran</a>
+                <a href="/orders/{{ o.id }}/print/invoice" target="_blank">Cetak A4 Invoice</a>
+                <a href="/orders/{{ o.id }}/pdf/invoice" target="_blank">Download PDF Invoice</a>
+              </div>
+            </div>
+          </td>
           <td style="white-space:nowrap;">{{ o.order_date }}</td>
-          <td>
-            <div class="mono"><strong>{{ o.quotation_no }}</strong></div>
+          <td style="white-space:nowrap;">
+            <div class="mono"><a href="/orders/{{ o.id }}"><strong>{{ o.quotation_no }}</strong></a></div>
             {% match o.invoice_no %}
               {% when Some with (inv) %}<div class="mono muted" style="font-size:11px;">{{ inv }}</div>{% when None %}
             {% endmatch %}
           </td>
           <td>
-            <div>{{ o.customer_name }}</div>
+            <div><strong>{{ o.customer_name }}</strong></div>
             <div class="muted" style="font-size:11.5px;">{{ o.item_count }} item</div>
           </td>
-          <td class="mono">{{ o.po_number }}</td>
-          <td>
+          <td class="mono" style="white-space:nowrap;">{{ o.po_number }}</td>
+          <td style="white-space:nowrap;">
             <span class="badge {% if o.status.as_str() == "PAID" %}b-paid{% else if o.status.as_str() == "PO_RECEIVED" %}b-po{% else if o.status.as_str() == "QUOTATION_SENT" %}b-sent{% else if o.status.as_str() == "CANCELLED" %}b-cancel{% else if o.status.as_str() == "DELIVERING" || o.status.as_str() == "DELIVERED" %}b-deliv{% else %}b-draft{% endif %}">
               {{ o.status.label_id() }}
             </span>
@@ -171,23 +227,13 @@
               {% endif %}
             </div>
           </td>
-          <td>
+          <td style="white-space:nowrap;">
             <span class="badge {% if o.payment_status.as_str() == "PAID" %}b-paid{% else if o.payment_status.as_str() == "PARTIAL" %}b-partial{% else %}b-unpaid{% endif %}">
               {{ o.payment_status.label_id() }}
             </span>
           </td>
           <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
           <td class="num" style="{% if o.remaining_amount > 0 && o.status.has_po() %}color:var(--danger);font-weight:600;{% endif %}">{{ o.remaining_amount|idr }}</td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              {% if can_approve_quotation && o.approval_status != "APPROVED" %}
-              <form method="post" action="/orders/{{ o.id }}/approve-quotation" style="margin:0;">
-                <button type="submit" class="btn btn-sm" style="background:var(--ok);">ACC</button>
-              </form>
-              {% endif %}
-              <a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Detail</a>
-            </div>
-          </td>
         </tr>
         {% endfor %}
         {% endif %}
