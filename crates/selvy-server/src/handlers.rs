@@ -3969,23 +3969,25 @@ pub async fn api_customer_recap(
         if only_unpaid && o.remaining_amount <= 0 {
             continue;
         }
-        let is_po_or_inv = matches!(
+        let has_invoice = o
+            .invoice_no
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let is_invoiced = matches!(
             o.status,
             selvy_domain::OrderStatus::PoReceived
                 | selvy_domain::OrderStatus::Delivering
                 | selvy_domain::OrderStatus::Delivered
                 | selvy_domain::OrderStatus::Paid
-        ) || o.invoice_no.is_some()
-            || o.do_no.is_some()
-            || !o.po_number.trim().is_empty();
-        if is_po_or_inv {
+        ) || has_invoice;
+        if is_invoiced {
             po_orders.push(o);
-        } else {
+        } else if !only_unpaid {
             quote_orders.push(o);
         }
     }
 
-    let orders = if !po_orders.is_empty() {
+    let orders = if only_unpaid || !po_orders.is_empty() {
         po_orders
     } else {
         quote_orders.clone()
