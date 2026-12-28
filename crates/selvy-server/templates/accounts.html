@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Akun Pembayaran — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Akun Pembayaran &amp; Saldo Kas / Bank</h1>
+    <div class="subtitle">Kelola rekening bank perusahaan dan pantau ringkasan posisi kas, piutang, dan hutang.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a href="/reports?mode=cashflow" class="btn btn-pill">Buku Besar Kas &amp; Bank</a>
+    <a href="/reports?mode=balance_sheet" class="btn btn-secondary btn-pill">Neraca (Balance Sheet)</a>
+    <a href="/reports?mode=trial_balance" class="btn btn-secondary btn-pill">Neraca Saldo</a>
+  </div>
+</div>
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Kas Masuk (Pembayaran Customer)</div>
+    <div class="kpi-val" style="color:var(--ok);">{{ cash_in|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Kas Keluar (Supplier + Biaya)</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ cash_out|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Saldo Kas Bersih</div>
+    <div class="kpi-val" style="color:var(--primary);">{{ cash_net|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Rekening Bank Aktif</div>
+    <div class="kpi-val">{{ banks.len() }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
+    <h2 style="margin:0;">Daftar Rekening Bank Perusahaan</h2>
+    {% if user.can_access_settings_panel() %}
+    <a href="/settings?tab=banks" class="btn btn-secondary btn-sm">Kelola Rekening di Pengaturan →</a>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Bank</th><th>No. Rekening</th><th>Atas Nama</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% if banks.is_empty() %}
+        <tr><td colspan="4" class="muted" style="text-align:center;">Belum ada rekening bank. Tambahkan di Pengaturan → Rekening Bank.</td></tr>
+        {% else %}
+        {% for b in banks %}
+        <tr>
+          <td><strong>{{ b.bank_name }}</strong></td>
+          <td class="mono"><strong>{{ b.account_number }}</strong></td>
+          <td>{{ b.account_holder }}</td>
+          <td><span class="badge b-ok">Aktif</span></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

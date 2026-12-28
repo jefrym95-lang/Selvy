@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}Daftar Supplier — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Kontak › Daftar Supplier</h1>
+    <div class="subtitle">Kelola data pemasok / vendor untuk transaksi pembelian barang &amp; hutang usaha (AP).</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user.can_manage_products() %}
+    <button type="button" class="btn btn-pill" onclick="openNewSupModal()">+ Tambah Supplier</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="dtExportExcel('supTable', 'daftar-supplier')">Download Excel</button>
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="filter-box" id="supFilterBox">
+  <div class="filter-head" onclick="document.getElementById('supFilterBox').classList.toggle('collapsed')">
+    <span>▾ Filters &amp; Pencarian Supplier</span>
+    <span class="muted" style="font-size:12px;">Klik untuk buka/tutup</span>
+  </div>
+  <div class="filter-body">
+    <form method="get" action="/suppliers" style="padding-top:10px;">
+      <div class="form-row">
+        <div>
+          <label>Cari Supplier (Nama, Kode, Kota, PIC)</label>
+          <input type="text" name="q" value="{{ search_query }}" placeholder="Ketik nama supplier...">
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          <button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Terapkan Filter</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Total: {{ suppliers.len() }} supplier aktif</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('supTable','daftar-supplier')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('supTable','daftar-supplier')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('supTable','Daftar Supplier')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('supTable', this)">Column Visibility</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="supTable">
+      <thead>
+        <tr>
+          <th class="no-export">Aksi</th>
+          <th>Kode</th>
+          <th>Nama Supplier</th>
+          <th>Kota &amp; Alamat</th>
+          <th>PIC</th>
+          <th>Telepon</th>
+          <th>Catatan</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if suppliers.is_empty() %}
+        <tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">Belum ada supplier terdaftar. Klik <strong>+ Tambah Supplier</strong>.</td></tr>
+        {% else %}
+        {% for s in suppliers %}
+        <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <div class="row-actions">
+              <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
+              <div class="row-menu">
+                <a href="/reports?mode=contact_ledger&supplier_id={{ s.id }}">Buku Besar Supplier</a>
+                <button type="button"
+                  data-id="{{ s.id }}" data-code="{{ s.code }}" data-name="{{ s.name }}"
+                  data-phone="{{ s.phone }}" data-city="{{ s.city }}" data-address="{{ s.address }}"
+                  data-pic="{{ s.pic_name }}" data-notes="{{ s.notes }}"
+                  onclick="editSupplier(this)">Edit Supplier</button>
+                <form method="post" action="/suppliers/{{ s.id }}/delete" onsubmit="return confirm('Hapus supplier {{ s.name }}?');">
+                  <button type="submit" class="rm-danger">Hapus Supplier</button>
+                </form>
+              </div>
+            </div>
+          </td>
+          <td><strong>{{ s.code }}</strong></td>
+          <td><strong>{{ s.name }}</strong></td>
+          <td><div>{{ s.city }}</div><div class="muted" style="font-size:11px;">{{ s.address }}</div></td>
+          <td>{{ s.pic_name }}</td>
+          <td>{{ s.phone }}</td>
+          <td class="muted" style="font-size:12px;">{{ s.notes }}</td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Tambah / Edit Supplier -->
+<div class="modal-backdrop" id="supModal" onclick="if(event.target===this)closeSupModal()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 id="supModalTitle" style="margin:0;">Tambah Supplier Baru</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeSupModal()">Tutup</button>
+    </div>
+    <form method="post" action="/suppliers" id="supForm">
+      <input type="hidden" name="id" id="supId" value="">
+      <div class="form-row">
+        <div><label>Kode (Auto jika kosong)</label><input type="text" name="code" id="supCode" placeholder="SUP-001"></div>
+        <div><label>Nama Supplier *</label><input type="text" name="name" id="supName" required></div>
+      </div>
+      <div class="form-row">
+        <div><label>No. Telepon / WA</label><input type="text" name="phone" id="supPhone"></div>
+        <div><label>Kota</label><input type="text" name="city" id="supCity"></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Alamat</label><input type="text" name="address" id="supAddress"></div>
+      <div class="form-row">
+        <div><label>Nama PIC</label><input type="text" name="pic_name" id="supPic"></div>
+        <div><label>Catatan</label><input type="text" name="notes" id="supNotes"></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-secondary" onclick="closeSupModal()">Batal</button>
+        <button type="submit" class="btn" id="supSubmitBtn">Simpan Supplier</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openNewSupModal() {
+  document.getElementById('supForm').reset();
+  document.getElementById('supId').value = '';
+  document.getElementById('supModalTitle').textContent = 'Tambah Supplier Baru';
+  document.getElementById('supSubmitBtn').textContent = 'Simpan Supplier';
+  document.getElementById('supModal').classList.add('open');
+}
+function editSupplier(btn) {
+  document.getElementById('supId').value = btn.dataset.id || '';
+  document.getElementById('supCode').value = btn.dataset.code || '';
+  document.getElementById('supName').value = btn.dataset.name || '';
+  document.getElementById('supPhone').value = btn.dataset.phone || '';
+  document.getElementById('supCity').value = btn.dataset.city || '';
+  document.getElementById('supAddress').value = btn.dataset.address || '';
+  document.getElementById('supPic').value = btn.dataset.pic || '';
+  document.getElementById('supNotes').value = btn.dataset.notes || '';
+  document.getElementById('supModalTitle').textContent = 'Edit Supplier: ' + (btn.dataset.name || '');
+  document.getElementById('supSubmitBtn').textContent = 'Update Supplier';
+  document.getElementById('supModal').classList.add('open');
+}
+function closeSupModal() {
+  document.getElementById('supModal').classList.remove('open');
+}
+if (new URLSearchParams(location.search).get('action') === 'new') openNewSupModal();
+</script>
+{% endblock %}

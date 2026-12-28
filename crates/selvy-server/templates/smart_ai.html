@@ -1,160 +1,104 @@
 {% extends "base.html" %}
 {% block title %}Smart Bisnis AI — {{ company.company_name }}{% endblock %}
 {% block content %}
+<style>
+  .funnel-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .funnel-card { border-radius: 10px; padding: 12px 14px; color: #fff; box-shadow: var(--shadow-sm); }
+  .funnel-val { font-family: var(--font-display); font-size: 22px; font-weight: 800; line-height: 1.15; }
+  .funnel-lbl { font-size: 11.5px; font-weight: 600; opacity: 0.94; margin-top: 3px; }
+  .ai-box { background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; }
+  .ai-box-head { padding: 12px 16px; color: #fff; font-family: var(--font-display); font-weight: 700; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ai-box-body { max-height: 360px; overflow-y: auto; }
+  .ai-box-body table { width: 100%; border-collapse: collapse; }
+  .ai-box-body th { position: sticky; top: 0; background: #f8fafc; z-index: 2; font-size: 11.5px; }
+  .ai-box-body td, .ai-box-body th { padding: 9px 11px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+  .btn-wa-sm { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 7px; border: none; background: #16a34a; color: #fff; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .btn-wa-sm:hover { background: #15803d; }
+  @media (max-width: 1180px) { .funnel-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .funnel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+
 <div class="topbar">
   <div>
-    <h1>Smart Bisnis AI</h1>
-    <div class="subtitle">Analisa cerdas CRM, Produk, Margin, Piutang &amp; Simulasi Pertumbuhan • Periode: <strong>{{ period_label }}</strong></div>
+    <h1>Smart Bisnis AI — Konsultan &amp; CRM Otomatis</h1>
+    <div class="subtitle">Periode: <strong>{{ period_label }}</strong> • Skor Kesehatan Bisnis: <strong>{{ ai.health_score }}/100 ({{ ai.health_label }})</strong> • Proyeksi Omzet Bulan Depan: <strong>{{ ai.projected_next_month_revenue|idr }}</strong></div>
   </div>
   <form method="get" action="/smart-ai" class="period-bar" id="aiPeriodForm">
     <input type="hidden" name="tab" value="{{ active_tab }}">
-    <select name="preset" id="aiPreset" aria-label="Periode Smart AI" onchange="if(this.value!=='custom'){document.getElementById('aiDf').value='';document.getElementById('aiDt').value='';document.getElementById('aiPeriodForm').submit();}">
-      <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+    <select name="preset" id="aiPreset" onchange="if(this.value!=='custom'){document.getElementById('aiDf').value='';document.getElementById('aiDt').value='';document.getElementById('aiPeriodForm').submit();}">
       <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
       <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
       <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
       <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+      <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
       <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
     </select>
     <input type="date" name="date_from" id="aiDf" value="{{ date_from }}" onchange="document.getElementById('aiPreset').value='custom'">
     <input type="date" name="date_to" id="aiDt" value="{{ date_to }}" onchange="document.getElementById('aiPreset').value='custom'">
-    <button type="submit" class="btn btn-secondary">Terapkan</button>
+    <button type="submit" class="btn btn-secondary btn-sm">Terapkan</button>
   </form>
 </div>
 
-<div class="tabs">
-  <a href="/smart-ai?tab=overview&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="tab {% if active_tab == "overview" %}active{% endif %}">Ringkasan &amp; Rekomendasi AI</a>
-  <a href="/smart-ai?tab=crm&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="tab {% if active_tab == "crm" %}active{% endif %}">Smart CRM ({{ ai.crm_customers.len() }})</a>
-  <a href="/smart-ai?tab=products&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="tab {% if active_tab == "products" %}active{% endif %}">Smart Produk &amp; Margin ({{ ai.product_insights.len() }})</a>
-  <a href="/smart-ai?tab=finance&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="tab {% if active_tab == "finance" %}active{% endif %}">Cashflow &amp; Simulator Pertumbuhan</a>
-</div>
-
-<div class="grid grid-4" style="margin-bottom:18px;">
-  <div class="kpi-card">
-    <div class="kpi-label">Skor Kesehatan Bisnis</div>
-    <div class="kpi-val" style="color:var(--primary);">{{ ai.health_score }}<span style="font-size:14px;color:var(--muted);font-weight:600;"> / 100</span></div>
-    <div class="kpi-sub">{{ ai.health_label }}</div>
+<!-- 6-Card Customer Funnel Strip -->
+<div class="funnel-grid">
+  <div class="funnel-card" style="background:linear-gradient(135deg,#0284c7,#0369a1);">
+    <div class="funnel-val">{{ ai.funnel_total_customers }}</div>
+    <div class="funnel-lbl">Total Pelanggan</div>
   </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Rasio Konversi Prospek</div>
-    <div class="kpi-val">{{ ai.conversion_rate_pct|pct }}</div>
-    <div class="kpi-sub">Repeat customer: {{ ai.repeat_customer_pct|pct }}</div>
+  <div class="funnel-card" style="background:linear-gradient(135deg,#6366f1,#4f46e5);">
+    <div class="funnel-val">{{ ai.funnel_leads }}</div>
+    <div class="funnel-lbl">Total Leads (Baru)</div>
   </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Proyeksi Omzet Bulan Depan</div>
-    <div class="kpi-val" style="color:var(--ok);">{{ ai.projected_next_month_revenue|idr }}</div>
-    <div class="kpi-sub">Potensi closing prospek: {{ ai.projected_pipeline_closing|idr }}</div>
+  <div class="funnel-card" style="background:linear-gradient(135deg,#f59e0b,#d97706);">
+    <div class="funnel-val">{{ ai.funnel_prospects }}</div>
+    <div class="funnel-lbl">Prospects (Minta Harga)</div>
   </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Efisiensi Penagihan (AR)</div>
-    <div class="kpi-val">{{ ai.collection_rate_pct|pct }}</div>
-    <div class="kpi-sub">Sisa piutang aktif: {{ ai.total_unpaid_ar|idr }}</div>
+  <div class="funnel-card" style="background:linear-gradient(135deg,#10b981,#059669);">
+    <div class="funnel-val">{{ ai.funnel_closing_paid }}</div>
+    <div class="funnel-lbl">Closing (Order Lunas)</div>
+  </div>
+  <div class="funnel-card" style="background:linear-gradient(135deg,#0d9488,#0f766e);">
+    <div class="funnel-val">{{ ai.funnel_active_90d }}</div>
+    <div class="funnel-lbl">Pelanggan Aktif</div>
+  </div>
+  <div class="funnel-card" style="background:linear-gradient(135deg,#64748b,#475569);">
+    <div class="funnel-val">{{ ai.funnel_dormant_90d }}</div>
+    <div class="funnel-lbl">Dormant (&gt; 90 Hari)</div>
   </div>
 </div>
 
-{% if active_tab == "overview" %}
-<div class="card">
-  <h2>Rekomendasi Keputusan Bisnis Prioritas</h2>
-  <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Disusun otomatis dari pola penjualan, piutang, retensi pelanggan, dan margin produk aktual.</div>
-  {% if ai.recommendations.is_empty() %}
-    <div class="muted">Semua indikator bisnis berada dalam kondisi optimal pada periode ini.</div>
-  {% else %}
-    <div class="ai-rec-grid">
-      {% for rec in ai.recommendations %}
-      <div class="ai-rec-card ai-prio-{{ rec.priority }}">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-          <span class="badge {% if rec.priority == "URGENT" %}b-unpaid{% else if rec.priority == "OPPORTUNITY" %}b-sent{% else %}b-po{% endif %}">{{ rec.category }} • {{ rec.priority }}</span>
-          <span style="font-size:12px;font-weight:700;color:var(--primary);">{{ rec.impact_label }}</span>
-        </div>
-        <strong style="display:block;font-size:14px;color:var(--text);margin-bottom:4px;">{{ rec.title }}</strong>
-        <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">{{ rec.description }}</p>
-        <a href="{{ rec.action_url }}" class="btn btn-secondary btn-sm">{{ rec.action_label }} &rarr;</a>
-      </div>
-      {% endfor %}
+<!-- 2x2 Colored Action Cards (Persis Referensi Screenshot 1) -->
+<div class="grid grid-2" style="margin-bottom:18px;">
+  <!-- 1. Follow-up Penawaran -->
+  <div class="ai-box">
+    <div class="ai-box-head" style="background:#ea580c;">
+      <span>1. Follow-up Penawaran (Quotation Pending)</span>
+      <span style="font-size:12px;opacity:.9;">{{ ai.hot_prospects.len() }} item</span>
     </div>
-  {% endif %}
-</div>
-
-<div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-    <div>
-      <h2 style="margin:0;">Customer yang Perlu Di-Follow-Up Sekarang</h2>
-      <div class="muted" style="font-size:12.5px;">Langsung tampilkan pelanggan berisiko churn (&gt;45 hari) &amp; prospek terbuka terbesar untuk segera dihubungi.</div>
-    </div>
-    <a href="/smart-ai?tab=crm&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="btn btn-secondary btn-sm">Lihat Semua Smart CRM &rarr;</a>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Customer &amp; PIC</th><th>No HP / Kontak</th><th>Status / Alasan Follow-Up</th><th class="num">Total Belanja / Nilai</th><th>Aksi Cepat</th></tr></thead>
-      <tbody>
-        {% for c in ai.crm_customers %}
-          {% if c.segment == "CHURN_RISK" || c.segment == "PROSPECT" %}
+    <div class="ai-box-body">
+      <table>
+        <thead>
+          <tr><th>Pelanggan</th><th>No. Penawaran</th><th class="num">Nilai</th><th>Tindakan</th></tr>
+        </thead>
+        <tbody>
+          {% if ai.hot_prospects.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Semua penawaran sudah diproses.</td></tr>
+          {% else %}
+          {% for hp in ai.hot_prospects %}
           <tr>
+            <td><strong>{{ hp.customer_name }}</strong></td>
             <td>
-              <div><strong>{{ c.customer_name }}</strong></div>
-              <div class="muted" style="font-size:11px;">{{ c.customer_code }}{% if !c.pic_name.is_empty() %} • PIC: {{ c.pic_name }}{% endif %}</div>
+              <a href="/orders/{{ hp.order_id }}"><strong>{{ hp.doc_no }}</strong></a>
+              <div class="muted" style="font-size:11px;">{{ hp.ref_date }} ({{ hp.days }} hr)</div>
             </td>
-            <td class="mono" style="white-space:nowrap;">{% if !c.pic_phone.is_empty() %}{{ c.pic_phone }}{% else %}-{% endif %}</td>
+            <td class="num"><strong>{{ hp.amount|idr }}</strong></td>
             <td>
-              <span class="badge {% if c.segment == "CHURN_RISK" %}b-unpaid{% else %}b-sent{% endif %}">{{ c.segment_label }}</span>
-              <div class="muted" style="font-size:11.5px;margin-top:3px;">{{ c.recommendation }}</div>
-            </td>
-            <td class="num"><strong>{{ c.total_spend|idr }}</strong></td>
-            <td style="white-space:nowrap;">
-              <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" data-name="{{ c.customer_name }}" data-pic="{{ c.pic_name }}" data-phone="{{ c.pic_phone }}" data-seg="{{ c.segment }}" data-last="{{ c.last_order_date }}" onclick="waFollowUpBtn(this)">WA Follow-Up</button>
-                <a href="/orders/new?customer_id={{ c.customer_id }}" class="btn btn-sm">+ Penawaran</a>
-              </div>
+              <button type="button" class="btn-wa-sm"
+                onclick="openAiFollowupWa('{{ hp.customer_name }}', '{{ hp.doc_no }}', '{{ hp.amount|idr }}', '{{ hp.order_id }}')">
+                Follow-up
+              </button>
             </td>
           </tr>
-          {% endif %}
-        {% endfor %}
-        {% for p in ai.hot_prospects %}
-        <tr>
-          <td><strong>{{ p.customer_name }}</strong><div class="mono muted" style="font-size:11px;">{{ p.doc_no }}</div></td>
-          <td class="muted">-</td>
-          <td><span class="badge b-po">Prospek Terbuka ({{ p.days }} hari)</span></td>
-          <td class="num"><strong>{{ p.amount|idr }}</strong></td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" data-name="{{ p.customer_name }}" data-doc="{{ p.doc_no }}" data-amount="{{ p.amount }}" onclick="waProspectBtn(this)">WA</button>
-              <a href="/orders/{{ p.order_id }}" class="btn btn-secondary btn-sm">Tindak Lanjuti</a>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<div class="grid grid-2">
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-      <h2 style="margin:0;">Invoice Perlu Ditagih</h2>
-      <a href="/smart-ai?tab=finance&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="btn btn-secondary btn-sm">Semua &rarr;</a>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Invoice &amp; Customer</th><th class="num">Umur</th><th class="num">Sisa</th><th>Aksi</th></tr></thead>
-        <tbody>
-          {% if ai.collection_queue.is_empty() %}
-          <tr><td colspan="4" class="muted">Tidak ada piutang tertunggak.</td></tr>
-          {% else %}
-          {% for item in ai.collection_queue %}
-            {% if loop.index0 < 8 %}
-            <tr>
-              <td><div class="mono"><strong>{{ item.doc_no }}</strong></div><div class="muted" style="font-size:11px;">{{ item.customer_name }}</div></td>
-              <td class="num"><span class="badge {% if item.risk_level == "KRITIS" %}b-unpaid{% else if item.risk_level == "WASPADA" %}b-po{% else %}b-draft{% endif %}">{{ item.days_overdue }} hr</span></td>
-              <td class="num" style="color:var(--danger);font-weight:700;">{{ item.remaining_amount|idr }}</td>
-              <td style="white-space:nowrap;">
-                <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" data-name="{{ item.customer_name }}" data-doc="{{ item.doc_no }}" data-amount="{{ item.remaining_amount }}" data-days="{{ item.days_overdue }}" onclick="waCollectBtn(this)">WA Tagih</button>
-                  <a href="/orders/{{ item.order_id }}" class="btn btn-secondary btn-sm">Bayar</a>
-                </div>
-              </td>
-            </tr>
-            {% endif %}
           {% endfor %}
           {% endif %}
         </tbody>
@@ -162,27 +106,107 @@
     </div>
   </div>
 
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-      <h2 style="margin:0;">Produk Perlu Optimasi &amp; Bintang</h2>
-      <a href="/smart-ai?tab=products&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}" class="btn btn-secondary btn-sm">Semua &rarr;</a>
+  <!-- 2. Pengingat Repeat Order -->
+  <div class="ai-box">
+    <div class="ai-box-head" style="background:#059669;">
+      <span>2. Pengingat Repeat Order (Belum Belanja 30–180 Hari)</span>
+      <span style="font-size:12px;opacity:.9;">{{ ai.repeat_reminders.len() }} cust</span>
     </div>
-    <div class="table-wrap">
+    <div class="ai-box-body">
       <table>
-        <thead><tr><th>Produk</th><th>Kategori AI</th><th class="num">Omzet</th>{% if can_view_profit %}<th class="num">Margin</th>{% endif %}</tr></thead>
+        <thead>
+          <tr><th>Pelanggan</th><th>Order Terakhir</th><th>Jeda Hari</th><th>Tindakan</th></tr>
+        </thead>
         <tbody>
-          {% if ai.product_insights.is_empty() %}
-          <tr><td colspan="4" class="muted">Belum ada data produk pada periode ini.</td></tr>
+          {% if ai.repeat_reminders.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Belum ada pelanggan dengan jeda 30–180 hari.</td></tr>
           {% else %}
-          {% for p in ai.product_insights %}
-            {% if loop.index0 < 8 %}
-            <tr>
-              <td><strong>{{ p.product_name }}</strong><div class="muted" style="font-size:11px;">{{ p.recommendation }}</div></td>
-              <td><span class="badge {% if p.tier == "STAR" %}b-paid{% else if p.tier == "VOLUME_LOW_MARGIN" %}b-unpaid{% else if p.tier == "HIGH_MARGIN_POTENTIAL" %}b-sent{% else %}b-draft{% endif %}">{{ p.tier_label }}</span></td>
-              <td class="num"><strong>{{ p.total_revenue|idr }}</strong></td>
-              {% if can_view_profit %}<td class="num" style="{% if p.margin_pct < 10.0 %}color:var(--danger);font-weight:700;{% endif %}">{{ p.margin_pct|pct }}</td>{% endif %}
-            </tr>
+          {% for rr in ai.repeat_reminders %}
+          <tr>
+            <td>
+              <strong>{{ rr.customer_name }}</strong>
+              <div class="muted" style="font-size:11px;">{{ rr.last_item_name }}</div>
+            </td>
+            <td class="muted">{{ rr.last_order_date }}</td>
+            <td><span class="badge b-ok">{{ rr.days_since }} Hari</span></td>
+            <td>
+              <button type="button" class="btn-wa-sm"
+                onclick="openAiRepeatWa('{{ rr.contact_phone }}', '{{ rr.customer_name }}', '{{ rr.last_item_name }}', {{ rr.days_since }})">
+                Ingatkan
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. Prediksi Order Kembali Pelanggan (AI/DSS) -->
+  <div class="ai-box">
+    <div class="ai-box-head" style="background:#0284c7;">
+      <span>3. Prediksi Order Kembali Pelanggan (AI/DSS)</span>
+      <span style="font-size:12px;opacity:.9;">{{ ai.reorder_predictions.len() }} pola</span>
+    </div>
+    <div class="ai-box-body">
+      <table>
+        <thead>
+          <tr><th>Nama Pelanggan</th><th>Pola Transaksi</th><th>Jeda Hari Ini</th><th>Prediksi Tindakan</th></tr>
+        </thead>
+        <tbody>
+          {% if ai.reorder_predictions.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Butuh minimal 2 PO per pelanggan untuk prediksi siklus.</td></tr>
+          {% else %}
+          {% for rp in ai.reorder_predictions %}
+          <tr>
+            <td><strong>{{ rp.customer_name }}</strong></td>
+            <td class="muted">Rata-rata order: <strong>{{ rp.avg_cycle_days }} hari</strong></td>
+            <td>
+              {% if rp.is_overdue %}
+              <span class="badge b-cancel">{{ rp.days_since }} Hari Sejak Terakhir</span>
+              {% else %}
+              <span class="badge b-ok">{{ rp.days_since }} Hari</span>
+              {% endif %}
+            </td>
+            <td>
+              <button type="button" class="btn-wa-sm"
+                onclick="openAiRepeatWa('{{ rp.contact_phone }}', '{{ rp.customer_name }}', '{{ rp.last_item_name }}', {{ rp.days_since }})">
+                {% if rp.is_overdue %}Chat (Terlambat){% else %}Chat Sapaan{% endif %}
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 4. Analisis Profitabilitas Pelanggan -->
+  <div class="ai-box">
+    <div class="ai-box-head" style="background:#1d4ed8;">
+      <span>4. Analisis Profitabilitas Pelanggan (Customer Profitability)</span>
+      <span style="font-size:12px;opacity:.9;">Top Margin</span>
+    </div>
+    <div class="ai-box-body">
+      <table>
+        <thead>
+          <tr><th>Nama Pelanggan</th><th class="num">Total Belanja</th>{% if can_view_profit %}<th class="num">Profit Bersih</th><th class="num">Margin</th>{% endif %}</tr>
+        </thead>
+        <tbody>
+          {% if ai.customer_profitability.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Belum ada data transaksi PO.</td></tr>
+          {% else %}
+          {% for cp in ai.customer_profitability %}
+          <tr>
+            <td><a href="/reports?mode=contact_ledger&customer_id={{ cp.customer_id }}"><strong>{{ cp.customer_name }}</strong></a></td>
+            <td class="num">{{ cp.total_spend|idr }}</td>
+            {% if can_view_profit %}
+            <td class="num" style="color:var(--ok);font-weight:700;">{{ cp.total_profit|idr }}</td>
+            <td class="num"><span class="badge b-ok">{{ cp.margin_pct|pct }}</span></td>
             {% endif %}
+          </tr>
           {% endfor %}
           {% endif %}
         </tbody>
@@ -191,206 +215,75 @@
   </div>
 </div>
 
-{% else if active_tab == "crm" %}
-<div class="card">
-  <h2>Segmentasi Pelanggan Otomatis (Smart CRM)</h2>
-  <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Langsung filter pelanggan yang perlu di-follow-up (Berisiko Churn / Prospek) beserta kontak PIC.</div>
-  <div class="tabs" id="crmFilterTabs">
-    <button type="button" class="tab active" onclick="filterAiTable('crmTable','all',this)">Semua ({{ ai.crm_customers.len() }})</button>
-    <button type="button" class="tab" onclick="filterAiTable('crmTable','FOLLOWUP',this)">Perlu Follow-Up</button>
-    <button type="button" class="tab" onclick="filterAiTable('crmTable','CHURN_RISK',this)">Berisiko Churn</button>
-    <button type="button" class="tab" onclick="filterAiTable('crmTable','VIP_LOYAL',this)">VIP / Loyal</button>
-    <button type="button" class="tab" onclick="filterAiTable('crmTable','PROSPECT',this)">Prospek</button>
-  </div>
-  <div class="table-wrap">
-    <table id="crmTable">
-      <thead>
-        <tr>
-          <th>Customer &amp; Kontak</th>
-          <th>Segmen AI</th>
-          <th class="num">PO</th>
-          <th class="num">Total Belanja</th>
-          <th class="num">Piutang</th>
-          <th>Order Terakhir</th>
-          <th>Rekomendasi Aksi AI</th>
-          <th>Aksi</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for c in ai.crm_customers %}
-        <tr data-seg="{{ c.segment }}">
-          <td>
-            <div><strong>{{ c.customer_name }}</strong></div>
-            <div class="muted" style="font-size:11px;">{{ c.customer_code }}{% if !c.pic_name.is_empty() %} • PIC: {{ c.pic_name }}{% endif %}{% if !c.pic_phone.is_empty() %} • {{ c.pic_phone }}{% endif %}</div>
-          </td>
-          <td>
-            <span class="badge {% if c.segment == "VIP_LOYAL" %}b-paid{% else if c.segment == "CHURN_RISK" %}b-unpaid{% else if c.segment == "GROWING" %}b-sent{% else %}b-draft{% endif %}">{{ c.segment_label }}</span>
-          </td>
-          <td class="num">{{ c.po_count }}</td>
-          <td class="num"><strong>{{ c.total_spend|idr }}</strong></td>
-          <td class="num" style="{% if c.unpaid_ar > 0 %}color:var(--danger);font-weight:600;{% endif %}">{{ c.unpaid_ar|idr }}</td>
-          <td style="white-space:nowrap;">{{ c.last_order_date }}{% if c.days_since_last > 0 %}<div class="muted" style="font-size:11px;">{{ c.days_since_last }} hari lalu</div>{% endif %}</td>
-          <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">{{ c.recommendation }}</td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" data-name="{{ c.customer_name }}" data-pic="{{ c.pic_name }}" data-phone="{{ c.pic_phone }}" data-seg="{{ c.segment }}" data-last="{{ c.last_order_date }}" onclick="waFollowUpBtn(this)">WA</button>
-              <a href="/orders/new" class="btn btn-secondary btn-sm">+ Penawaran</a>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+<!-- Tabs lanjutan: Antrean Penagihan, Analisa Produk, & Rekomendasi -->
+<div class="tabs">
+  <a class="tab {% if active_tab == "overview" || active_tab == "crm" %}active{% endif %}" href="/smart-ai?tab=overview&preset={{ preset }}">Antrean Penagihan (AR: {{ ai.collection_queue.len() }})</a>
+  <a class="tab {% if active_tab == "products" %}active{% endif %}" href="/smart-ai?tab=products&preset={{ preset }}">Analisa Produk &amp; Margin ({{ ai.product_insights.len() }})</a>
+  <a class="tab {% if active_tab == "strategy" %}active{% endif %}" href="/smart-ai?tab=strategy&preset={{ preset }}">Rekomendasi Strategis ({{ ai.recommendations.len() }})</a>
 </div>
 
+{% if active_tab == "products" %}
 <div class="card">
-  <h2>Prioritas Follow-Up Prospek Terbesar (Hot Prospects)</h2>
+  <h2>Matriks Profitabilitas &amp; Performa Produk</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>No Penawaran</th><th>Customer</th><th>Tanggal</th><th class="num">Umur</th><th class="num">Potensi Nilai</th><th>Aksi</th></tr></thead>
-      <tbody>
-        {% if ai.hot_prospects.is_empty() %}
-        <tr><td colspan="6" class="muted">Tidak ada prospek terbuka saat ini.</td></tr>
-        {% else %}
-        {% for p in ai.hot_prospects %}
-        <tr>
-          <td class="mono"><strong>{{ p.doc_no }}</strong></td>
-          <td>{{ p.customer_name }}</td>
-          <td style="white-space:nowrap;">{{ p.ref_date }}</td>
-          <td class="num">{{ p.days }} hr</td>
-          <td class="num"><strong>{{ p.amount|idr }}</strong></td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" data-name="{{ p.customer_name }}" data-doc="{{ p.doc_no }}" data-amount="{{ p.amount }}" onclick="waProspectBtn(this)">WA</button>
-              <a href="/orders/{{ p.order_id }}" class="btn btn-secondary btn-sm">Tindak Lanjuti</a>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-{% else if active_tab == "products" %}
-<div class="card">
-  <h2>Smart Produk, Kontribusi Omzet &amp; Optimasi Margin</h2>
-  <div class="muted" style="font-size:12.5px;margin-bottom:12px;">Identifikasi produk pendorong omzet utama, produk bermargin tinggi untuk upsell, serta produk margin tipis yang perlu penyesuaian harga atau negosiasi HPP.</div>
-  <div class="tabs">
-    <button type="button" class="tab active" onclick="filterAiTable('prodAiTable','all',this)">Semua ({{ ai.product_insights.len() }})</button>
-    <button type="button" class="tab" onclick="filterAiTable('prodAiTable','VOLUME_LOW_MARGIN',this)">Perlu Audit Margin (&lt;10%)</button>
-    <button type="button" class="tab" onclick="filterAiTable('prodAiTable','STAR',this)">Produk Bintang</button>
-    <button type="button" class="tab" onclick="filterAiTable('prodAiTable','HIGH_MARGIN_POTENTIAL',this)">Margin Tinggi</button>
-  </div>
-  <div class="table-wrap">
-    <table id="prodAiTable">
       <thead>
-        <tr>
-          <th>Nama Produk</th>
-          <th>Kategori AI</th>
-          <th class="num">Qty</th>
-          <th class="num">Frekuensi</th>
-          <th class="num">Total Omzet</th>
-          <th class="num">Share</th>
-          {% if can_view_profit %}
-          <th class="num">Profit</th>
-          <th class="num">Margin</th>
-          {% endif %}
-          <th>Saran Keputusan AI</th>
-        </tr>
+        <tr><th>Nama Produk</th><th class="num">Frekuensi</th><th class="num">Qty Terjual</th><th class="num">Omzet</th>{% if can_view_profit %}<th class="num">Profit</th><th class="num">Margin</th>{% endif %}<th>Kategori AI</th><th>Rekomendasi</th></tr>
       </thead>
       <tbody>
-        {% if ai.product_insights.is_empty() %}
-        <tr><td colspan="9" class="muted">Belum ada data penjualan produk pada periode ini.</td></tr>
-        {% else %}
         {% for p in ai.product_insights %}
-        <tr data-seg="{{ p.tier }}">
-          <td><strong>{{ p.product_name }}</strong> <span class="muted">({{ p.unit_code }})</span></td>
-          <td>
-            <span class="badge {% if p.tier == "STAR" %}b-paid{% else if p.tier == "VOLUME_LOW_MARGIN" %}b-unpaid{% else if p.tier == "HIGH_MARGIN_POTENTIAL" %}b-sent{% else %}b-draft{% endif %}">{{ p.tier_label }}</span>
-          </td>
-          <td class="num">{{ p.total_qty|qty_fmt }}</td>
+        <tr>
+          <td>{{ p.product_name }} <span class="muted">({{ p.unit_code }})</span></td>
           <td class="num">{{ p.order_freq }}x</td>
-          <td class="num"><strong>{{ p.total_revenue|idr }}</strong></td>
-          <td class="num">{{ p.revenue_share_pct|pct }}</td>
+          <td class="num">{{ p.total_qty|qty_fmt }}</td>
+          <td class="num">{{ p.total_revenue|idr }}</td>
           {% if can_view_profit %}
           <td class="num" style="color:var(--ok);">{{ p.total_profit|idr }}</td>
-          <td class="num" style="{% if p.margin_pct < 10.0 %}color:var(--danger);font-weight:700;{% endif %}">{{ p.margin_pct|pct }}</td>
+          <td class="num">{{ p.margin_pct|pct }}</td>
           {% endif %}
-          <td style="font-size:12px;color:var(--text-secondary);min-width:220px;">{{ p.recommendation }}</td>
+          <td><span class="badge b-draft">{{ p.tier_label }}</span></td>
+          <td class="muted" style="font-size:12px;">{{ p.recommendation }}</td>
         </tr>
         {% endfor %}
-        {% endif %}
       </tbody>
     </table>
   </div>
 </div>
-
+{% else if active_tab == "strategy" %}
+<div class="ai-rec-grid">
+  {% for rec in ai.recommendations %}
+  <div class="ai-rec-card ai-prio-{{ rec.priority }}">
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
+      <span class="badge b-draft">{{ rec.category }}</span>
+      <span class="muted" style="font-size:11px;font-weight:700;">{{ rec.impact_label }}</span>
+    </div>
+    <h3 style="margin:0 0 6px;">{{ rec.title }}</h3>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px;">{{ rec.description }}</p>
+    <a href="{{ rec.action_url }}" class="btn btn-secondary btn-sm">{{ rec.action_label }} →</a>
+  </div>
+  {% endfor %}
+</div>
 {% else %}
 <div class="card">
-  <h2>Simulator Keputusan Bisnis (What-If Growth Simulator)</h2>
-  <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Uji skenario perubahan harga jual, efisiensi HPP, dan peningkatan konversi prospek untuk melihat estimasi dampaknya terhadap omzet &amp; profit.</div>
-  <div class="grid grid-3" style="margin-bottom:16px;">
-    <div>
-      <label>Penyesuaian Harga Jual: <strong id="simPriceLbl">+0%</strong></label>
-      <input type="range" id="simPrice" min="-10" max="20" step="1" value="3" oninput="recalcSim()">
-    </div>
-    <div>
-      <label>Efisiensi HPP / Pembelian: <strong id="simCogsLbl">0%</strong></label>
-      <input type="range" id="simCogs" min="0" max="15" step="1" value="2" oninput="recalcSim()">
-    </div>
-    <div>
-      <label>Target Closing Prospek Aktif: <strong id="simConvLbl">50%</strong></label>
-      <input type="range" id="simConv" min="10" max="100" step="5" value="50" oninput="recalcSim()">
-    </div>
-  </div>
-  <div class="grid grid-3">
-    <div class="kpi-card">
-      <div class="kpi-label">Estimasi Omzet Baru</div>
-      <div class="kpi-val" id="simRevOut" style="color:var(--primary);">{{ ai.total_revenue|idr }}</div>
-      <div class="kpi-sub" id="simRevDelta">Baseline: {{ ai.total_revenue|idr }}</div>
-    </div>
-    {% if can_view_profit %}
-    <div class="kpi-card">
-      <div class="kpi-label">Estimasi Profit Baru</div>
-      <div class="kpi-val" id="simProfOut" style="color:var(--ok);">{{ ai.total_profit|idr }}</div>
-      <div class="kpi-sub" id="simProfDelta">Baseline: {{ ai.total_profit|idr }}</div>
-    </div>
-    {% endif %}
-    <div class="kpi-card">
-      <div class="kpi-label">Tambahan Closing Prospek</div>
-      <div class="kpi-val" id="simPipeOut">{{ ai.projected_pipeline_closing|idr }}</div>
-      <div class="kpi-sub">Dari total pipeline {{ ai.open_pipeline_value|idr }}</div>
-    </div>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Antrean Prioritas Penagihan Piutang (Smart Collection)</h2>
+  <h2>Antrean Penagihan Piutang (AR) Prioritas</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>No Invoice</th><th>Customer</th><th>Tanggal</th><th class="num">Umur</th><th>Risiko</th><th class="num">Sisa Tagihan</th><th>Rekomendasi Tindakan</th><th>Aksi</th></tr></thead>
+      <thead>
+        <tr><th>No. Dokumen</th><th>Customer</th><th>Tgl Invoice</th><th>Umur</th><th class="num">Sisa Tagihan</th><th>Risiko</th><th>Aksi</th></tr>
+      </thead>
       <tbody>
         {% if ai.collection_queue.is_empty() %}
-        <tr><td colspan="8" class="muted">Tidak ada piutang tertunggak. Arus kas sangat baik.</td></tr>
+        <tr><td colspan="7" class="muted" style="text-align:center;">Tidak ada piutang tertunggak.</td></tr>
         {% else %}
-        {% for item in ai.collection_queue %}
+        {% for col in ai.collection_queue %}
         <tr>
-          <td class="mono"><strong>{{ item.doc_no }}</strong></td>
-          <td>{{ item.customer_name }}</td>
-          <td style="white-space:nowrap;">{{ item.ref_date }}</td>
-          <td class="num">{{ item.days_overdue }} hr</td>
-          <td><span class="badge {% if item.risk_level == "KRITIS" %}b-unpaid{% else if item.risk_level == "WASPADA" %}b-po{% else %}b-draft{% endif %}">{{ item.risk_level }}</span></td>
-          <td class="num" style="color:var(--danger);font-weight:700;">{{ item.remaining_amount|idr }}</td>
-          <td style="font-size:12px;color:var(--text-secondary);min-width:210px;">{{ item.recommendation }}</td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" data-name="{{ item.customer_name }}" data-doc="{{ item.doc_no }}" data-amount="{{ item.remaining_amount }}" data-days="{{ item.days_overdue }}" onclick="waCollectBtn(this)">WA Tagih</button>
-              <a href="/orders/{{ item.order_id }}" class="btn btn-secondary btn-sm">Catat Bayar</a>
-            </div>
-          </td>
+          <td><a href="/orders/{{ col.order_id }}"><strong>{{ col.doc_no }}</strong></a></td>
+          <td>{{ col.customer_name }}</td>
+          <td>{{ col.ref_date }}</td>
+          <td>{{ col.days_overdue }} hari</td>
+          <td class="num" style="color:var(--danger);font-weight:700;">{{ col.remaining_amount|idr }}</td>
+          <td><span class="badge {% if col.risk_level == "KRITIS" %}b-cancel{% else %}b-wait{% endif %}">{{ col.risk_level }}</span></td>
+          <td><button type="button" class="btn-wa-sm" onclick="openAiCollectionWa('{{ col.customer_name }}', '{{ col.doc_no }}', '{{ col.remaining_amount|idr }}')">Tagih WA</button></td>
         </tr>
         {% endfor %}
         {% endif %}
@@ -398,84 +291,20 @@
     </table>
   </div>
 </div>
+{% endif %}
 
 <script>
-const SIM_BASE_REV = {{ ai.total_revenue }};
-const SIM_BASE_COGS = {{ ai.total_cogs }};
-const SIM_BASE_PROF = {{ ai.total_profit }};
-const SIM_PIPE_VAL = {{ ai.open_pipeline_value }};
-function fmtSimIdr(n) { return (n < 0 ? '-Rp' : 'Rp') + Math.abs(Math.round(n)).toLocaleString('id-ID'); }
-function recalcSim() {
-  const pPct = Number(document.getElementById('simPrice').value || 0);
-  const cPct = Number(document.getElementById('simCogs').value || 0);
-  const convPct = Number(document.getElementById('simConv').value || 0);
-  document.getElementById('simPriceLbl').textContent = (pPct >= 0 ? '+' : '') + pPct + '%';
-  document.getElementById('simCogsLbl').textContent = '-' + cPct + '%';
-  document.getElementById('simConvLbl').textContent = convPct + '%';
-  const pipeGain = Math.round(SIM_PIPE_VAL * (convPct / 100));
-  const newRev = Math.round(SIM_BASE_REV * (1 + pPct / 100)) + pipeGain;
-  const baseMarginRatio = SIM_BASE_REV > 0 ? (SIM_BASE_PROF / SIM_BASE_REV) : 0.15;
-  const newCogs = Math.round(SIM_BASE_COGS * (1 - cPct / 100)) + Math.round(pipeGain * (1 - baseMarginRatio));
-  const newProf = newRev - newCogs;
-  document.getElementById('simRevOut').textContent = fmtSimIdr(newRev);
-  document.getElementById('simRevDelta').textContent = 'Selisih: +' + fmtSimIdr(newRev - SIM_BASE_REV);
-  const profEl = document.getElementById('simProfOut');
-  if (profEl) {
-    profEl.textContent = fmtSimIdr(newProf);
-    document.getElementById('simProfDelta').textContent = 'Selisih: ' + (newProf >= SIM_BASE_PROF ? '+' : '') + fmtSimIdr(newProf - SIM_BASE_PROF);
-  }
-  document.getElementById('simPipeOut').textContent = fmtSimIdr(pipeGain);
+function openAiFollowupWa(custName, docNo, amount, orderId) {
+  const msg = `Halo Bapak/Ibu ${custName},\n\nKami dari {{ company.company_name }} ingin menindaklanjuti penawaran harga *${docNo}* senilai *${amount}*.\n\nApakah ada spesifikasi atau harga yang perlu kami sesuaikan agar dapat segera diproses ke PO? Terima kasih.`;
+  openWaComposer('', '', msg, 'Follow-up Penawaran — ' + custName);
 }
-recalcSim();
-</script>
-{% endif %}
-<script>
-function filterAiTable(tableId, seg, btn) {
-  if (btn && btn.parentElement) {
-    btn.parentElement.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  }
-  const tbl = document.getElementById(tableId);
-  if (!tbl) return;
-  tbl.querySelectorAll('tbody tr[data-seg]').forEach(tr => {
-    const s = tr.getAttribute('data-seg');
-    const show = seg === 'all' || (seg === 'FOLLOWUP' ? (s === 'CHURN_RISK' || s === 'PROSPECT') : s === seg);
-    tr.style.display = show ? '' : 'none';
-  });
+function openAiRepeatWa(phone, custName, lastItem, days) {
+  const msg = `Halo Bapak/Ibu ${custName},\n\nKami dari {{ company.company_name }} ingin menyapa kembali (sudah ${days} hari sejak pesanan terakhir untuk *${lastItem}*).\n\nApakah saat ini ada kebutuhan restock atau pengadaan baru? Kami siap berikan harga terbaik. Terima kasih.`;
+  openWaComposer(phone || '', '', msg, 'Follow-up Repeat Order — ' + custName);
 }
-function normWaPhone(raw) {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (d.startsWith('0') && d.length > 2) d = '62' + d.slice(1);
-  return d;
-}
-function openWa(phone, text) {
-  const p = normWaPhone(phone);
-  const url = (p ? 'https://wa.me/' + p : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
-  window.open(url, '_blank', 'noopener');
-}
-function fmtWaIdr(n) { return 'Rp' + Math.round(Number(n || 0)).toLocaleString('id-ID'); }
-function waFollowUpBtn(btn) {
-  const d = btn.dataset;
-  const greet = d.pic ? `Halo *${d.name}* (PIC: ${d.pic}),` : `Halo *${d.name}*,`;
-  let body = '';
-  if (d.seg === 'CHURN_RISK') {
-    body = `Kami dari *{{ company.company_name }}* ingin menyapa dan menanyakan kabar kebutuhan barang/operasional Anda (order terakhir: ${d.last || '-'}).\nApakah ada kebutuhan pengadaan yang bisa kami bantu buatkan penawarannya?`;
-  } else if (d.seg === 'VIP_LOYAL') {
-    body = `Terima kasih atas kepercayaan *${d.name}* kepada *{{ company.company_name }}*.\nJika ada rencana restock atau kebutuhan item baru, silakan kabari kami agar bisa kami siapkan penawaran terbaik.`;
-  } else {
-    body = `Kami dari *{{ company.company_name }}* ingin menindaklanjuti kebutuhan pengadaan Anda.\nApabila ada item yang ingin ditanyakan atau dibuatkan penawaran resmi, silakan kabari kami. Terima kasih.`;
-  }
-  openWa(d.phone, greet + '\n\n' + body);
-}
-function waProspectBtn(btn) {
-  const d = btn.dataset;
-  const msg = `Halo *${d.name}*,\n\nKami dari *{{ company.company_name }}* ingin menindaklanjuti Penawaran *${d.doc}* senilai *${fmtWaIdr(d.amount)}*.\nApakah ada yang perlu disesuaikan atau sudah bisa kami proses PO-nya? Terima kasih.`;
-  openWa('', msg);
-}
-function waCollectBtn(btn) {
-  const d = btn.dataset;
-  const msg = `Halo *${d.name}*,\n\nDengan hormat, kami dari *{{ company.company_name }}* mengingatkan perihal tagihan Invoice *${d.doc}* dengan sisa tagihan sebesar *${fmtWaIdr(d.amount)}* (umur ${d.days} hari).\nMohon konfirmasinya apabila pembayaran sudah diproses. Terima kasih.`;
-  openWa('', msg);
+function openAiCollectionWa(custName, docNo, amount) {
+  const msg = `Halo Bapak/Ibu ${custName},\n\nKami dari {{ company.company_name }} menginformasikan bahwa tagihan *${docNo}* sebesar *${amount}* masih menunggu pelunasan.\n\nMohon konfirmasi jadwal pembayarannya. Terima kasih.`;
+  openWaComposer('', '', msg, 'Penagihan Piutang — ' + custName);
 }
 </script>
 {% endblock %}

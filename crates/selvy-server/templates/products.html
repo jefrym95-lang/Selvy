@@ -1,63 +1,74 @@
 {% extends "base.html" %}
-{% block title %}Master Barang — {{ company.company_name }}{% endblock %}
+{% block title %}Master Barang &amp; Jasa — {{ company.company_name }}{% endblock %}
 {% block content %}
 <div class="topbar">
-  <h1>Master Barang &amp; Jasa (Total: {{ total_products }})</h1>
+  <div>
+    <h1>Produk › Daftar Barang &amp; Jasa</h1>
+    <div class="subtitle">Kelola katalog barang, SKU, satuan, harga jual default, dan HPP pembelian.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user.can_manage_products() %}
+    <button type="button" class="btn btn-pill" onclick="openNewProdModal()">+ Tambah Barang</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="dtExportExcel('prodTable', 'master-barang')">Download Excel</button>
+  </div>
 </div>
 
 {% match flash %}
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
-<div class="card" id="prodFormCard">
-  <h2 id="prodFormTitle">Tambah Barang / Jasa Baru</h2>
-  <form method="post" action="/products" id="prodForm">
-    <input type="hidden" name="id" id="prodId" value="">
-    <div class="form-row">
-      <div><label>SKU (Kosongkan = Auto)</label><input type="text" name="sku" id="prodSku" placeholder="PRD-0984"></div>
-      <div><label>Nama Barang / Jasa *</label><input type="text" name="name" id="prodName" required></div>
-      <div>
-        <label>Satuan / Unit *</label>
-        <select name="unit_code" id="prodUnit">
-          {% for u in units %}
-          <option value="{{ u.code }}">{{ u.code }}</option>
-          {% endfor %}
-        </select>
+<div class="filter-box" id="prodFilterBox">
+  <div class="filter-head" onclick="document.getElementById('prodFilterBox').classList.toggle('collapsed')">
+    <span>▾ Filters &amp; Pencarian Barang</span>
+    <span class="muted" style="font-size:12px;">Klik untuk buka/tutup</span>
+  </div>
+  <div class="filter-body">
+    <form method="get" action="/products" id="prodFilterForm" style="padding-top:10px;">
+      <input type="hidden" name="page" value="1">
+      <div class="form-row">
+        <div>
+          <label>Tampilkan per Halaman</label>
+          <select name="per_page" onchange="document.getElementById('prodFilterForm').submit()">
+            <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25 data</option>
+            <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50 data</option>
+            <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100 data</option>
+            <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+          </select>
+        </div>
+        <div>
+          <label>Cari Nama Barang, SKU, atau Satuan</label>
+          <input type="text" name="q" value="{{ search_query }}" placeholder="Ketik nama barang atau SKU...">
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          <button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Terapkan Filter</button>
+        </div>
       </div>
-      <div><label>Harga Jual (Rp) *</label><input type="number" min="0" name="sell_price" id="prodSellPrice" required></div>
-      <div><label>Harga Beli / HPP (Rp) *</label><input type="number" min="0" name="buy_price" id="prodBuyPrice" value="0" required></div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      <button type="submit" class="btn btn-sm" id="prodSubmitBtn">Simpan Barang</button>
-      <button type="button" class="btn btn-secondary btn-sm" id="prodCancelEditBtn" style="display:none;" onclick="resetProdForm()">Batal Edit</button>
-    </div>
-  </form>
+    </form>
+  </div>
 </div>
 
 <div class="card">
-  <form method="get" action="/products" id="prodFilterForm">
-    <input type="hidden" name="page" value="1">
-    <div class="table-toolbar">
-      <div class="entries-ctrl">
-        <span>Tampilkan</span>
-        <select name="per_page" onchange="document.getElementById('prodFilterForm').submit()">
-          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
-          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
-          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
-          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
-        </select>
-        <span>data</span>
-      </div>
-      <div style="display:flex;gap:8px;flex:1;max-width:460px;">
-        <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama barang, SKU, atau unit...">
-        <button type="submit" class="btn btn-secondary">Cari</button>
-      </div>
+  <div class="tabs" style="margin-bottom:12px;">
+    <a class="tab active" href="/products">Semua Barang ({{ total_products }})</a>
+    <a class="tab" href="/reports?mode=stock">Laporan Stok &amp; Nilai Katalog</a>
+  </div>
+
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Total: {{ pager.total_items }} barang aktif</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('prodTable','master-barang')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('prodTable','master-barang')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('prodTable','Master Barang')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('prodTable', this)">Column Visibility</button>
     </div>
-  </form>
+  </div>
+
   <div class="table-wrap">
-    <table>
+    <table id="prodTable">
       <thead>
         <tr>
+          <th class="no-export">Aksi</th>
           <th>SKU</th>
           <th>Nama Barang</th>
           <th>Unit</th>
@@ -67,12 +78,30 @@
           <th class="num">Profit</th>
           <th class="num">Margin</th>
           {% endif %}
-          <th>Aksi</th>
         </tr>
       </thead>
       <tbody>
         {% for p in products %}
         <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <div class="row-actions">
+              <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
+              <div class="row-menu">
+                <button type="button"
+                  data-id="{{ p.id }}"
+                  data-sku="{{ p.sku }}"
+                  data-name="{{ p.name }}"
+                  data-unit="{{ p.unit_code }}"
+                  data-sell="{{ p.sell_price }}"
+                  data-buy="{{ p.buy_price }}"
+                  onclick="editProduct(this)">Edit Barang</button>
+                <a href="/customers#pricing">Atur Harga Khusus Customer</a>
+                <form method="post" action="/products/{{ p.id }}/delete" onsubmit="return confirm('Hapus barang {{ p.name }} dari daftar aktif?');">
+                  <button type="submit" class="rm-danger">Hapus Barang</button>
+                </form>
+              </div>
+            </div>
+          </td>
           <td><strong>{{ p.sku }}</strong></td>
           <td>{{ p.name }}</td>
           <td><span class="badge b-draft">{{ p.unit_code }}</span></td>
@@ -82,21 +111,6 @@
           <td class="num" style="color:var(--ok);">{{ p.profit()|idr }}</td>
           <td class="num">{{ p.margin_percent()|pct }}</td>
           {% endif %}
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm"
-                data-id="{{ p.id }}"
-                data-sku="{{ p.sku }}"
-                data-name="{{ p.name }}"
-                data-unit="{{ p.unit_code }}"
-                data-sell="{{ p.sell_price }}"
-                data-buy="{{ p.buy_price }}"
-                onclick="editProduct(this)">Edit</button>
-              <form method="post" action="/products/{{ p.id }}/delete" style="display:inline;" onsubmit="return confirm('Hapus barang {{ p.name }} dari daftar aktif?');">
-                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
-              </form>
-            </div>
-          </td>
         </tr>
         {% endfor %}
       </tbody>
@@ -111,7 +125,48 @@
     </div>
   </div>
 </div>
+
+<!-- Modal Tambah / Edit Barang -->
+<div class="modal-backdrop" id="prodModal" onclick="if(event.target===this)closeProdModal()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 id="prodModalTitle" style="margin:0;">Tambah Barang / Jasa Baru</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeProdModal()">Tutup</button>
+    </div>
+    <form method="post" action="/products" id="prodForm">
+      <input type="hidden" name="id" id="prodId" value="">
+      <div class="form-row">
+        <div><label>SKU (Kosongkan = Auto)</label><input type="text" name="sku" id="prodSku" placeholder="PRD-0984"></div>
+        <div><label>Nama Barang / Jasa *</label><input type="text" name="name" id="prodName" required></div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Satuan / Unit *</label>
+          <select name="unit_code" id="prodUnit">
+            {% for u in units %}
+            <option value="{{ u.code }}">{{ u.code }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div><label>Harga Jual (Rp) *</label><input type="number" min="0" name="sell_price" id="prodSellPrice" required></div>
+        <div><label>Harga Beli / HPP (Rp) *</label><input type="number" min="0" name="buy_price" id="prodBuyPrice" value="0" required></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-secondary" onclick="closeProdModal()">Batal</button>
+        <button type="submit" class="btn" id="prodSubmitBtn">Simpan Barang</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
+function openNewProdModal() {
+  document.getElementById('prodForm').reset();
+  document.getElementById('prodId').value = '';
+  document.getElementById('prodModalTitle').textContent = 'Tambah Barang / Jasa Baru';
+  document.getElementById('prodSubmitBtn').textContent = 'Simpan Barang';
+  document.getElementById('prodModal').classList.add('open');
+}
 function editProduct(btn) {
   document.getElementById('prodId').value = btn.dataset.id || '';
   document.getElementById('prodSku').value = btn.dataset.sku || '';
@@ -119,17 +174,13 @@ function editProduct(btn) {
   document.getElementById('prodUnit').value = btn.dataset.unit || 'PCS';
   document.getElementById('prodSellPrice').value = btn.dataset.sell || '0';
   document.getElementById('prodBuyPrice').value = btn.dataset.buy || '0';
-  document.getElementById('prodFormTitle').textContent = 'Edit Barang: ' + (btn.dataset.name || '');
+  document.getElementById('prodModalTitle').textContent = 'Edit Barang: ' + (btn.dataset.name || '');
   document.getElementById('prodSubmitBtn').textContent = 'Update Barang';
-  document.getElementById('prodCancelEditBtn').style.display = 'inline-flex';
-  document.getElementById('prodFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('prodModal').classList.add('open');
 }
-function resetProdForm() {
-  document.getElementById('prodForm').reset();
-  document.getElementById('prodId').value = '';
-  document.getElementById('prodFormTitle').textContent = 'Tambah Barang / Jasa Baru';
-  document.getElementById('prodSubmitBtn').textContent = 'Simpan Barang';
-  document.getElementById('prodCancelEditBtn').style.display = 'none';
+function closeProdModal() {
+  document.getElementById('prodModal').classList.remove('open');
 }
+if (new URLSearchParams(location.search).get('action') === 'new') openNewProdModal();
 </script>
 {% endblock %}

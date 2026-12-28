@@ -103,8 +103,22 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::purchase_record_payment),
         )
         .route("/purchases/{id}/cancel", post(handlers::purchase_cancel))
-        .route("/suppliers", post(handlers::supplier_save))
+        .route(
+            "/suppliers",
+            get(handlers::suppliers_page).post(handlers::supplier_save),
+        )
         .route("/suppliers/{id}/delete", post(handlers::supplier_delete))
+        // Biaya Operasional & Akun Pembayaran
+        .route(
+            "/expenses",
+            get(handlers::expenses_page).post(handlers::expense_save),
+        )
+        .route("/expenses/{id}/delete", post(handlers::expense_delete))
+        .route("/accounts", get(handlers::accounts_page))
+        .route(
+            "/api/v1/header/notifications",
+            get(handlers::api_header_notifications),
+        )
         // Reports & Export
         .route("/reports", get(handlers::reports_page))
         .route("/reports/export.xlsx", get(handlers::reports_export_xlsx))

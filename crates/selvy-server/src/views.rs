@@ -5,7 +5,7 @@ use axum::{
 };
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
-    Order, OrderDetail, PermissionMeta, Product, Purchase, PurchaseDetail, RoleDefinition,
+    Expense, Order, OrderDetail, PermissionMeta, Product, Purchase, PurchaseDetail, RoleDefinition,
     SmartBusinessOverview, Supplier, SyncLog, Unit, User, format_bps_percent, format_idr,
 };
 
@@ -300,28 +300,87 @@ pub struct PurchaseDetailTemplate {
 }
 
 #[derive(Template)]
+#[template(path = "suppliers.html")]
+pub struct SuppliersTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub suppliers: Vec<Supplier>,
+    pub search_query: String,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "expenses.html")]
+pub struct ExpensesTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub expenses: Vec<Expense>,
+    pub category: String,
+    pub preset: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub search_query: String,
+    pub total_amount: i64,
+    pub today: String,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "accounts.html")]
+pub struct AccountsTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub banks: Vec<BankAccount>,
+    pub cash_in: i64,
+    pub cash_out: i64,
+    pub cash_net: i64,
+}
+
+pub struct ReportCell {
+    pub text: String,
+    pub is_num: bool,
+    pub href: Option<String>,
+}
+
+pub struct ReportTableRow {
+    pub cells: Vec<ReportCell>,
+}
+
+#[derive(Template)]
 #[template(path = "reports.html")]
 pub struct ReportsTemplate {
     pub active_nav: &'static str,
     pub user: User,
     pub company: CompanySettings,
     pub customers: Vec<Customer>,
+    pub suppliers: Vec<Supplier>,
     pub orders: Vec<Order>,
     pub purchases: Vec<Purchase>,
     pub cash_entries: Vec<CashLedgerEntry>,
+    pub generic_headers: Vec<String>,
+    pub generic_rows: Vec<ReportTableRow>,
+    pub generic_totals: Vec<ReportCell>,
     pub preset: String,
     pub date_from: String,
     pub date_to: String,
     pub customer_id: String,
+    pub supplier_id: String,
     pub mode: String,
     pub total_tx: usize,
     pub total_revenue: i64,
     pub total_cogs: i64,
     pub total_profit: i64,
+    pub total_expenses: i64,
+    pub net_profit: i64,
     pub margin_pct: f64,
     pub total_unpaid: i64,
     pub total_purchases_amt: i64,
     pub total_payables_unpaid: i64,
+    pub tax_out: i64,
+    pub tax_in: i64,
     pub cash_in: i64,
     pub cash_out: i64,
     pub cash_net: i64,

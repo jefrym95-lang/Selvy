@@ -1,46 +1,136 @@
 {% extends "base.html" %}
-{% block title %}Master Customer — {{ company.company_name }}{% endblock %}
+{% block title %}Daftar Customer — {{ company.company_name }}{% endblock %}
 {% block content %}
 <div class="topbar">
-  <h1>Master Customer ({{ customers.len() }})</h1>
+  <div>
+    <h1>Kontak › Daftar Customer</h1>
+    <div class="subtitle">Kelola data pelanggan, kontak WhatsApp utama &amp; cadangan, dan harga khusus per customer.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user.can_manage_customers() %}
+    <button type="button" class="btn btn-pill" onclick="openNewCustModal()">+ Tambah Customer</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="dtExportExcel('custTable', 'daftar-customer')">Download Excel</button>
+  </div>
 </div>
 
 {% match flash %}
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
-<div class="card" id="custFormCard">
-  <h2 id="custFormTitle">Tambah Customer Baru</h2>
-  <form method="post" action="/customers" id="custForm">
-    <input type="hidden" name="id" id="custId" value="">
-    <div class="form-row">
-      <div><label>Kode (Kosongkan = Auto ID)</label><input type="text" name="code" id="custCode" placeholder="ID037"></div>
-      <div><label>Nama Perusahaan / Customer *</label><input type="text" name="name" id="custName" required></div>
-      <div><label>Kota</label><input type="text" name="city" id="custCity" placeholder="Samarinda"></div>
-      <div><label>No Telepon</label><input type="text" name="phone" id="custPhone"></div>
-    </div>
-    <div class="form-row">
-      <div><label>Alamat Lengkap</label><input type="text" name="address" id="custAddress"></div>
-      <div><label>Nama PIC</label><input type="text" name="pic_name" id="custPicName"></div>
-      <div><label>HP PIC (WA Utama)</label><input type="text" name="pic_phone" id="custPicPhone"></div>
-      <div><label>No WA Cadangan / Alternatif</label><input type="text" name="alt_phone" id="custAltPhone" placeholder="Jika nomor utama tidak aktif"></div>
-      <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday" id="custPicBirthday"></div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      <button type="submit" class="btn btn-sm" id="custSubmitBtn">Simpan Customer</button>
-      <button type="button" class="btn btn-secondary btn-sm" id="custCancelEditBtn" style="display:none;" onclick="resetCustForm()">Batal Edit</button>
-    </div>
-  </form>
+<div class="filter-box" id="custFilterBox">
+  <div class="filter-head" onclick="document.getElementById('custFilterBox').classList.toggle('collapsed')">
+    <span>▾ Filters &amp; Pencarian Customer</span>
+    <span class="muted" style="font-size:12px;">Klik untuk buka/tutup</span>
+  </div>
+  <div class="filter-body">
+    <form method="get" action="/customers" id="custFilterForm" style="padding-top:10px;">
+      <input type="hidden" name="page" value="1">
+      <div class="form-row">
+        <div>
+          <label>Tampilkan per Halaman</label>
+          <select name="per_page" onchange="document.getElementById('custFilterForm').submit()">
+            <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25 data</option>
+            <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50 data</option>
+            <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100 data</option>
+            <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+          </select>
+        </div>
+        <div>
+          <label>Cari Customer (Nama, Kode ID, Kota, PIC)</label>
+          <input type="text" name="q" value="{{ search_query }}" placeholder="Ketik kata kunci...">
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          <button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Terapkan Filter</button>
+        </div>
+      </div>
+    </form>
+  </div>
 </div>
 
 <div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-    <div>
-      <h2 style="margin:0 0 4px;">Harga Khusus per Customer ({{ customer_prices.len() }} aturan aktif)</h2>
-      <div class="muted" style="font-size:12.5px;">
-        Setiap customer dapat memiliki harga jual berbeda untuk tiap produk. Customer tanpa harga khusus <strong>otomatis menggunakan harga tertinggi (termahal)</strong> dari katalog &amp; histori harga.
-      </div>
+  <div class="table-toolbar">
+    <div class="entries-ctrl">
+      <strong>Total: {{ pager.total_items }} customer</strong>
     </div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('custTable','daftar-customer')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('custTable','daftar-customer')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('custTable','Daftar Customer')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('custTable', this)">Column Visibility</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="custTable">
+      <thead>
+        <tr>
+          <th class="no-export">Aksi</th>
+          <th>Kode</th>
+          <th>Nama Customer</th>
+          <th>Kota &amp; Alamat</th>
+          <th>PIC</th>
+          <th>Telepon / WA</th>
+          <th>Ultah PIC</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in customers %}
+        <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <div class="row-actions">
+              <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
+              <div class="row-menu">
+                <a href="/reports?mode=contact_ledger&customer_id={{ c.id }}">Buku Besar Customer</a>
+                <button type="button"
+                  data-id="{{ c.id }}"
+                  data-code="{{ c.code }}"
+                  data-name="{{ c.name }}"
+                  data-city="{{ c.city }}"
+                  data-phone="{{ c.phone }}"
+                  data-address="{{ c.address }}"
+                  data-pic-name="{{ c.pic_name }}"
+                  data-pic-phone="{{ c.pic_phone }}"
+                  data-alt-phone="{{ c.alt_phone }}"
+                  data-pic-birthday="{{ c.pic_birthday.as_deref().unwrap_or("") }}"
+                  onclick="editCustomer(this)">Edit Customer</button>
+                <button type="button" onclick="sendBulkRecap('{{ c.id }}', false)">Kirim WA Rekap Semua</button>
+                <button type="button" onclick="sendBulkRecap('{{ c.id }}', true)">Kirim WA Tagihan</button>
+                <form method="post" action="/customers/{{ c.id }}/delete" onsubmit="return confirm('Hapus customer {{ c.name }} dari daftar aktif?');">
+                  <button type="submit" class="rm-danger">Hapus Customer</button>
+                </form>
+              </div>
+            </div>
+          </td>
+          <td><strong>{{ c.code }}</strong></td>
+          <td><strong>{{ c.name }}</strong></td>
+          <td><div>{{ c.city }}</div><div class="muted" style="font-size:11px;">{{ c.address }}</div></td>
+          <td>{{ c.pic_name }}</td>
+          <td>
+            <div>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</div>
+            {% if !c.alt_phone.is_empty() %}<div class="muted" style="font-size:11px;">Cadangan: {{ c.alt_phone }}</div>{% endif %}
+          </td>
+          <td>{{ c.pic_birthday.as_deref().unwrap_or("-") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pager-bar">
+    <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> customer</div>
+    <div class="pager-btns">
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/customers?q={{ search_query }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/customers?q={{ search_query }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+    </div>
+  </div>
+</div>
+
+<!-- Harga Khusus per Customer -->
+<div class="card" id="pricing">
+  <h2 style="margin:0 0 4px;">Harga Khusus per Customer ({{ customer_prices.len() }} aturan aktif)</h2>
+  <div class="muted" style="font-size:12.5px;margin-bottom:12px;">
+    Customer tanpa harga khusus otomatis memakai <strong>harga tertinggi (termahal)</strong> dari katalog.
   </div>
   <form method="post" action="/customers/prices" style="margin-bottom:16px;">
     <div class="form-row">
@@ -62,34 +152,16 @@
           {% endfor %}
         </select>
       </div>
-      <div>
-        <label>Harga Khusus Customer (Rp) *</label>
-        <input type="number" name="custom_price" min="0" required placeholder="Contoh: 185000">
-      </div>
-      <div>
-        <label>Catatan (Opsional)</label>
-        <input type="text" name="notes" placeholder="Kontrak tahunan / diskon qty">
-      </div>
+      <div><label>Harga Khusus (Rp) *</label><input type="number" name="custom_price" min="0" required placeholder="185000"></div>
+      <div><label>Catatan (Opsional)</label><input type="text" name="notes" placeholder="Kontrak / diskon qty"></div>
     </div>
     <button type="submit" class="btn btn-sm">Simpan Harga Khusus</button>
   </form>
-
-  {% if customer_prices.is_empty() %}
-  <div style="padding:14px;border-radius:10px;background:var(--surface-subtle);font-size:13px;color:var(--muted);">
-    Belum ada harga khusus per customer. Saat ini semua customer otomatis memakai <strong>harga default termahal</strong> untuk setiap produk.
-  </div>
-  {% else %}
+  {% if !customer_prices.is_empty() %}
   <div class="table-wrap">
     <table>
       <thead>
-        <tr>
-          <th>Customer</th>
-          <th>Produk</th>
-          <th class="num">Default (Termahal)</th>
-          <th class="num">Harga Khusus</th>
-          <th>Catatan</th>
-          <th>Aksi</th>
-        </tr>
+        <tr><th>Customer</th><th>Produk</th><th class="num">Default (Termahal)</th><th class="num">Harga Khusus</th><th>Catatan</th><th>Aksi</th></tr>
       </thead>
       <tbody>
         {% for cp in customer_prices %}
@@ -101,7 +173,7 @@
           <td class="muted" style="font-size:12px;">{{ cp.notes }}</td>
           <td>
             <form method="post" action="/customers/prices/{{ cp.id }}/delete" style="display:inline;">
-              <button type="submit" class="btn btn-secondary btn-sm">Reset Default</button>
+              <button type="submit" class="btn btn-secondary btn-sm">Reset</button>
             </form>
           </td>
         </tr>
@@ -112,83 +184,46 @@
   {% endif %}
 </div>
 
-<div class="card">
-  <form method="get" action="/customers" id="custFilterForm">
-    <input type="hidden" name="page" value="1">
-    <div class="table-toolbar">
-      <div class="entries-ctrl">
-        <span>Tampilkan</span>
-        <select name="per_page" onchange="document.getElementById('custFilterForm').submit()">
-          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
-          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
-          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
-          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
-        </select>
-        <span>data</span>
-      </div>
-      <div style="display:flex;gap:8px;flex:1;max-width:460px;">
-        <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama customer, kode ID, kota, atau PIC...">
-        <button type="submit" class="btn btn-secondary">Cari</button>
-      </div>
+<!-- Modal Tambah / Edit Customer -->
+<div class="modal-backdrop" id="custModal" onclick="if(event.target===this)closeCustModal()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 id="custModalTitle" style="margin:0;">Tambah Customer Baru</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeCustModal()">Tutup</button>
     </div>
-  </form>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr><th>Kode</th><th>Nama Customer</th><th>Kota &amp; Alamat</th><th>PIC</th><th>Telepon / WA</th><th>Ultah PIC</th><th>Rekap Bulk WA</th><th>Aksi</th></tr>
-      </thead>
-      <tbody>
-        {% for c in customers %}
-        <tr>
-          <td><strong>{{ c.code }}</strong></td>
-          <td>{{ c.name }}</td>
-          <td><div>{{ c.city }}</div><div class="muted" style="font-size:11px;">{{ c.address }}</div></td>
-          <td>{{ c.pic_name }}</td>
-          <td>
-            <div>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</div>
-            {% if !c.alt_phone.is_empty() %}<div class="muted" style="font-size:11px;">Cadangan: {{ c.alt_phone }}</div>{% endif %}
-          </td>
-          <td>{{ c.pic_birthday.as_deref().unwrap_or("-") }}</td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="sendBulkRecap('{{ c.id }}', false)">WA Semua</button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="sendBulkRecap('{{ c.id }}', true)">WA Tagihan</button>
-            </div>
-          </td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm"
-                data-id="{{ c.id }}"
-                data-code="{{ c.code }}"
-                data-name="{{ c.name }}"
-                data-city="{{ c.city }}"
-                data-phone="{{ c.phone }}"
-                data-address="{{ c.address }}"
-                data-pic-name="{{ c.pic_name }}"
-                data-pic-phone="{{ c.pic_phone }}"
-                data-alt-phone="{{ c.alt_phone }}"
-                data-pic-birthday="{{ c.pic_birthday.as_deref().unwrap_or("") }}"
-                onclick="editCustomer(this)">Edit</button>
-              <form method="post" action="/customers/{{ c.id }}/delete" style="display:inline;" onsubmit="return confirm('Hapus customer {{ c.name }} dari daftar aktif?');">
-                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
-              </form>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <div class="pager-bar">
-    <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> customer</div>
-    <div class="pager-btns">
-      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/customers?q={{ search_query }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
-      <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
-      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/customers?q={{ search_query }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
-    </div>
+    <form method="post" action="/customers" id="custForm">
+      <input type="hidden" name="id" id="custId" value="">
+      <div class="form-row">
+        <div><label>Kode (Auto jika kosong)</label><input type="text" name="code" id="custCode" placeholder="ID038"></div>
+        <div><label>Nama Perusahaan / Customer *</label><input type="text" name="name" id="custName" required></div>
+      </div>
+      <div class="form-row">
+        <div><label>Kota</label><input type="text" name="city" id="custCity" placeholder="Samarinda"></div>
+        <div><label>No Telepon</label><input type="text" name="phone" id="custPhone"></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Alamat Lengkap</label><input type="text" name="address" id="custAddress"></div>
+      <div class="form-row">
+        <div><label>Nama PIC</label><input type="text" name="pic_name" id="custPicName"></div>
+        <div><label>HP PIC (WA Utama)</label><input type="text" name="pic_phone" id="custPicPhone"></div>
+        <div><label>No WA Cadangan</label><input type="text" name="alt_phone" id="custAltPhone"></div>
+        <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday" id="custPicBirthday"></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-secondary" onclick="closeCustModal()">Batal</button>
+        <button type="submit" class="btn" id="custSubmitBtn">Simpan Customer</button>
+      </div>
+    </form>
   </div>
 </div>
+
 <script>
+function openNewCustModal() {
+  document.getElementById('custForm').reset();
+  document.getElementById('custId').value = '';
+  document.getElementById('custModalTitle').textContent = 'Tambah Customer Baru';
+  document.getElementById('custSubmitBtn').textContent = 'Simpan Customer';
+  document.getElementById('custModal').classList.add('open');
+}
 function editCustomer(btn) {
   document.getElementById('custId').value = btn.dataset.id || '';
   document.getElementById('custCode').value = btn.dataset.code || '';
@@ -200,17 +235,12 @@ function editCustomer(btn) {
   document.getElementById('custPicPhone').value = btn.dataset.picPhone || '';
   document.getElementById('custAltPhone').value = btn.dataset.altPhone || '';
   document.getElementById('custPicBirthday').value = btn.dataset.picBirthday || '';
-  document.getElementById('custFormTitle').textContent = 'Edit Customer: ' + (btn.dataset.name || '');
+  document.getElementById('custModalTitle').textContent = 'Edit Customer: ' + (btn.dataset.name || '');
   document.getElementById('custSubmitBtn').textContent = 'Update Customer';
-  document.getElementById('custCancelEditBtn').style.display = 'inline-flex';
-  document.getElementById('custFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('custModal').classList.add('open');
 }
-function resetCustForm() {
-  document.getElementById('custForm').reset();
-  document.getElementById('custId').value = '';
-  document.getElementById('custFormTitle').textContent = 'Tambah Customer Baru';
-  document.getElementById('custSubmitBtn').textContent = 'Simpan Customer';
-  document.getElementById('custCancelEditBtn').style.display = 'none';
+function closeCustModal() {
+  document.getElementById('custModal').classList.remove('open');
 }
 async function sendBulkRecap(custId, onlyUnpaid) {
   const res = await fetch('/api/v1/customers/' + encodeURIComponent(custId) + '/recap?only_unpaid=' + (onlyUnpaid ? 'true' : 'false'));
@@ -218,5 +248,6 @@ async function sendBulkRecap(custId, onlyUnpaid) {
   const data = await res.json();
   openWaComposer(data.primary_phone || '', data.alt_phone || '', data.message || '', 'Kirim Rekapan Bulk WA — ' + (data.customer_name || ''));
 }
+if (new URLSearchParams(location.search).get('action') === 'new') openNewCustModal();
 </script>
 {% endblock %}

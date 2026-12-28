@@ -10,15 +10,15 @@ use axum_extra::extract::{
 };
 use chrono::{Datelike, NaiveDate, Utc};
 use selvy_domain::{
-    ALL_PERMISSIONS, CompanySettings, CreateOrderInput, CreateOrderItemInput, CreatePurchaseInput,
-    CreatePurchaseItemInput, PaymentType, RecordPaymentInput, RecordPurchasePaymentInput,
-    format_date_id, parse_percent_to_bps,
+    ALL_PERMISSIONS, CompanySettings, CreateExpenseInput, CreateOrderInput, CreateOrderItemInput,
+    CreatePurchaseInput, CreatePurchaseItemInput, PaymentType, RecordPaymentInput,
+    RecordPurchasePaymentInput, format_date_id, format_idr, parse_percent_to_bps,
 };
 use selvy_infra::{
-    AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, OrderFilter, OrderRepo,
-    ProductRepo, PurchaseFilter, PurchaseRepo, RoleRepo, SettingsRepo, SmartAiRepo, SupplierRepo,
-    SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf, generate_invoice_pdf,
-    generate_quotation_pdf, sync_backup_to_google_sheets,
+    AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter,
+    OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, RoleRepo, SettingsRepo, SmartAiRepo,
+    SupplierRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
+    generate_invoice_pdf, generate_quotation_pdf, sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
 
@@ -1622,9 +1622,18 @@ pub struct ReportQuery {
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     pub customer_id: Option<String>,
-    pub mode: Option<String>, // po | prospect | unpaid
+    pub supplier_id: Option<String>,
+    pub mode: Option<String>,
     pub per_page: Option<String>,
     pub page: Option<i64>,
+}
+
+fn rcell(text: impl Into<String>, is_num: bool, href: Option<String>) -> ReportCell {
+    ReportCell {
+        text: text.into(),
+        is_num,
+        href,
+    }
 }
 
 pub async fn reports_page(
@@ -1632,6 +1641,8 @@ pub async fn reports_page(
     State(state): State<AppState>,
     Query(q): Query<ReportQuery>,
 ) -> Response {
+    use sqlx::Row;
+
     let period = resolve_period(
         q.preset.as_deref(),
         q.date_from.as_deref(),
@@ -1642,6 +1653,7 @@ pub async fn reports_page(
     );
     let mode = q.mode.unwrap_or_else(|| "po".to_string());
     let customer_id = q.customer_id.unwrap_or_default();
+    let supplier_id = q.supplier_id.unwrap_or_default();
 
     let company = match load_company(&state.pool).await {
         Ok(c) => c,
@@ -1650,176 +1662,1008 @@ pub async fn reports_page(
     let customers = CustomerRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
+    let suppliers = SupplierRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default();
 
     let mut all_orders = Vec::new();
     let mut all_purchases = Vec::new();
     let mut all_cash = Vec::new();
+    let mut generic_headers: Vec<String> = Vec::new();
+    let mut all_generic_rows: Vec<ReportTableRow> = Vec::new();
+    let mut generic_totals: Vec<ReportCell> = Vec::new();
 
     let mut total_revenue: i64 = 0;
     let mut total_cogs: i64 = 0;
     let mut total_profit: i64 = 0;
+    let mut total_expenses: i64 = 0;
     let mut total_unpaid: i64 = 0;
     let mut total_purchases_amt: i64 = 0;
     let mut total_payables_unpaid: i64 = 0;
+    let mut tax_out: i64 = 0;
+    let mut tax_in: i64 = 0;
     let mut cash_in: i64 = 0;
     let mut cash_out: i64 = 0;
 
-    if mode == "payables" || mode == "purchases" {
-        let pfilter = PurchaseFilter {
-            date_from: period.date_from.clone(),
-            date_to: period.date_to.clone(),
-            limit: 5_000,
-            ..Default::default()
-        };
-        let list = PurchaseRepo::list(&state.pool, &pfilter)
-            .await
-            .unwrap_or_default();
-        for p in list {
-            if p.status == "CANCELLED" {
-                continue;
-            }
-            if mode == "payables" && p.remaining_amount <= 0 {
-                continue;
-            }
-            total_purchases_amt += p.grand_total;
-            total_payables_unpaid += p.remaining_amount;
-            all_purchases.push(p);
-        }
-    } else if mode == "cashflow" {
-        use sqlx::Row;
-        let df = period.date_from.as_deref().unwrap_or("1900-01-01");
-        let dt = period.date_to.as_deref().unwrap_or("2999-12-31");
-        let in_rows = sqlx::query(
-            "SELECT py.payment_date, py.amount, py.method, py.reference_no,
-                    o.id AS order_id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
-                    c.name AS party_name
-             FROM payments py
-             JOIN orders o ON o.id = py.order_id
-             JOIN customers c ON c.id = o.customer_id
-             WHERE py.payment_date >= ? AND py.payment_date <= ?
-             ORDER BY py.payment_date DESC",
-        )
-        .bind(df)
-        .bind(dt)
-        .fetch_all(&state.pool)
-        .await
-        .unwrap_or_default();
-        for r in in_rows {
-            let amt: i64 = r.get("amount");
-            cash_in += amt;
-            let method: String = r.get("method");
-            let ref_no: String = r.get("reference_no");
-            let oid: String = r.get("order_id");
-            all_cash.push(CashLedgerEntry {
-                tx_date: r.get("payment_date"),
-                direction: "IN".to_string(),
-                doc_no: r.get("doc_no"),
-                link_url: format!("/orders/{oid}"),
-                party_name: r.get("party_name"),
-                method_ref: if ref_no.is_empty() {
-                    method
-                } else {
-                    format!("{method} • {ref_no}")
-                },
-                amount: amt,
-            });
-        }
+    let df = period.date_from.as_deref().unwrap_or("1900-01-01");
+    let dt = period.date_to.as_deref().unwrap_or("2999-12-31");
 
-        let out_rows = sqlx::query(
-            "SELECT pp.payment_date, pp.amount, pp.method, pp.reference_no,
-                    p.id AS purchase_id, p.purchase_no, p.supplier_name
-             FROM purchase_payments pp
-             JOIN purchases p ON p.id = pp.purchase_id
-             WHERE pp.payment_date >= ? AND pp.payment_date <= ?
-             ORDER BY pp.payment_date DESC",
-        )
-        .bind(df)
-        .bind(dt)
-        .fetch_all(&state.pool)
-        .await
-        .unwrap_or_default();
-        for r in out_rows {
-            let amt: i64 = r.get("amount");
-            cash_out += amt;
-            let method: String = r.get("method");
-            let ref_no: String = r.get("reference_no");
-            let pid: String = r.get("purchase_id");
-            all_cash.push(CashLedgerEntry {
-                tx_date: r.get("payment_date"),
-                direction: "OUT".to_string(),
-                doc_no: r.get("purchase_no"),
-                link_url: format!("/purchases/{pid}"),
-                party_name: r.get("supplier_name"),
-                method_ref: if ref_no.is_empty() {
-                    method
-                } else {
-                    format!("{method} • {ref_no}")
-                },
-                amount: amt,
-            });
-        }
-        all_cash.sort_by(|a, b| b.tx_date.cmp(&a.tx_date));
-    } else {
-        let filter = OrderFilter {
-            customer_id: if customer_id.is_empty() {
-                None
-            } else {
-                Some(customer_id.clone())
-            },
-            date_from: period.date_from.clone(),
-            date_to: period.date_to.clone(),
-            po_only: mode == "po" || mode == "unpaid" || mode == "profit_loss",
-            payment_status: if mode == "unpaid" {
-                Some("UNPAID".to_string())
-            } else {
-                None
-            },
-            ..Default::default()
-        };
-
-        all_orders = OrderRepo::list_orders(&state.pool, &filter)
-            .await
-            .unwrap_or_default();
-        if mode == "unpaid" {
-            let filter_p = OrderFilter {
-                payment_status: Some("PARTIAL".to_string()),
-                ..filter
-            };
-            let mut partial = OrderRepo::list_orders(&state.pool, &filter_p)
-                .await
-                .unwrap_or_default();
-            all_orders.append(&mut partial);
-            all_orders.sort_by(|a, b| b.order_date.cmp(&a.order_date));
-        }
-        total_revenue = all_orders.iter().map(|o| o.grand_total).sum();
-        total_cogs = all_orders.iter().map(|o| o.total_cogs).sum();
-        total_profit = all_orders.iter().map(|o| o.total_profit).sum();
-        total_unpaid = all_orders.iter().map(|o| o.remaining_amount).sum();
-
-        if mode == "profit_loss" {
+    match mode.as_str() {
+        "payables" | "purchases" => {
             let pfilter = PurchaseFilter {
                 date_from: period.date_from.clone(),
                 date_to: period.date_to.clone(),
                 limit: 5_000,
                 ..Default::default()
             };
-            total_purchases_amt = PurchaseRepo::list(&state.pool, &pfilter)
+            let list = PurchaseRepo::list(&state.pool, &pfilter)
                 .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|p| p.status != "CANCELLED")
-                .map(|p| p.grand_total)
-                .sum();
+                .unwrap_or_default();
+            for p in list {
+                if p.status == "CANCELLED" {
+                    continue;
+                }
+                if !supplier_id.is_empty() && p.supplier_id.as_deref() != Some(supplier_id.as_str())
+                {
+                    continue;
+                }
+                if mode == "payables" && p.remaining_amount <= 0 {
+                    continue;
+                }
+                total_purchases_amt += p.grand_total;
+                total_payables_unpaid += p.remaining_amount;
+                all_purchases.push(p);
+            }
+        }
+        "cashflow" => {
+            let in_rows = sqlx::query(
+                "SELECT py.payment_date, py.amount, py.method, py.reference_no,
+                        o.id AS order_id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                        c.name AS party_name
+                 FROM payments py
+                 JOIN orders o ON o.id = py.order_id
+                 JOIN customers c ON c.id = o.customer_id
+                 WHERE py.payment_date >= ? AND py.payment_date <= ?
+                 ORDER BY py.payment_date DESC",
+            )
+            .bind(df)
+            .bind(dt)
+            .fetch_all(&state.pool)
+            .await
+            .unwrap_or_default();
+            for r in in_rows {
+                let amt: i64 = r.get("amount");
+                cash_in += amt;
+                let method: String = r.get("method");
+                let ref_no: String = r.get("reference_no");
+                let oid: String = r.get("order_id");
+                all_cash.push(CashLedgerEntry {
+                    tx_date: r.get("payment_date"),
+                    direction: "IN".to_string(),
+                    doc_no: r.get("doc_no"),
+                    link_url: format!("/orders/{oid}"),
+                    party_name: r.get("party_name"),
+                    method_ref: if ref_no.is_empty() {
+                        method
+                    } else {
+                        format!("{method} • {ref_no}")
+                    },
+                    amount: amt,
+                });
+            }
+
+            let out_rows = sqlx::query(
+                "SELECT pp.payment_date, pp.amount, pp.method, pp.reference_no,
+                        p.id AS purchase_id, p.purchase_no, p.supplier_name
+                 FROM purchase_payments pp
+                 JOIN purchases p ON p.id = pp.purchase_id
+                 WHERE pp.payment_date >= ? AND pp.payment_date <= ?
+                 ORDER BY pp.payment_date DESC",
+            )
+            .bind(df)
+            .bind(dt)
+            .fetch_all(&state.pool)
+            .await
+            .unwrap_or_default();
+            for r in out_rows {
+                let amt: i64 = r.get("amount");
+                cash_out += amt;
+                let method: String = r.get("method");
+                let ref_no: String = r.get("reference_no");
+                let pid: String = r.get("purchase_id");
+                all_cash.push(CashLedgerEntry {
+                    tx_date: r.get("payment_date"),
+                    direction: "OUT".to_string(),
+                    doc_no: r.get("purchase_no"),
+                    link_url: format!("/purchases/{pid}"),
+                    party_name: r.get("supplier_name"),
+                    method_ref: if ref_no.is_empty() {
+                        method
+                    } else {
+                        format!("{method} • {ref_no}")
+                    },
+                    amount: amt,
+                });
+            }
+
+            let exp_rows = ExpenseRepo::list(&state.pool, None, None, Some(df), Some(dt), 5_000)
+                .await
+                .unwrap_or_default();
+            for ex in exp_rows {
+                cash_out += ex.amount;
+                all_cash.push(CashLedgerEntry {
+                    tx_date: ex.expense_date,
+                    direction: "OUT".to_string(),
+                    doc_no: ex.expense_no,
+                    link_url: "/expenses".to_string(),
+                    party_name: format!("Biaya: {}", ex.category),
+                    method_ref: if ex.reference_no.is_empty() {
+                        ex.payment_method
+                    } else {
+                        format!("{} • {}", ex.payment_method, ex.reference_no)
+                    },
+                    amount: ex.amount,
+                });
+            }
+            all_cash.sort_by(|a, b| b.tx_date.cmp(&a.tx_date));
+        }
+        "buy_sell" => {
+            generic_headers = vec![
+                "Bulan".into(),
+                "Jumlah PO Jual".into(),
+                "Total Penjualan".into(),
+                "Jumlah Beli".into(),
+                "Total Pembelian".into(),
+                "Biaya Operasional".into(),
+                "Selisih Bersih".into(),
+            ];
+            let rows = sqlx::query(
+                "SELECT ym,
+                        SUM(sell_cnt) AS sell_cnt, SUM(sell_amt) AS sell_amt,
+                        SUM(buy_cnt) AS buy_cnt, SUM(buy_amt) AS buy_amt,
+                        SUM(exp_amt) AS exp_amt
+                 FROM (
+                    SELECT substr(order_date,1,7) AS ym, 1 AS sell_cnt, grand_total AS sell_amt, 0 AS buy_cnt, 0 AS buy_amt, 0 AS exp_amt
+                    FROM orders WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND order_date >= ? AND order_date <= ?
+                    UNION ALL
+                    SELECT substr(purchase_date,1,7) AS ym, 0, 0, 1, grand_total, 0
+                    FROM purchases WHERE status != 'CANCELLED' AND purchase_date >= ? AND purchase_date <= ?
+                    UNION ALL
+                    SELECT substr(expense_date,1,7) AS ym, 0, 0, 0, 0, amount
+                    FROM expenses WHERE expense_date >= ? AND expense_date <= ?
+                 )
+                 GROUP BY ym ORDER BY ym DESC",
+            )
+            .bind(df).bind(dt).bind(df).bind(dt).bind(df).bind(dt)
+            .fetch_all(&state.pool).await.unwrap_or_default();
+            for r in rows {
+                let s_amt: i64 = r.get("sell_amt");
+                let b_amt: i64 = r.get("buy_amt");
+                let e_amt: i64 = r.get("exp_amt");
+                total_revenue += s_amt;
+                total_purchases_amt += b_amt;
+                total_expenses += e_amt;
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("ym"), false, None),
+                        rcell(format!("{}", r.get::<i64, _>("sell_cnt")), true, None),
+                        rcell(format_idr(s_amt), true, None),
+                        rcell(format!("{}", r.get::<i64, _>("buy_cnt")), true, None),
+                        rcell(format_idr(b_amt), true, None),
+                        rcell(format_idr(e_amt), true, None),
+                        rcell(format_idr(s_amt - b_amt - e_amt), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL", false, None),
+                rcell("-", true, None),
+                rcell(format_idr(total_revenue), true, None),
+                rcell("-", true, None),
+                rcell(format_idr(total_purchases_amt), true, None),
+                rcell(format_idr(total_expenses), true, None),
+                rcell(
+                    format_idr(total_revenue - total_purchases_amt - total_expenses),
+                    true,
+                    None,
+                ),
+            ];
+        }
+        "tax" => {
+            generic_headers = vec![
+                "Tanggal".into(),
+                "Jenis".into(),
+                "No. Dokumen".into(),
+                "Pihak".into(),
+                "DPP (Subtotal)".into(),
+                "PPN".into(),
+                "Grand Total".into(),
+            ];
+            let s_rows = sqlx::query(
+                "SELECT o.id, o.order_date, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS party, o.subtotal_amount, o.tax_amount, o.grand_total
+                 FROM orders o JOIN customers c ON c.id = o.customer_id
+                 WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND o.order_date >= ? AND o.order_date <= ?
+                 ORDER BY o.order_date DESC",
+            ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in s_rows {
+                let t: i64 = r.get("tax_amount");
+                tax_out += t;
+                let oid: String = r.get("id");
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("order_date"), false, None),
+                        rcell("PPN Keluaran (Jual)", false, None),
+                        rcell(
+                            r.get::<String, _>("doc_no"),
+                            false,
+                            Some(format!("/orders/{oid}")),
+                        ),
+                        rcell(r.get::<String, _>("party"), false, None),
+                        rcell(format_idr(r.get("subtotal_amount")), true, None),
+                        rcell(format_idr(t), true, None),
+                        rcell(format_idr(r.get("grand_total")), true, None),
+                    ],
+                });
+            }
+            let p_rows = sqlx::query(
+                "SELECT id, purchase_date, purchase_no, supplier_name, subtotal_amount, tax_amount, grand_total
+                 FROM purchases WHERE status != 'CANCELLED' AND purchase_date >= ? AND purchase_date <= ?
+                 ORDER BY purchase_date DESC",
+            ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in p_rows {
+                let t: i64 = r.get("tax_amount");
+                tax_in += t;
+                let pid: String = r.get("id");
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("purchase_date"), false, None),
+                        rcell("PPN Masukan (Beli)", false, None),
+                        rcell(
+                            r.get::<String, _>("purchase_no"),
+                            false,
+                            Some(format!("/purchases/{pid}")),
+                        ),
+                        rcell(r.get::<String, _>("supplier_name"), false, None),
+                        rcell(format_idr(r.get("subtotal_amount")), true, None),
+                        rcell(format_idr(t), true, None),
+                        rcell(format_idr(r.get("grand_total")), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL PPN BERSIH (KELUARAN - MASUKAN)", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", true, None),
+                rcell(format_idr(tax_out - tax_in), true, None),
+                rcell("", true, None),
+            ];
+        }
+        "contact_ledger" => {
+            generic_headers = vec![
+                "Tanggal".into(),
+                "Tipe".into(),
+                "No. Dokumen".into(),
+                "Keterangan".into(),
+                "Debit (Tagihan)".into(),
+                "Kredit (Bayar)".into(),
+                "Saldo Berjalan".into(),
+            ];
+            let mut entries: Vec<(String, String, String, String, String, i64, i64)> = Vec::new();
+            if !supplier_id.is_empty() {
+                let p_rows = sqlx::query(
+                    "SELECT id, purchase_date, purchase_no, supplier_name, grand_total FROM purchases
+                     WHERE status != 'CANCELLED' AND supplier_id = ? AND purchase_date >= ? AND purchase_date <= ?",
+                ).bind(&supplier_id).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+                for r in p_rows {
+                    let pid: String = r.get("id");
+                    entries.push((
+                        r.get("purchase_date"),
+                        "Pembelian".into(),
+                        r.get("purchase_no"),
+                        format!("/purchases/{pid}"),
+                        r.get("supplier_name"),
+                        r.get("grand_total"),
+                        0,
+                    ));
+                }
+                let pp_rows = sqlx::query(
+                    "SELECT pp.payment_date, p.id AS pid, p.purchase_no, pp.method, pp.amount
+                     FROM purchase_payments pp JOIN purchases p ON p.id = pp.purchase_id
+                     WHERE p.supplier_id = ? AND pp.payment_date >= ? AND pp.payment_date <= ?",
+                )
+                .bind(&supplier_id)
+                .bind(df)
+                .bind(dt)
+                .fetch_all(&state.pool)
+                .await
+                .unwrap_or_default();
+                for r in pp_rows {
+                    let pid: String = r.get("pid");
+                    entries.push((
+                        r.get("payment_date"),
+                        "Bayar Supplier".into(),
+                        r.get("purchase_no"),
+                        format!("/purchases/{pid}"),
+                        r.get("method"),
+                        0,
+                        r.get("amount"),
+                    ));
+                }
+            } else {
+                let o_sql = if customer_id.is_empty() {
+                    "SELECT o.id, o.order_date, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS party, o.grand_total
+                     FROM orders o JOIN customers c ON c.id = o.customer_id
+                     WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND o.order_date >= ? AND o.order_date <= ?"
+                } else {
+                    "SELECT o.id, o.order_date, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS party, o.grand_total
+                     FROM orders o JOIN customers c ON c.id = o.customer_id
+                     WHERE o.customer_id = ? AND o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND o.order_date >= ? AND o.order_date <= ?"
+                };
+                let o_rows = if customer_id.is_empty() {
+                    sqlx::query(o_sql)
+                        .bind(df)
+                        .bind(dt)
+                        .fetch_all(&state.pool)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    sqlx::query(o_sql)
+                        .bind(&customer_id)
+                        .bind(df)
+                        .bind(dt)
+                        .fetch_all(&state.pool)
+                        .await
+                        .unwrap_or_default()
+                };
+                for r in o_rows {
+                    let oid: String = r.get("id");
+                    entries.push((
+                        r.get("order_date"),
+                        "Penjualan PO".into(),
+                        r.get("doc_no"),
+                        format!("/orders/{oid}"),
+                        r.get("party"),
+                        r.get("grand_total"),
+                        0,
+                    ));
+                }
+                let py_sql = if customer_id.is_empty() {
+                    "SELECT py.payment_date, o.id AS oid, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS party, py.amount
+                     FROM payments py JOIN orders o ON o.id = py.order_id JOIN customers c ON c.id = o.customer_id
+                     WHERE py.payment_date >= ? AND py.payment_date <= ?"
+                } else {
+                    "SELECT py.payment_date, o.id AS oid, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS party, py.amount
+                     FROM payments py JOIN orders o ON o.id = py.order_id JOIN customers c ON c.id = o.customer_id
+                     WHERE o.customer_id = ? AND py.payment_date >= ? AND py.payment_date <= ?"
+                };
+                let py_rows = if customer_id.is_empty() {
+                    sqlx::query(py_sql)
+                        .bind(df)
+                        .bind(dt)
+                        .fetch_all(&state.pool)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    sqlx::query(py_sql)
+                        .bind(&customer_id)
+                        .bind(df)
+                        .bind(dt)
+                        .fetch_all(&state.pool)
+                        .await
+                        .unwrap_or_default()
+                };
+                for r in py_rows {
+                    let oid: String = r.get("oid");
+                    entries.push((
+                        r.get("payment_date"),
+                        "Pembayaran".into(),
+                        r.get("doc_no"),
+                        format!("/orders/{oid}"),
+                        r.get("party"),
+                        0,
+                        r.get("amount"),
+                    ));
+                }
+            }
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut bal = 0i64;
+            let mut sum_d = 0i64;
+            let mut sum_k = 0i64;
+            for (tgl, tipe, doc, url, desc, deb, kre) in entries {
+                bal += deb - kre;
+                sum_d += deb;
+                sum_k += kre;
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(tgl, false, None),
+                        rcell(tipe, false, None),
+                        rcell(doc, false, Some(url)),
+                        rcell(desc, false, None),
+                        rcell(format_idr(deb), true, None),
+                        rcell(format_idr(kre), true, None),
+                        rcell(format_idr(bal), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL MUTASI", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell(format_idr(sum_d), true, None),
+                rcell(format_idr(sum_k), true, None),
+                rcell(format_idr(bal), true, None),
+            ];
+        }
+        "stock" => {
+            generic_headers = vec![
+                "SKU".into(),
+                "Nama Barang".into(),
+                "Unit".into(),
+                "Harga Jual".into(),
+                "Harga Beli (HPP)".into(),
+                "Qty Terjual".into(),
+                "Total Omzet".into(),
+            ];
+            let rows = sqlx::query(
+                "SELECT p.sku, p.name, p.unit_code, p.sell_price, p.buy_price,
+                        COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.qty ELSE 0 END), 0) AS qty_sold,
+                        COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.line_total ELSE 0 END), 0) AS rev
+                 FROM products p
+                 LEFT JOIN order_items oi ON oi.product_id = p.id
+                 LEFT JOIN orders o ON o.id = oi.order_id
+                 WHERE p.is_active = 1
+                 GROUP BY p.id ORDER BY p.name ASC",
+            ).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in rows {
+                let rev: i64 = r.get("rev");
+                total_revenue += rev;
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("sku"), false, None),
+                        rcell(r.get::<String, _>("name"), false, None),
+                        rcell(r.get::<String, _>("unit_code"), false, None),
+                        rcell(format_idr(r.get("sell_price")), true, None),
+                        rcell(format_idr(r.get("buy_price")), true, None),
+                        rcell(format!("{:.2}", r.get::<f64, _>("qty_sold")), true, None),
+                        rcell(format_idr(rev), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL KATALOG", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", true, None),
+                rcell("", true, None),
+                rcell("", true, None),
+                rcell(format_idr(total_revenue), true, None),
+            ];
+        }
+        "top_products" | "sell_items" | "item_report" => {
+            generic_headers = if mode == "top_products" {
+                vec![
+                    "Nama Barang".into(),
+                    "Unit".into(),
+                    "Qty Terjual".into(),
+                    "Total Omzet".into(),
+                    "Total Profit".into(),
+                ]
+            } else {
+                vec![
+                    "Tanggal".into(),
+                    "No. Order".into(),
+                    "Customer".into(),
+                    "Nama Barang".into(),
+                    "Qty".into(),
+                    "Harga".into(),
+                    "Total".into(),
+                ]
+            };
+            if mode == "top_products" {
+                let rows = sqlx::query(
+                    "SELECT oi.product_name_snapshot, oi.unit_snapshot,
+                            SUM(oi.qty) AS qty_sum, SUM(oi.line_total) AS rev,
+                            SUM(oi.line_total - ROUND(oi.qty * oi.unit_cost_snapshot)) AS prof
+                     FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                     WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND o.order_date >= ? AND o.order_date <= ?
+                     GROUP BY oi.product_name_snapshot, oi.unit_snapshot
+                     ORDER BY rev DESC",
+                ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+                for r in rows {
+                    let rev: i64 = r.get("rev");
+                    let prof: i64 = r.get("prof");
+                    total_revenue += rev;
+                    total_profit += prof;
+                    all_generic_rows.push(ReportTableRow {
+                        cells: vec![
+                            rcell(r.get::<String, _>("product_name_snapshot"), false, None),
+                            rcell(r.get::<String, _>("unit_snapshot"), false, None),
+                            rcell(format!("{:.2}", r.get::<f64, _>("qty_sum")), true, None),
+                            rcell(format_idr(rev), true, None),
+                            rcell(format_idr(prof), true, None),
+                        ],
+                    });
+                }
+                generic_totals = vec![
+                    rcell("TOTAL", false, None),
+                    rcell("", false, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_revenue), true, None),
+                    rcell(format_idr(total_profit), true, None),
+                ];
+            } else {
+                let rows = sqlx::query(
+                    "SELECT o.id, o.order_date, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS cname,
+                            oi.product_name_snapshot, oi.qty, oi.unit_price_snapshot, oi.line_total
+                     FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN customers c ON c.id = o.customer_id
+                     WHERE o.status != 'CANCELLED' AND o.order_date >= ? AND o.order_date <= ?
+                     ORDER BY o.order_date DESC, oi.line_no ASC",
+                ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+                for r in rows {
+                    let lt: i64 = r.get("line_total");
+                    total_revenue += lt;
+                    let oid: String = r.get("id");
+                    all_generic_rows.push(ReportTableRow {
+                        cells: vec![
+                            rcell(r.get::<String, _>("order_date"), false, None),
+                            rcell(
+                                r.get::<String, _>("doc_no"),
+                                false,
+                                Some(format!("/orders/{oid}")),
+                            ),
+                            rcell(r.get::<String, _>("cname"), false, None),
+                            rcell(r.get::<String, _>("product_name_snapshot"), false, None),
+                            rcell(format!("{:.2}", r.get::<f64, _>("qty")), true, None),
+                            rcell(format_idr(r.get("unit_price_snapshot")), true, None),
+                            rcell(format_idr(lt), true, None),
+                        ],
+                    });
+                }
+                generic_totals = vec![
+                    rcell("TOTAL", false, None),
+                    rcell("", false, None),
+                    rcell("", false, None),
+                    rcell("", false, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_revenue), true, None),
+                ];
+            }
+        }
+        "purchase_items" => {
+            generic_headers = vec![
+                "Tanggal".into(),
+                "No. Pembelian".into(),
+                "Supplier".into(),
+                "Nama Barang".into(),
+                "Qty".into(),
+                "Harga Beli".into(),
+                "Subtotal".into(),
+            ];
+            let rows = sqlx::query(
+                "SELECT p.id, p.purchase_date, p.purchase_no, p.supplier_name, pi.product_name_snapshot, pi.qty, pi.unit_cost, pi.line_total
+                 FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
+                 WHERE p.status != 'CANCELLED' AND p.purchase_date >= ? AND p.purchase_date <= ?
+                 ORDER BY p.purchase_date DESC",
+            ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in rows {
+                let lt: i64 = r.get("line_total");
+                total_purchases_amt += lt;
+                let pid: String = r.get("id");
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("purchase_date"), false, None),
+                        rcell(
+                            r.get::<String, _>("purchase_no"),
+                            false,
+                            Some(format!("/purchases/{pid}")),
+                        ),
+                        rcell(r.get::<String, _>("supplier_name"), false, None),
+                        rcell(r.get::<String, _>("product_name_snapshot"), false, None),
+                        rcell(format!("{:.2}", r.get::<f64, _>("qty")), true, None),
+                        rcell(format_idr(r.get("unit_cost")), true, None),
+                        rcell(format_idr(lt), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL PEMBELIAN ITEM", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", true, None),
+                rcell("", true, None),
+                rcell(format_idr(total_purchases_amt), true, None),
+            ];
+        }
+        "purchase_payments" => {
+            generic_headers = vec![
+                "Tanggal Bayar".into(),
+                "No. Pembelian".into(),
+                "Supplier".into(),
+                "Metode".into(),
+                "Referensi".into(),
+                "Nominal".into(),
+            ];
+            let rows = sqlx::query(
+                "SELECT pp.payment_date, p.id AS pid, p.purchase_no, p.supplier_name, pp.method, pp.reference_no, pp.amount
+                 FROM purchase_payments pp JOIN purchases p ON p.id = pp.purchase_id
+                 WHERE pp.payment_date >= ? AND pp.payment_date <= ? ORDER BY pp.payment_date DESC",
+            ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in rows {
+                let amt: i64 = r.get("amount");
+                cash_out += amt;
+                let pid: String = r.get("pid");
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("payment_date"), false, None),
+                        rcell(
+                            r.get::<String, _>("purchase_no"),
+                            false,
+                            Some(format!("/purchases/{pid}")),
+                        ),
+                        rcell(r.get::<String, _>("supplier_name"), false, None),
+                        rcell(r.get::<String, _>("method"), false, None),
+                        rcell(r.get::<String, _>("reference_no"), false, None),
+                        rcell(format_idr(amt), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL PEMBAYARAN SUPPLIER", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell(format_idr(cash_out), true, None),
+            ];
+        }
+        "sell_payments" => {
+            generic_headers = vec![
+                "Tanggal Bayar".into(),
+                "No. Dokumen".into(),
+                "Customer".into(),
+                "Metode".into(),
+                "Referensi".into(),
+                "Nominal".into(),
+            ];
+            let rows = sqlx::query(
+                "SELECT py.payment_date, o.id AS oid, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS cname, py.method, py.reference_no, py.amount
+                 FROM payments py JOIN orders o ON o.id = py.order_id JOIN customers c ON c.id = o.customer_id
+                 WHERE py.payment_date >= ? AND py.payment_date <= ? ORDER BY py.payment_date DESC",
+            ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in rows {
+                let amt: i64 = r.get("amount");
+                cash_in += amt;
+                let oid: String = r.get("oid");
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("payment_date"), false, None),
+                        rcell(
+                            r.get::<String, _>("doc_no"),
+                            false,
+                            Some(format!("/orders/{oid}")),
+                        ),
+                        rcell(r.get::<String, _>("cname"), false, None),
+                        rcell(r.get::<String, _>("method"), false, None),
+                        rcell(r.get::<String, _>("reference_no"), false, None),
+                        rcell(format_idr(amt), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL PEMBAYARAN PELANGGAN", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell(format_idr(cash_in), true, None),
+            ];
+        }
+        "expenses_report" => {
+            generic_headers = vec![
+                "Tanggal".into(),
+                "No. Biaya".into(),
+                "Kategori".into(),
+                "Deskripsi".into(),
+                "Metode".into(),
+                "Nominal".into(),
+            ];
+            let exps = ExpenseRepo::list(&state.pool, None, None, Some(df), Some(dt), 5_000)
+                .await
+                .unwrap_or_default();
+            for ex in exps {
+                total_expenses += ex.amount;
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(ex.expense_date, false, None),
+                        rcell(ex.expense_no, false, Some("/expenses".into())),
+                        rcell(ex.category, false, None),
+                        rcell(ex.description, false, None),
+                        rcell(ex.payment_method, false, None),
+                        rcell(format_idr(ex.amount), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL BIAYA OPERASIONAL", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell("", false, None),
+                rcell(format_idr(total_expenses), true, None),
+            ];
+        }
+        "sales_rep" => {
+            generic_headers = vec![
+                "Sales / Pembuat".into(),
+                "Total Penawaran".into(),
+                "Jadi PO".into(),
+                "Total Omzet PO".into(),
+                "Total Profit".into(),
+            ];
+            let rows = sqlx::query(
+                "SELECT COALESCE(NULLIF(created_by,''), 'Admin') AS rep,
+                        COUNT(*) AS tot_q,
+                        SUM(CASE WHEN status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN 1 ELSE 0 END) AS po_cnt,
+                        COALESCE(SUM(CASE WHEN status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN grand_total ELSE 0 END), 0) AS rev,
+                        COALESCE(SUM(CASE WHEN status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN total_profit ELSE 0 END), 0) AS prof
+                 FROM orders WHERE status != 'CANCELLED' AND order_date >= ? AND order_date <= ?
+                 GROUP BY rep ORDER BY rev DESC",
+            ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
+            for r in rows {
+                let rev: i64 = r.get("rev");
+                let prof: i64 = r.get("prof");
+                total_revenue += rev;
+                total_profit += prof;
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(r.get::<String, _>("rep"), false, None),
+                        rcell(format!("{}", r.get::<i64, _>("tot_q")), true, None),
+                        rcell(
+                            format!("{}", r.get::<Option<i64>, _>("po_cnt").unwrap_or(0)),
+                            true,
+                            None,
+                        ),
+                        rcell(format_idr(rev), true, None),
+                        rcell(format_idr(prof), true, None),
+                    ],
+                });
+            }
+            generic_totals = vec![
+                rcell("TOTAL", false, None),
+                rcell("", true, None),
+                rcell("", true, None),
+                rcell(format_idr(total_revenue), true, None),
+                rcell(format_idr(total_profit), true, None),
+            ];
+        }
+        "balance_sheet" => {
+            generic_headers = vec!["Pos Neraca".into(), "Kategori".into(), "Nilai (Rp)".into()];
+            let c_in: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM payments")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap_or(0);
+            let p_out: i64 =
+                sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM purchase_payments")
+                    .fetch_one(&state.pool)
+                    .await
+                    .unwrap_or(0);
+            let e_out: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM expenses")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap_or(0);
+            let ar: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(remaining_amount),0) FROM orders WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND payment_status != 'PAID'").fetch_one(&state.pool).await.unwrap_or(0);
+            let ap: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(grand_total - paid_amount),0) FROM purchases WHERE status != 'CANCELLED' AND payment_status != 'PAID'").fetch_one(&state.pool).await.unwrap_or(0);
+            let kas = c_in - p_out - e_out;
+            let aset = kas + ar;
+            let ekuitas = aset - ap;
+            all_generic_rows = vec![
+                ReportTableRow {
+                    cells: vec![
+                        rcell("Kas & Bank (Saldo Bersih)", false, None),
+                        rcell("Aset Lancar", false, None),
+                        rcell(format_idr(kas), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("Piutang Usaha (AR)", false, None),
+                        rcell("Aset Lancar", false, None),
+                        rcell(format_idr(ar), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("Total Aset", false, None),
+                        rcell("ASET", false, None),
+                        rcell(format_idr(aset), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("Hutang Usaha Supplier (AP)", false, None),
+                        rcell("Kewajiban Lancar", false, None),
+                        rcell(format_idr(ap), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("Ekuitas / Laba Ditahan", false, None),
+                        rcell("Ekuitas", false, None),
+                        rcell(format_idr(ekuitas), true, None),
+                    ],
+                },
+            ];
+            generic_totals = vec![
+                rcell("TOTAL KEWAJIBAN + EKUITAS", false, None),
+                rcell("BALANCE", false, None),
+                rcell(format_idr(ap + ekuitas), true, None),
+            ];
+        }
+        "trial_balance" => {
+            generic_headers = vec![
+                "Kode & Nama Akun".into(),
+                "Debit (Rp)".into(),
+                "Kredit (Rp)".into(),
+            ];
+            let c_in: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM payments")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap_or(0);
+            let p_out: i64 =
+                sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM purchase_payments")
+                    .fetch_one(&state.pool)
+                    .await
+                    .unwrap_or(0);
+            let e_out: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM expenses")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap_or(0);
+            let rev: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(grand_total),0) FROM orders WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')").fetch_one(&state.pool).await.unwrap_or(0);
+            let pur: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(grand_total),0) FROM purchases WHERE status != 'CANCELLED'",
+            )
+            .fetch_one(&state.pool)
+            .await
+            .unwrap_or(0);
+            let ar: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(remaining_amount),0) FROM orders WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND payment_status != 'PAID'").fetch_one(&state.pool).await.unwrap_or(0);
+            let ap: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(grand_total - paid_amount),0) FROM purchases WHERE status != 'CANCELLED' AND payment_status != 'PAID'").fetch_one(&state.pool).await.unwrap_or(0);
+            let kas = (c_in - p_out - e_out).max(0);
+            let tot_d = kas + ar + pur + e_out;
+            let tot_k = ap + rev;
+            all_generic_rows = vec![
+                ReportTableRow {
+                    cells: vec![
+                        rcell("1101 - Kas & Bank", false, None),
+                        rcell(format_idr(kas), true, None),
+                        rcell(format_idr(0), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("1201 - Piutang Usaha (AR)", false, None),
+                        rcell(format_idr(ar), true, None),
+                        rcell(format_idr(0), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("2101 - Hutang Usaha (AP)", false, None),
+                        rcell(format_idr(0), true, None),
+                        rcell(format_idr(ap), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("4101 - Pendapatan Penjualan (PO)", false, None),
+                        rcell(format_idr(0), true, None),
+                        rcell(format_idr(rev), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("5101 - Pembelian Barang", false, None),
+                        rcell(format_idr(pur), true, None),
+                        rcell(format_idr(0), true, None),
+                    ],
+                },
+                ReportTableRow {
+                    cells: vec![
+                        rcell("6101 - Biaya Operasional", false, None),
+                        rcell(format_idr(e_out), true, None),
+                        rcell(format_idr(0), true, None),
+                    ],
+                },
+            ];
+            generic_totals = vec![
+                rcell("TOTAL NERACA SALDO", false, None),
+                rcell(format_idr(tot_d), true, None),
+                rcell(format_idr(tot_k), true, None),
+            ];
+        }
+        "activity_log" => {
+            generic_headers = vec![
+                "Waktu".into(),
+                "Aktor".into(),
+                "Tipe".into(),
+                "Aksi".into(),
+                "Detail".into(),
+            ];
+            let logs = AuditRepo::list_recent(&state.pool, 200)
+                .await
+                .unwrap_or_default();
+            for l in logs {
+                all_generic_rows.push(ReportTableRow {
+                    cells: vec![
+                        rcell(l.created_at, false, None),
+                        rcell(l.actor_name, false, None),
+                        rcell(l.entity_type, false, None),
+                        rcell(l.action, false, None),
+                        rcell(l.detail_json, false, None),
+                    ],
+                });
+            }
+        }
+        _ => {
+            let filter = OrderFilter {
+                customer_id: if customer_id.is_empty() {
+                    None
+                } else {
+                    Some(customer_id.clone())
+                },
+                date_from: period.date_from.clone(),
+                date_to: period.date_to.clone(),
+                po_only: mode == "po" || mode == "unpaid" || mode == "profit_loss",
+                payment_status: if mode == "unpaid" {
+                    Some("UNPAID".to_string())
+                } else {
+                    None
+                },
+                ..Default::default()
+            };
+
+            all_orders = OrderRepo::list_orders(&state.pool, &filter)
+                .await
+                .unwrap_or_default();
+            if mode == "unpaid" {
+                let filter_p = OrderFilter {
+                    payment_status: Some("PARTIAL".to_string()),
+                    ..filter
+                };
+                let mut partial = OrderRepo::list_orders(&state.pool, &filter_p)
+                    .await
+                    .unwrap_or_default();
+                all_orders.append(&mut partial);
+                all_orders.sort_by(|a, b| b.order_date.cmp(&a.order_date));
+            }
+            total_revenue = all_orders.iter().map(|o| o.grand_total).sum();
+            total_cogs = all_orders.iter().map(|o| o.total_cogs).sum();
+            total_profit = all_orders.iter().map(|o| o.total_profit).sum();
+            total_unpaid = all_orders.iter().map(|o| o.remaining_amount).sum();
+
+            if mode == "profit_loss" {
+                let exps = ExpenseRepo::list(&state.pool, None, None, Some(df), Some(dt), 5_000)
+                    .await
+                    .unwrap_or_default();
+                total_expenses = exps.into_iter().map(|e| e.amount).sum();
+            }
         }
     }
 
+    let net_profit = total_profit - total_expenses;
     let margin_pct = if total_revenue > 0 {
         (total_profit as f64 / total_revenue as f64) * 100.0
     } else {
         0.0
     };
 
-    let total_tx = if mode == "payables" || mode == "purchases" {
+    let total_tx = if !generic_headers.is_empty() {
+        all_generic_rows.len()
+    } else if mode == "payables" || mode == "purchases" {
         all_purchases.len()
     } else if mode == "cashflow" {
         all_cash.len()
@@ -1849,28 +2693,44 @@ pub async fn reports_page(
     let (start_c, take_c) = paginate(all_cash.len());
     let cash_entries = all_cash.into_iter().skip(start_c).take(take_c).collect();
 
+    let (start_g, take_g) = paginate(all_generic_rows.len());
+    let generic_rows = all_generic_rows
+        .into_iter()
+        .skip(start_g)
+        .take(take_g)
+        .collect();
+
     HtmlTemplate(ReportsTemplate {
         active_nav: "reports",
         can_view_profit: user.can_view_cost_and_profit(),
         user,
         company,
         customers,
+        suppliers,
         orders,
         purchases,
         cash_entries,
+        generic_headers,
+        generic_rows,
+        generic_totals,
         preset: period.preset,
         date_from: period.date_from.unwrap_or_default(),
         date_to: period.date_to.unwrap_or_default(),
         customer_id,
+        supplier_id,
         mode,
         total_tx,
         total_revenue,
         total_cogs,
         total_profit,
+        total_expenses,
+        net_profit,
         margin_pct,
         total_unpaid,
         total_purchases_amt,
         total_payables_unpaid,
+        tax_out,
+        tax_in,
         cash_in,
         cash_out,
         cash_net: cash_in - cash_out,
@@ -3706,10 +4566,9 @@ pub async fn supplier_save(
     )
     .await
     {
-        Ok(_) => Redirect::to("/purchases?flash=Data+supplier+berhasil+disimpan#suppliers")
-            .into_response(),
+        Ok(_) => Redirect::to("/suppliers?flash=Data+supplier+berhasil+disimpan").into_response(),
         Err(e) => Redirect::to(&format!(
-            "/purchases?flash=Error:+{}#suppliers",
+            "/suppliers?flash=Error:+{}",
             wa_percent_encode(&e.to_string())
         ))
         .into_response(),
@@ -3725,13 +4584,238 @@ pub async fn supplier_delete(
         return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
     }
     match SupplierRepo::deactivate(&state.pool, &id).await {
-        Ok(()) => {
-            Redirect::to("/purchases?flash=Supplier+berhasil+dihapus#suppliers").into_response()
-        }
+        Ok(()) => Redirect::to("/suppliers?flash=Supplier+berhasil+dihapus").into_response(),
         Err(e) => Redirect::to(&format!(
-            "/purchases?flash=Error:+{}#suppliers",
+            "/suppliers?flash=Error:+{}",
             wa_percent_encode(&e.to_string())
         ))
         .into_response(),
     }
+}
+
+pub async fn suppliers_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<SearchFlashQuery>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let search_query = q.q.unwrap_or_default();
+    let suppliers = SupplierRepo::list(&state.pool, Some(&search_query))
+        .await
+        .unwrap_or_default();
+    HtmlTemplate(SuppliersTemplate {
+        active_nav: "suppliers",
+        user,
+        company,
+        suppliers,
+        search_query,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+// ==================== BIAYA OPERASIONAL / EXPENSES ====================
+
+#[derive(Deserialize, Default)]
+pub struct ExpensesQuery {
+    pub category: Option<String>,
+    pub preset: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub q: Option<String>,
+    pub flash: Option<String>,
+}
+
+pub async fn expenses_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<ExpensesQuery>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let period = resolve_period(
+        q.preset.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        None,
+        None,
+        "this_month",
+    );
+    let category = q.category.unwrap_or_else(|| "ALL".to_string());
+    let search_query = q.q.unwrap_or_default();
+    let expenses = ExpenseRepo::list(
+        &state.pool,
+        Some(&category),
+        Some(&search_query),
+        period.date_from.as_deref(),
+        period.date_to.as_deref(),
+        5_000,
+    )
+    .await
+    .unwrap_or_default();
+    let total_amount: i64 = expenses.iter().map(|e| e.amount).sum();
+    let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+
+    HtmlTemplate(ExpensesTemplate {
+        active_nav: "expenses",
+        user,
+        company,
+        expenses,
+        category,
+        preset: period.preset,
+        date_from: period.date_from.unwrap_or_default(),
+        date_to: period.date_to.unwrap_or_default(),
+        search_query,
+        total_amount,
+        today,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct ExpenseForm {
+    pub id: Option<String>,
+    pub expense_date: String,
+    pub category: String,
+    pub description: String,
+    pub amount: i64,
+    pub payment_method: Option<String>,
+    pub reference_no: Option<String>,
+    pub notes: Option<String>,
+}
+
+pub async fn expense_save(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<ExpenseForm>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_record_payment() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    let input = CreateExpenseInput {
+        id: f.id,
+        expense_date: f.expense_date,
+        category: f.category,
+        description: f.description,
+        amount: f.amount,
+        payment_method: f.payment_method.unwrap_or_else(|| "TRANSFER".into()),
+        reference_no: f.reference_no.unwrap_or_default(),
+        notes: f.notes.unwrap_or_default(),
+    };
+    match ExpenseRepo::upsert(&state.pool, input, &user.full_name).await {
+        Ok(_) => {
+            Redirect::to("/expenses?flash=Biaya+operasional+berhasil+disimpan").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/expenses?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn expense_delete(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_record_payment() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match ExpenseRepo::delete(&state.pool, &id).await {
+        Ok(()) => Redirect::to("/expenses?flash=Biaya+berhasil+dihapus").into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/expenses?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+// ==================== AKUN PEMBAYARAN & HEADER NOTIFICATIONS ====================
+
+pub async fn accounts_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let banks = SettingsRepo::list_bank_accounts(&state.pool)
+        .await
+        .unwrap_or_default();
+    let cash_in: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM payments")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+    let pur_out: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM purchase_payments")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+    let exp_out: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM expenses")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+    let cash_out = pur_out + exp_out;
+
+    HtmlTemplate(AccountsTemplate {
+        active_nav: "accounts",
+        user,
+        company,
+        banks,
+        cash_in,
+        cash_out,
+        cash_net: cash_in - cash_out,
+    })
+    .into_response()
+}
+
+pub async fn api_header_notifications(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+) -> Response {
+    let pending_acc: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders WHERE status IN ('DRAFT','QUOTATION_SENT') AND approval_status = 'PENDING'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    let unpaid_inv: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND payment_status != 'PAID'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    let unpaid_ap: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM purchases WHERE status != 'CANCELLED' AND payment_status != 'PAID'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+
+    let mut items = Vec::new();
+    if pending_acc > 0 {
+        items.push(serde_json::json!({
+            "label": format!("{pending_acc} penawaran menunggu ACC Owner"),
+            "url": "/orders?stage=quotation"
+        }));
+    }
+    if unpaid_inv > 0 {
+        items.push(serde_json::json!({
+            "label": format!("{unpaid_inv} invoice customer belum lunas"),
+            "url": "/reports?mode=unpaid"
+        }));
+    }
+    if unpaid_ap > 0 {
+        items.push(serde_json::json!({
+            "label": format!("{unpaid_ap} tagihan supplier belum lunas"),
+            "url": "/reports?mode=payables"
+        }));
+    }
+    let total = pending_acc + unpaid_inv + unpaid_ap;
+    Json(serde_json::json!({ "total": total, "items": items })).into_response()
 }

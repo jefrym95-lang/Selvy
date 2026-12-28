@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}Biaya Operasional — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Biaya Operasional › Daftar Pengeluaran</h1>
+    <div class="subtitle">Catat biaya operasional (gaji, transport, sewa, listrik, dll.) agar Laba Bersih di Laporan Laba Rugi akurat.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user.can_manage_products() %}
+    <button type="button" class="btn btn-pill" onclick="openNewExpModal()">+ Tambah Biaya</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="dtExportExcel('expTable', 'biaya-operasional')">Download Excel</button>
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="grid grid-3" style="margin-bottom:16px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Jumlah Transaksi Biaya</div>
+    <div class="kpi-val">{{ expenses.len() }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Biaya Periode Ini</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ total_amount|idr }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Periode Aktif</div>
+    <div class="kpi-val" style="font-size:16px;">{{ date_from }} s/d {{ date_to }}</div>
+  </div>
+</div>
+
+<div class="filter-box" id="expFilterBox">
+  <div class="filter-head" onclick="document.getElementById('expFilterBox').classList.toggle('collapsed')">
+    <span>▾ Filters &amp; Periode Biaya</span>
+    <span class="muted" style="font-size:12px;">Klik untuk buka/tutup</span>
+  </div>
+  <div class="filter-body">
+    <form method="get" action="/expenses" id="expFilterForm" style="padding-top:10px;">
+      <div class="form-row">
+        <div>
+          <label>Kategori</label>
+          <select name="category" onchange="document.getElementById('expFilterForm').submit()">
+            <option value="ALL" {% if category == "ALL" %}selected{% endif %}>Semua Kategori</option>
+            <option value="Operasional Umum" {% if category == "Operasional Umum" %}selected{% endif %}>Operasional Umum</option>
+            <option value="Gaji & Tunjangan" {% if category == "Gaji & Tunjangan" %}selected{% endif %}>Gaji &amp; Tunjangan</option>
+            <option value="Transport & Pengiriman" {% if category == "Transport & Pengiriman" %}selected{% endif %}>Transport &amp; Pengiriman</option>
+            <option value="Listrik, Air & Internet" {% if category == "Listrik, Air & Internet" %}selected{% endif %}>Listrik, Air &amp; Internet</option>
+            <option value="Sewa & Perawatan" {% if category == "Sewa & Perawatan" %}selected{% endif %}>Sewa &amp; Perawatan</option>
+            <option value="Marketing & Jamuan" {% if category == "Marketing & Jamuan" %}selected{% endif %}>Marketing &amp; Jamuan</option>
+          </select>
+        </div>
+        <div>
+          <label>Periode Cepat</label>
+          <select name="preset" id="expPreset" onchange="if(this.value!=='custom'){document.getElementById('expDf').value='';document.getElementById('expDt').value='';document.getElementById('expFilterForm').submit();}">
+            <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+            <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+            <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+            <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+            <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+            <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
+          </select>
+        </div>
+        <div><label>Dari Tanggal</label><input type="date" name="date_from" id="expDf" value="{{ date_from }}" onchange="document.getElementById('expPreset').value='custom'"></div>
+        <div><label>Sampai Tanggal</label><input type="date" name="date_to" id="expDt" value="{{ date_to }}" onchange="document.getElementById('expPreset').value='custom'"></div>
+        <div><label>Cari Deskripsi</label><input type="text" name="q" value="{{ search_query }}" placeholder="Cari keterangan..."></div>
+        <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Tampilkan</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Daftar Biaya Operasional</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('expTable','biaya-operasional')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('expTable','biaya-operasional')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('expTable','Laporan Biaya Operasional')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('expTable', this)">Column Visibility</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="expTable">
+      <thead>
+        <tr>
+          <th class="no-export">Aksi</th>
+          <th>Tanggal</th>
+          <th>No. Biaya</th>
+          <th>Kategori</th>
+          <th>Deskripsi</th>
+          <th>Metode &amp; Ref</th>
+          <th class="num">Nominal</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if expenses.is_empty() %}
+        <tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">Belum ada catatan biaya operasional pada periode ini.</td></tr>
+        {% else %}
+        {% for e in expenses %}
+        <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <div class="row-actions">
+              <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
+              <div class="row-menu">
+                <button type="button"
+                  data-id="{{ e.id }}" data-date="{{ e.expense_date }}" data-cat="{{ e.category }}"
+                  data-desc="{{ e.description }}" data-amt="{{ e.amount }}" data-method="{{ e.payment_method }}"
+                  data-ref="{{ e.reference_no }}" data-notes="{{ e.notes }}"
+                  onclick="editExpense(this)">Edit Biaya</button>
+                <form method="post" action="/expenses/{{ e.id }}/delete" onsubmit="return confirm('Hapus catatan biaya {{ e.expense_no }}?');">
+                  <button type="submit" class="rm-danger">Hapus Biaya</button>
+                </form>
+              </div>
+            </div>
+          </td>
+          <td>{{ e.expense_date }}</td>
+          <td><strong>{{ e.expense_no }}</strong></td>
+          <td><span class="badge b-draft">{{ e.category }}</span></td>
+          <td><div>{{ e.description }}</div>{% if !e.notes.is_empty() %}<div class="muted" style="font-size:11px;">{{ e.notes }}</div>{% endif %}</td>
+          <td class="muted">{{ e.payment_method }} {% if !e.reference_no.is_empty() %}• {{ e.reference_no }}{% endif %}</td>
+          <td class="num" style="color:var(--danger);font-weight:700;">{{ e.amount|idr }}</td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:800;">
+          <td class="no-export"></td>
+          <td colspan="5">TOTAL BIAYA OPERASIONAL</td>
+          <td class="num" style="color:var(--danger);">{{ total_amount|idr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Tambah / Edit Biaya -->
+<div class="modal-backdrop" id="expModal" onclick="if(event.target===this)closeExpModal()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 id="expModalTitle" style="margin:0;">Tambah Biaya Operasional</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeExpModal()">Tutup</button>
+    </div>
+    <form method="post" action="/expenses" id="expForm">
+      <input type="hidden" name="id" id="expId" value="">
+      <div class="form-row">
+        <div><label>Tanggal *</label><input type="date" name="expense_date" id="expDate" value="{{ today }}" required></div>
+        <div>
+          <label>Kategori *</label>
+          <select name="category" id="expCat">
+            <option value="Operasional Umum">Operasional Umum</option>
+            <option value="Gaji & Tunjangan">Gaji &amp; Tunjangan</option>
+            <option value="Transport & Pengiriman">Transport &amp; Pengiriman</option>
+            <option value="Listrik, Air & Internet">Listrik, Air &amp; Internet</option>
+            <option value="Sewa & Perawatan">Sewa &amp; Perawatan</option>
+            <option value="Marketing & Jamuan">Marketing &amp; Jamuan</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Deskripsi Pengeluaran *</label><input type="text" name="description" id="expDesc" required placeholder="Contoh: BBM & Ongkos Kirim ke Site"></div>
+      <div class="form-row">
+        <div><label>Nominal (Rp) *</label><input type="number" min="1" name="amount" id="expAmt" required></div>
+        <div>
+          <label>Metode Pembayaran</label>
+          <select name="payment_method" id="expMethod">
+            <option value="TRANSFER">Transfer Bank</option>
+            <option value="TUNAI">Kas / Tunai</option>
+          </select>
+        </div>
+        <div><label>No. Referensi / Bukti</label><input type="text" name="reference_no" id="expRef"></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Catatan</label><input type="text" name="notes" id="expNotes"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-secondary" onclick="closeExpModal()">Batal</button>
+        <button type="submit" class="btn" id="expSubmitBtn">Simpan Biaya</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openNewExpModal() {
+  document.getElementById('expForm').reset();
+  document.getElementById('expId').value = '';
+  document.getElementById('expDate').value = '{{ today }}';
+  document.getElementById('expModalTitle').textContent = 'Tambah Biaya Operasional';
+  document.getElementById('expSubmitBtn').textContent = 'Simpan Biaya';
+  document.getElementById('expModal').classList.add('open');
+}
+function editExpense(btn) {
+  document.getElementById('expId').value = btn.dataset.id || '';
+  document.getElementById('expDate').value = btn.dataset.date || '{{ today }}';
+  document.getElementById('expCat').value = btn.dataset.cat || 'Operasional Umum';
+  document.getElementById('expDesc').value = btn.dataset.desc || '';
+  document.getElementById('expAmt').value = btn.dataset.amt || '0';
+  document.getElementById('expMethod').value = btn.dataset.method || 'TRANSFER';
+  document.getElementById('expRef').value = btn.dataset.ref || '';
+  document.getElementById('expNotes').value = btn.dataset.notes || '';
+  document.getElementById('expModalTitle').textContent = 'Edit Biaya Operasional';
+  document.getElementById('expSubmitBtn').textContent = 'Update Biaya';
+  document.getElementById('expModal').classList.add('open');
+}
+function closeExpModal() {
+  document.getElementById('expModal').classList.remove('open');
+}
+if (new URLSearchParams(location.search).get('action') === 'new') openNewExpModal();
+</script>
+{% endblock %}

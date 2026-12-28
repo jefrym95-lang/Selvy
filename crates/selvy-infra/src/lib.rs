@@ -5,6 +5,7 @@ pub mod gsheets_sync;
 pub mod importer;
 pub mod pdf;
 pub mod repo_dashboard;
+pub mod repo_expenses;
 pub mod repo_master;
 pub mod repo_orders;
 pub mod repo_purchases;
@@ -23,6 +24,7 @@ pub use importer::{
 };
 pub use pdf::{generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf};
 pub use repo_dashboard::DashboardRepo;
+pub use repo_expenses::ExpenseRepo;
 pub use repo_master::{
     AuditRepo, CustomerPriceRepo, CustomerRepo, ProductRepo, SettingsRepo, SyncLogRepo,
 };

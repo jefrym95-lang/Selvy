@@ -1,7 +1,8 @@
 use chrono::{NaiveDate, Utc};
 use selvy_domain::{
     AgingSummaryRow, SmartBusinessOverview, SmartCollectionItem, SmartCrmCustomer,
-    SmartProductInsight, SmartRecommendation, aging_bucket, compute_margin_percent, format_idr,
+    SmartCustomerProfitability, SmartProductInsight, SmartRecommendation, SmartReorderPrediction,
+    SmartRepeatReminder, aging_bucket, compute_margin_percent, format_idr,
 };
 use sqlx::{Row, SqlitePool};
 
@@ -505,6 +506,147 @@ impl SmartAiRepo {
             });
         }
 
+        // 8. 6-Card Customer Funnel + Repeat Reminders + AI Reorder Predictions + Customer Profitability
+        let cust_stats_rows = sqlx::query(
+            "SELECT c.id, c.name, COALESCE(NULLIF(c.pic_phone, ''), c.phone) AS contact_phone,
+                    COUNT(o.id) AS total_orders,
+                    SUM(CASE WHEN o.status IN ('DRAFT','QUOTATION_SENT') THEN 1 ELSE 0 END) AS open_quotes,
+                    SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN 1 ELSE 0 END) AS po_cnt,
+                    SUM(CASE WHEN o.payment_status = 'PAID' THEN 1 ELSE 0 END) AS paid_cnt,
+                    COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN o.grand_total ELSE 0 END), 0) AS spend,
+                    COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN o.total_profit ELSE 0 END), 0) AS profit,
+                    COALESCE(MIN(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN o.order_date END), '') AS first_po_date,
+                    COALESCE(MAX(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN o.order_date END), '') AS last_po_date,
+                    COALESCE((
+                        SELECT oi.product_name_snapshot
+                        FROM order_items oi
+                        JOIN orders o2 ON o2.id = oi.order_id
+                        WHERE o2.customer_id = c.id AND o2.status != 'CANCELLED'
+                        ORDER BY o2.order_date DESC, oi.line_no ASC
+                        LIMIT 1
+                    ), '') AS last_item_name
+             FROM customers c
+             LEFT JOIN orders o ON o.customer_id = c.id AND o.status != 'CANCELLED'
+             WHERE c.is_active = 1
+             GROUP BY c.id",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let mut funnel_total_customers = 0usize;
+        let mut funnel_leads = 0usize;
+        let mut funnel_prospects = 0usize;
+        let mut funnel_closing_paid = 0usize;
+        let mut funnel_active_90d = 0usize;
+        let mut funnel_dormant_90d = 0usize;
+
+        let mut repeat_reminders: Vec<SmartRepeatReminder> = Vec::new();
+        let mut reorder_predictions: Vec<SmartReorderPrediction> = Vec::new();
+        let mut customer_profitability: Vec<SmartCustomerProfitability> = Vec::new();
+
+        for r in cust_stats_rows {
+            funnel_total_customers += 1;
+            let cid: String = r.get("id");
+            let cname: String = r.get("name");
+            let phone: String = r.get("contact_phone");
+            let total_orders: i64 = r.get("total_orders");
+            let open_quotes: i64 = r.get::<Option<i64>, _>("open_quotes").unwrap_or(0);
+            let po_cnt: i64 = r.get::<Option<i64>, _>("po_cnt").unwrap_or(0);
+            let paid_cnt: i64 = r.get::<Option<i64>, _>("paid_cnt").unwrap_or(0);
+            let spend: i64 = r.get("spend");
+            let profit: i64 = r.get("profit");
+            let first_po: String = r.get("first_po_date");
+            let last_po: String = r.get("last_po_date");
+            let last_item: String = r.get("last_item_name");
+
+            if total_orders == 0 {
+                funnel_leads += 1;
+            }
+            if open_quotes > 0 && po_cnt == 0 {
+                funnel_prospects += 1;
+            }
+            if paid_cnt > 0 {
+                funnel_closing_paid += paid_cnt as usize;
+            }
+
+            let days_since = if last_po.is_empty() {
+                999
+            } else {
+                NaiveDate::parse_from_str(&last_po, "%Y-%m-%d")
+                    .map(|d| (today - d).num_days().max(0))
+                    .unwrap_or(999)
+            };
+
+            if po_cnt > 0 {
+                if days_since <= 90 {
+                    funnel_active_90d += 1;
+                } else {
+                    funnel_dormant_90d += 1;
+                }
+
+                if (30..=180).contains(&days_since) {
+                    repeat_reminders.push(SmartRepeatReminder {
+                        customer_id: cid.clone(),
+                        customer_name: cname.clone(),
+                        contact_phone: phone.clone(),
+                        last_item_name: if last_item.is_empty() {
+                            "Produk sebelumnya".to_string()
+                        } else {
+                            last_item.clone()
+                        },
+                        last_order_date: last_po.clone(),
+                        days_since,
+                    });
+                }
+
+                if po_cnt >= 2 {
+                    let span = match (
+                        NaiveDate::parse_from_str(&first_po, "%Y-%m-%d"),
+                        NaiveDate::parse_from_str(&last_po, "%Y-%m-%d"),
+                    ) {
+                        (Ok(d1), Ok(d2)) => (d2 - d1).num_days().max(15),
+                        _ => 45,
+                    };
+                    let avg_cycle = (span / (po_cnt - 1).max(1)).clamp(14, 180);
+                    reorder_predictions.push(SmartReorderPrediction {
+                        customer_id: cid.clone(),
+                        customer_name: cname.clone(),
+                        contact_phone: phone.clone(),
+                        avg_cycle_days: avg_cycle,
+                        days_since,
+                        is_overdue: days_since > avg_cycle,
+                        last_item_name: last_item.clone(),
+                    });
+                }
+
+                if spend > 0 {
+                    customer_profitability.push(SmartCustomerProfitability {
+                        customer_id: cid,
+                        customer_name: cname,
+                        total_spend: spend,
+                        total_profit: if can_view_profit { profit } else { 0 },
+                        margin_pct: if can_view_profit {
+                            compute_margin_percent(spend, profit)
+                        } else {
+                            0.0
+                        },
+                    });
+                }
+            }
+        }
+
+        repeat_reminders.sort_by_key(|a| std::cmp::Reverse(a.days_since));
+        reorder_predictions.sort_by(|a, b| {
+            b.is_overdue
+                .cmp(&a.is_overdue)
+                .then_with(|| b.days_since.cmp(&a.days_since))
+        });
+        customer_profitability.sort_by(|a, b| {
+            b.total_profit
+                .cmp(&a.total_profit)
+                .then_with(|| b.total_spend.cmp(&a.total_spend))
+        });
+
         Ok(SmartBusinessOverview {
             health_score,
             health_label,
@@ -525,11 +667,20 @@ impl SmartAiRepo {
             churn_risk_count,
             star_product_count,
             low_margin_product_count,
+            funnel_total_customers,
+            funnel_leads,
+            funnel_prospects,
+            funnel_closing_paid,
+            funnel_active_90d,
+            funnel_dormant_90d,
             recommendations,
             crm_customers,
             product_insights,
             hot_prospects,
             collection_queue,
+            repeat_reminders,
+            reorder_predictions,
+            customer_profitability,
         })
     }
 }

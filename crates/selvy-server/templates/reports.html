@@ -1,10 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Buku Besar &amp; Laporan — {{ company.company_name }}{% endblock %}
+{% block title %}Laporan &amp; Buku Besar — {{ company.company_name }}{% endblock %}
 {% block content %}
 <div class="topbar">
   <div>
     <h1>
-      {% if mode == "profit_loss" %}Buku Besar Laba Rugi (Profit &amp; Loss)
+      {% if mode == "profit_loss" %}Laporan Laba / Rugi (Profit &amp; Loss)
+      {% else if mode == "buy_sell" %}Laporan Pembelian &amp; Penjualan
+      {% else if mode == "tax" %}Laporan Pajak (PPN Keluaran &amp; Masukan)
+      {% else if mode == "contact_ledger" %}Laporan &amp; Buku Besar Pemasok / Pelanggan
+      {% else if mode == "stock" %}Laporan Stok &amp; Nilai Katalog
+      {% else if mode == "top_products" %}Laporan Produk Terlaris
+      {% else if mode == "item_report" %}Laporan Riwayat Item
+      {% else if mode == "purchase_items" %}Laporan Pembelian Produk
+      {% else if mode == "sell_items" %}Laporan Penjualan Produk
+      {% else if mode == "purchase_payments" %}Laporan Pembayaran Pembelian (Kas Keluar)
+      {% else if mode == "sell_payments" %}Laporan Pembayaran Penjualan (Kas Masuk)
+      {% else if mode == "expenses_report" %}Laporan Biaya Operasional
+      {% else if mode == "sales_rep" %}Laporan Sales Representative
+      {% else if mode == "balance_sheet" %}Neraca Ringkas (Balance Sheet)
+      {% else if mode == "trial_balance" %}Neraca Saldo (Trial Balance)
+      {% else if mode == "activity_log" %}Log Aktivitas (Audit Trail)
       {% else if mode == "unpaid" %}Buku Besar Piutang Usaha (AR)
       {% else if mode == "payables" %}Buku Besar Hutang Usaha (AP)
       {% else if mode == "cashflow" %}Buku Besar Kas &amp; Bank (Arus Kas)
@@ -12,150 +27,187 @@
       {% else if mode == "prospect" %}Jurnal Semua Prospek &amp; Penawaran
       {% else %}Jurnal Penjualan (Sudah PO){% endif %}
     </h1>
-    <div class="subtitle">Pilih sub-menu Buku Besar di bawah atau dari sidebar untuk melihat laporan keuangan &amp; mutasi transaksi.</div>
+    <div class="subtitle">Pilih jenis laporan atau sub-menu Buku Besar dari sidebar atau tab cepat di bawah.</div>
   </div>
-  {% if mode == "po" || mode == "prospect" || mode == "unpaid" %}
-  <a href="/reports/export.xlsx?mode={{ mode }}&date_from={{ date_from }}&date_to={{ date_to }}&customer_id={{ customer_id }}" class="btn">Download Excel (.xlsx)</a>
-  {% endif %}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if mode == "po" || mode == "prospect" || mode == "unpaid" %}
+    <a href="/reports/export.xlsx?mode={{ mode }}&date_from={{ date_from }}&date_to={{ date_to }}&customer_id={{ customer_id }}" class="btn btn-pill">Download Excel (.xlsx)</a>
+    {% else %}
+    <button type="button" class="btn btn-pill" onclick="dtExportExcel('repTable', 'laporan-{{ mode }}')">Download Excel</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="dtPrintA4('repTable', 'Laporan {{ mode }}')">Print A4 (Hitam)</button>
+  </div>
 </div>
 
-<div class="tabs">
-  <a class="tab {% if mode == "po" %}active{% endif %}" href="/reports?mode=po&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Jurnal Penjualan (PO)</a>
-  <a class="tab {% if mode == "profit_loss" %}active{% endif %}" href="/reports?mode=profit_loss&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Laba Rugi</a>
-  <a class="tab {% if mode == "unpaid" %}active{% endif %}" href="/reports?mode=unpaid&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Piutang (AR)</a>
-  <a class="tab {% if mode == "payables" %}active{% endif %}" href="/reports?mode=payables&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Hutang (AP)</a>
-  <a class="tab {% if mode == "cashflow" %}active{% endif %}" href="/reports?mode=cashflow&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Kas &amp; Bank</a>
-  <a class="tab {% if mode == "purchases" %}active{% endif %}" href="/reports?mode=purchases&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Pembelian</a>
-  <a class="tab {% if mode == "prospect" %}active{% endif %}" href="/reports?mode=prospect&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Semua Prospek</a>
-</div>
-
-<div class="card">
-  <form method="get" action="/reports" id="repFilterForm">
-    <input type="hidden" name="page" value="1">
-    <input type="hidden" name="mode" value="{{ mode }}">
-    <div class="form-row">
-      <div>
-        <label>Customer (untuk Penjualan / Piutang)</label>
-        <select name="customer_id">
-          <option value="">Semua Customer</option>
-          {% for c in customers %}
-          <option value="{{ c.id }}" {% if c.id == customer_id %}selected{% endif %}>{{ c.code }} — {{ c.name }}</option>
-          {% endfor %}
-        </select>
+<div class="filter-box" id="repFilterBox">
+  <div class="filter-head" onclick="document.getElementById('repFilterBox').classList.toggle('collapsed')">
+    <span>▾ Filters &amp; Periode Laporan</span>
+    <span class="muted" style="font-size:12px;">Klik untuk buka/tutup</span>
+  </div>
+  <div class="filter-body">
+    <form method="get" action="/reports" id="repFilterForm" style="padding-top:10px;">
+      <input type="hidden" name="page" value="1">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      <div class="form-row">
+        <div>
+          <label>Customer</label>
+          <select name="customer_id">
+            <option value="">Semua Customer</option>
+            {% for c in customers %}
+            <option value="{{ c.id }}" {% if c.id == customer_id %}selected{% endif %}>{{ c.code }} — {{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label>Supplier</label>
+          <select name="supplier_id">
+            <option value="">Semua Supplier</option>
+            {% for s in suppliers %}
+            <option value="{{ s.id }}" {% if s.id == supplier_id %}selected{% endif %}>{{ s.code }} — {{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label>Periode Cepat</label>
+          <select name="preset" id="repPreset" onchange="if(this.value!=='custom'){document.getElementById('repDf').value='';document.getElementById('repDt').value='';document.getElementById('repFilterForm').submit();}">
+            <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
+            <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
+            <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
+            <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
+            <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
+            <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
+          </select>
+        </div>
+        <div><label>Tanggal Awal</label><input type="date" name="date_from" id="repDf" value="{{ date_from }}" onchange="document.getElementById('repPreset').value='custom'"></div>
+        <div><label>Tanggal Akhir</label><input type="date" name="date_to" id="repDt" value="{{ date_to }}" onchange="document.getElementById('repPreset').value='custom'"></div>
+        <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Tampilkan</button></div>
       </div>
-      <div>
-        <label>Periode Cepat</label>
-        <select name="preset" id="repPreset" onchange="if(this.value!=='custom'){document.getElementById('repDf').value='';document.getElementById('repDt').value='';document.getElementById('repFilterForm').submit();}">
-          <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
-          <option value="prev_month" {% if preset == "prev_month" %}selected{% endif %}>Bulan Sebelumnya</option>
-          <option value="this_year" {% if preset == "this_year" %}selected{% endif %}>Tahun Ini</option>
-          <option value="prev_year" {% if preset == "prev_year" %}selected{% endif %}>Tahun Sebelumnya</option>
-          <option value="all_time" {% if preset == "all_time" %}selected{% endif %}>Sepanjang Waktu</option>
-          <option value="custom" {% if preset == "custom" %}selected{% endif %}>Rentang Custom</option>
-        </select>
-      </div>
-      <div><label>Tanggal Awal</label><input type="date" name="date_from" id="repDf" value="{{ date_from }}" onchange="document.getElementById('repPreset').value='custom'"></div>
-      <div><label>Tanggal Akhir</label><input type="date" name="date_to" id="repDt" value="{{ date_to }}" onchange="document.getElementById('repPreset').value='custom'"></div>
-      <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center;">Tampilkan</button></div>
-    </div>
-    <div class="table-toolbar" style="margin-top:10px;margin-bottom:0;">
-      <div class="entries-ctrl">
-        <span>Tampilkan</span>
-        <select name="per_page" onchange="document.getElementById('repFilterForm').submit()">
-          <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
-          <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
-          <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
-          <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
-        </select>
-        <span>data</span>
-      </div>
-    </div>
-  </form>
+    </form>
+  </div>
 </div>
 
 {% if mode == "profit_loss" %}
-<div class="grid grid-4" style="margin-bottom:18px;">
+<div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">
-    <div class="kpi-label">Pendapatan Penjualan (PO)</div>
+    <div class="kpi-label">Pendapatan (PO)</div>
     <div class="kpi-val">{{ total_revenue|idr }}</div>
-    <div class="kpi-sub">{{ total_tx }} transaksi PO</div>
+    <div class="kpi-sub">{{ total_tx }} transaksi</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Total HPP / Modal (COGS)</div>
+    <div class="kpi-label">HPP / Modal (COGS)</div>
     <div class="kpi-val" style="color:var(--warn);">{{ total_cogs|idr }}</div>
-    <div class="kpi-sub">Pembelian Supplier: {{ total_purchases_amt|idr }}</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Laba Kotor (Gross Profit)</div>
+    <div class="kpi-label">Laba Kotor (Gross)</div>
     <div class="kpi-val" style="color:var(--ok);">{{ total_profit|idr }}</div>
     <div class="kpi-sub">Margin: {{ margin_pct|pct }}</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Piutang Belum Tertagih</div>
-    <div class="kpi-val" style="color:var(--danger);">{{ total_unpaid|idr }}</div>
+    <div class="kpi-label">Biaya Operasional</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ total_expenses|idr }}</div>
   </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Laba Bersih (Net)</div>
+    <div class="kpi-val" style="color:var(--primary);">{{ net_profit|idr }}</div>
+  </div>
+</div>
+{% else if mode == "buy_sell" %}
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="kpi-card"><div class="kpi-label">Total Penjualan (PO)</div><div class="kpi-val" style="color:var(--ok);">{{ total_revenue|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Pembelian</div><div class="kpi-val" style="color:var(--warn);">{{ total_purchases_amt|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Biaya Operasional</div><div class="kpi-val" style="color:var(--danger);">{{ total_expenses|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Selisih Jual − Beli</div><div class="kpi-val" style="color:var(--primary);">{{ (total_revenue - total_purchases_amt)|idr }}</div></div>
+</div>
+{% else if mode == "tax" %}
+<div class="grid grid-3" style="margin-bottom:18px;">
+  <div class="kpi-card"><div class="kpi-label">PPN Keluaran (Penjualan)</div><div class="kpi-val">{{ tax_out|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">PPN Masukan (Pembelian)</div><div class="kpi-val">{{ tax_in|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">PPN Kurang / (Lebih) Bayar</div><div class="kpi-val" style="color:var(--primary);">{{ (tax_out - tax_in)|idr }}</div></div>
 </div>
 {% else if mode == "cashflow" %}
 <div class="grid grid-3" style="margin-bottom:18px;">
-  <div class="kpi-card">
-    <div class="kpi-label">Total Kas Masuk (Pelanggan)</div>
-    <div class="kpi-val" style="color:var(--ok);">{{ cash_in|idr }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Total Kas Keluar (Supplier)</div>
-    <div class="kpi-val" style="color:var(--danger);">{{ cash_out|idr }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Arus Kas Bersih (Net Cashflow)</div>
-    <div class="kpi-val" style="color:var(--primary);">{{ cash_net|idr }}</div>
-  </div>
+  <div class="kpi-card"><div class="kpi-label">Total Kas Masuk</div><div class="kpi-val" style="color:var(--ok);">{{ cash_in|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Kas Keluar (Supplier + Biaya)</div><div class="kpi-val" style="color:var(--danger);">{{ cash_out|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Arus Kas Bersih</div><div class="kpi-val" style="color:var(--primary);">{{ cash_net|idr }}</div></div>
 </div>
 {% else if mode == "payables" || mode == "purchases" %}
 <div class="grid grid-3" style="margin-bottom:18px;">
-  <div class="kpi-card">
-    <div class="kpi-label">Jumlah Transaksi Pembelian</div>
-    <div class="kpi-val">{{ total_tx }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Total Nilai Pembelian</div>
-    <div class="kpi-val">{{ total_purchases_amt|idr }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Sisa Hutang Supplier (AP)</div>
-    <div class="kpi-val" style="color:var(--danger);">{{ total_payables_unpaid|idr }}</div>
-  </div>
+  <div class="kpi-card"><div class="kpi-label">Transaksi Pembelian</div><div class="kpi-val">{{ total_tx }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Nilai Pembelian</div><div class="kpi-val">{{ total_purchases_amt|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Sisa Hutang Supplier (AP)</div><div class="kpi-val" style="color:var(--danger);">{{ total_payables_unpaid|idr }}</div></div>
 </div>
-{% else %}
+{% else if generic_headers.is_empty() %}
 <div class="grid grid-3" style="margin-bottom:18px;">
-  <div class="kpi-card">
-    <div class="kpi-label">Jumlah Order</div>
-    <div class="kpi-val">{{ total_tx }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Total Nilai Order</div>
-    <div class="kpi-val">{{ total_revenue|idr }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Belum Bayar (Sisa)</div>
-    <div class="kpi-val" style="color:var(--danger);">{{ total_unpaid|idr }}</div>
-  </div>
+  <div class="kpi-card"><div class="kpi-label">Jumlah Order</div><div class="kpi-val">{{ total_tx }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Nilai Order</div><div class="kpi-val">{{ total_revenue|idr }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Belum Bayar (Sisa)</div><div class="kpi-val" style="color:var(--danger);">{{ total_unpaid|idr }}</div></div>
 </div>
 {% endif %}
 
 <div class="card">
-  {% if mode == "cashflow" %}
+  <div class="table-toolbar">
+    <div class="entries-ctrl">
+      <span>Tampilkan</span>
+      <select onchange="location.href='/reports?mode={{ mode }}&customer_id={{ customer_id }}&supplier_id={{ supplier_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page='+this.value+'&page=1'">
+        <option value="25" {% if pager.per_page == "25" %}selected{% endif %}>25</option>
+        <option value="50" {% if pager.per_page == "50" %}selected{% endif %}>50</option>
+        <option value="100" {% if pager.per_page == "100" %}selected{% endif %}>100</option>
+        <option value="all" {% if pager.per_page == "all" %}selected{% endif %}>Semua</option>
+      </select>
+      <span>data</span>
+    </div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('repTable','laporan-{{ mode }}')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('repTable','laporan-{{ mode }}')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('repTable','Laporan {{ mode }}')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('repTable', this)">Column Visibility</button>
+    </div>
+  </div>
+
+  {% if !generic_headers.is_empty() %}
   <div class="table-wrap">
-    <table>
+    <table id="repTable">
       <thead>
         <tr>
-          <th>Tanggal</th>
-          <th>Arus</th>
-          <th>No. Dokumen</th>
-          <th>Pihak Terkait</th>
-          <th>Metode &amp; Ref</th>
-          <th class="num">Masuk (Debit)</th>
-          <th class="num">Keluar (Kredit)</th>
+          {% for h in generic_headers %}
+          <th>{{ h }}</th>
+          {% endfor %}
         </tr>
+      </thead>
+      <tbody>
+        {% if generic_rows.is_empty() %}
+        <tr><td colspan="{{ generic_headers.len() }}" class="muted" style="text-align:center;padding:20px;">Belum ada data pada periode ini.</td></tr>
+        {% else %}
+        {% for row in generic_rows %}
+        <tr>
+          {% for c in row.cells %}
+          <td class="{% if c.is_num %}num{% endif %}">
+            {% match c.href %}
+              {% when Some with (u) %}<a href="{{ u }}"><strong>{{ c.text }}</strong></a>
+              {% when None %}{{ c.text }}
+            {% endmatch %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+      {% if !generic_totals.is_empty() %}
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:800;">
+          {% for c in generic_totals %}
+          <td class="{% if c.is_num %}num{% endif %}">{{ c.text }}</td>
+          {% endfor %}
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% else if mode == "cashflow" %}
+  <div class="table-wrap">
+    <table id="repTable">
+      <thead>
+        <tr><th>Tanggal</th><th>Arus</th><th>No. Dokumen</th><th>Pihak Terkait</th><th>Metode &amp; Ref</th><th class="num">Masuk (Debit)</th><th class="num">Keluar (Kredit)</th></tr>
       </thead>
       <tbody>
         {% if cash_entries.is_empty() %}
@@ -164,10 +216,7 @@
         {% for ce in cash_entries %}
         <tr>
           <td>{{ ce.tx_date }}</td>
-          <td>
-            {% if ce.direction == "IN" %}<span class="badge b-ok">Kas Masuk</span>
-            {% else %}<span class="badge b-cancel">Kas Keluar</span>{% endif %}
-          </td>
+          <td>{% if ce.direction == "IN" %}<span class="badge b-ok">Kas Masuk</span>{% else %}<span class="badge b-cancel">Kas Keluar</span>{% endif %}</td>
           <td><a href="{{ ce.link_url }}"><strong>{{ ce.doc_no }}</strong></a></td>
           <td>{{ ce.party_name }}</td>
           <td class="muted">{{ ce.method_ref }}</td>
@@ -177,22 +226,20 @@
         {% endfor %}
         {% endif %}
       </tbody>
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:800;">
+          <td colspan="5">TOTAL ARUS KAS PERIODE INI</td>
+          <td class="num" style="color:var(--ok);">{{ cash_in|idr }}</td>
+          <td class="num" style="color:var(--danger);">{{ cash_out|idr }}</td>
+        </tr>
+      </tfoot>
     </table>
   </div>
   {% else if mode == "payables" || mode == "purchases" %}
   <div class="table-wrap">
-    <table>
+    <table id="repTable">
       <thead>
-        <tr>
-          <th>Tanggal</th>
-          <th>No. Pembelian</th>
-          <th>Supplier</th>
-          <th>Status</th>
-          <th>Bayar</th>
-          <th class="num">Total</th>
-          <th class="num">Sudah Dibayar</th>
-          <th class="num">Sisa Hutang</th>
-        </tr>
+        <tr><th>Tanggal</th><th>No. Pembelian</th><th>Supplier</th><th>Status</th><th>Bayar</th><th class="num">Total</th><th class="num">Sudah Dibayar</th><th class="num">Sisa Hutang</th></tr>
       </thead>
       <tbody>
         {% if purchases.is_empty() %}
@@ -212,22 +259,21 @@
         {% endfor %}
         {% endif %}
       </tbody>
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:800;">
+          <td colspan="5">TOTAL PEMBELIAN</td>
+          <td class="num">{{ total_purchases_amt|idr }}</td>
+          <td class="num">-</td>
+          <td class="num" style="color:var(--danger);">{{ total_payables_unpaid|idr }}</td>
+        </tr>
+      </tfoot>
     </table>
   </div>
   {% else %}
   <div class="table-wrap">
-    <table>
+    <table id="repTable">
       <thead>
-        <tr>
-          <th>Tanggal</th>
-          <th>No Dokumen</th>
-          <th>Customer</th>
-          <th>Status</th>
-          <th>Bayar</th>
-          <th class="num">Grand Total</th>
-          <th class="num">Sisa</th>
-          {% if can_view_profit %}<th class="num">Profit</th>{% endif %}
-        </tr>
+        <tr><th>Tanggal</th><th>No Dokumen</th><th>Customer</th><th>Status</th><th>Bayar</th><th class="num">Grand Total</th><th class="num">Sisa</th>{% if can_view_profit %}<th class="num">Profit</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for o in orders %}
@@ -243,15 +289,24 @@
         </tr>
         {% endfor %}
       </tbody>
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:800;">
+          <td colspan="5">TOTAL</td>
+          <td class="num">{{ total_revenue|idr }}</td>
+          <td class="num" style="color:var(--danger);">{{ total_unpaid|idr }}</td>
+          {% if can_view_profit %}<td class="num" style="color:var(--ok);">{{ total_profit|idr }}</td>{% endif %}
+        </tr>
+      </tfoot>
     </table>
   </div>
   {% endif %}
+
   <div class="pager-bar">
     <div>Menampilkan <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> dari <strong>{{ pager.total_items }}</strong> data</div>
     <div class="pager-btns">
-      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/reports?mode={{ mode }}&customer_id={{ customer_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
+      <a class="pager-btn {% if !pager.has_prev %}disabled{% endif %}" href="/reports?mode={{ mode }}&customer_id={{ customer_id }}&supplier_id={{ supplier_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.prev_page }}">&laquo; Sebelumnya</a>
       <span style="padding:0 6px;">Hal <strong>{{ pager.page }}</strong> / {{ pager.total_pages }}</span>
-      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/reports?mode={{ mode }}&customer_id={{ customer_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
+      <a class="pager-btn {% if !pager.has_next %}disabled{% endif %}" href="/reports?mode={{ mode }}&customer_id={{ customer_id }}&supplier_id={{ supplier_id }}&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}&page={{ pager.next_page }}">Berikutnya &raquo;</a>
     </div>
   </div>
 </div>

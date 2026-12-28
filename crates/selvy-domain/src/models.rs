@@ -505,6 +505,36 @@ pub struct SmartCollectionItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartRepeatReminder {
+    pub customer_id: String,
+    pub customer_name: String,
+    pub contact_phone: String,
+    pub last_item_name: String,
+    pub last_order_date: String,
+    pub days_since: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartReorderPrediction {
+    pub customer_id: String,
+    pub customer_name: String,
+    pub contact_phone: String,
+    pub avg_cycle_days: i64,
+    pub days_since: i64,
+    pub is_overdue: bool,
+    pub last_item_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartCustomerProfitability {
+    pub customer_id: String,
+    pub customer_name: String,
+    pub total_spend: i64,
+    pub total_profit: i64,
+    pub margin_pct: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SmartBusinessOverview {
     pub health_score: i32,
     pub health_label: String,
@@ -525,11 +555,51 @@ pub struct SmartBusinessOverview {
     pub churn_risk_count: usize,
     pub star_product_count: usize,
     pub low_margin_product_count: usize,
+    // 6-card Customer Funnel KPIs
+    pub funnel_total_customers: usize,
+    pub funnel_leads: usize,
+    pub funnel_prospects: usize,
+    pub funnel_closing_paid: usize,
+    pub funnel_active_90d: usize,
+    pub funnel_dormant_90d: usize,
     pub recommendations: Vec<SmartRecommendation>,
     pub crm_customers: Vec<SmartCrmCustomer>,
     pub product_insights: Vec<SmartProductInsight>,
     pub hot_prospects: Vec<AgingSummaryRow>,
     pub collection_queue: Vec<SmartCollectionItem>,
+    pub repeat_reminders: Vec<SmartRepeatReminder>,
+    pub reorder_predictions: Vec<SmartReorderPrediction>,
+    pub customer_profitability: Vec<SmartCustomerProfitability>,
+}
+
+// ==================== BIAYA OPERASIONAL / EXPENSES ====================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Expense {
+    pub id: String,
+    pub expense_no: String,
+    pub expense_date: String,
+    pub category: String,
+    pub description: String,
+    pub amount: i64,
+    pub payment_method: String,
+    pub reference_no: String,
+    pub notes: String,
+    pub created_by: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateExpenseInput {
+    pub id: Option<String>,
+    pub expense_date: String,
+    pub category: String,
+    pub description: String,
+    pub amount: i64,
+    pub payment_method: String,
+    pub reference_no: String,
+    pub notes: String,
 }
 
 // ==================== PURCHASING / PEMBELIAN BARANG ====================
