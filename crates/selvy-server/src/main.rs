@@ -125,6 +125,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/smart-ai", get(handlers::smart_ai_page))
         .route("/account/password", post(handlers::account_change_password))
         .route("/docs", get(handlers::docs_page))
+        .route("/assets/tutorials/{file}", get(handlers::tutorial_asset))
         // REST JSON API v1
         .route("/api/v1/dashboard", get(handlers::api_dashboard))
         .route("/api/v1/orders", get(handlers::api_orders))

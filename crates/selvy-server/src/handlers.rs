@@ -2953,3 +2953,74 @@ pub async fn api_customer_recap(
     }))
     .into_response()
 }
+
+pub async fn tutorial_asset(
+    AuthUser(_user): AuthUser,
+    headers: axum::http::HeaderMap,
+    Path(file): Path<String>,
+) -> Response {
+    if file.is_empty()
+        || file.contains("..")
+        || file.contains('/')
+        || file.contains('\\')
+        || !file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return (StatusCode::BAD_REQUEST, "Nama file tidak valid").into_response();
+    }
+
+    let content_type = if file.ends_with(".mp4") {
+        "video/mp4"
+    } else if file.ends_with(".vtt") {
+        "text/vtt; charset=utf-8"
+    } else {
+        return (StatusCode::NOT_FOUND, "Tipe file tidak didukung").into_response();
+    };
+
+    let path = std::path::Path::new("assets/tutorials").join(&file);
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return (StatusCode::NOT_FOUND, "Video tutorial tidak ditemukan").into_response();
+    };
+    let total = bytes.len();
+
+    if let Some(range_hdr) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
+        && let Some(spec) = range_hdr.strip_prefix("bytes=")
+        && let Some((s_str, e_str)) = spec.split_once('-')
+        && let Ok(start) = s_str.trim().parse::<usize>()
+        && start < total
+    {
+        let end = e_str
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .map(|e| e.min(total - 1))
+            .unwrap_or(total - 1);
+        if end >= start {
+            let slice = bytes[start..=end].to_vec();
+            let content_range = format!("bytes {}-{}/{}", start, end, total);
+            return (
+                StatusCode::PARTIAL_CONTENT,
+                [
+                    (header::CONTENT_TYPE, content_type.to_string()),
+                    (header::ACCEPT_RANGES, "bytes".to_string()),
+                    (header::CONTENT_RANGE, content_range),
+                    (header::CONTENT_LENGTH, slice.len().to_string()),
+                ],
+                slice,
+            )
+                .into_response();
+        }
+    }
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type.to_string()),
+            (header::ACCEPT_RANGES, "bytes".to_string()),
+            (header::CONTENT_LENGTH, total.to_string()),
+        ],
+        bytes,
+    )
+        .into_response()
+}

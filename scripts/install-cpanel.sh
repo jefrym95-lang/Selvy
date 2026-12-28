@@ -84,6 +84,7 @@ DirectoryIndex index.php
 </FilesMatch>
 
 RewriteEngine On
+RewriteRule ^assets/tutorials/ - [L]
 RewriteRule ^index\.php$ - [L]
 RewriteRule ^ index.php [L]
 EOF

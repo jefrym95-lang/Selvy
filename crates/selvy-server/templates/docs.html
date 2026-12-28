@@ -14,12 +14,59 @@
 <div class="card" style="padding:14px 18px;">
   <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;">Daftar Isi Cepat</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a class="tab active" href="#bab-video">▶ Video Tutorial Interaktif</a>
     <a class="tab" href="#bab-alur">1. Alur Kerja B2B</a>
     <a class="tab" href="#bab-harga">2. Harga Khusus per Customer</a>
     <a class="tab" href="#bab-order">3. Penawaran, PO &amp; Cetak A4</a>
     <a class="tab" href="#bab-bayar">4. Surat Jalan &amp; Pembayaran</a>
     <a class="tab" href="#bab-settings">5. Pengaturan &amp; Tema Warna</a>
     <a class="tab" href="#bab-role">6. Role &amp; Hak Akses (RBAC)</a>
+  </div>
+</div>
+
+<div class="card" id="bab-video" style="border-left:4px solid var(--primary);">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+    <div>
+      <h2 style="margin:0 0 4px;">Video Tutorial Panduan Langsung (Dengan Animasi Kursor &amp; Suara Indonesia)</h2>
+      <div class="muted" style="font-size:12.5px;">Tonton simulasi langsung navigasi dan tombol yang diklik pada aplikasi {{ company.company_name }}. Dilengkapi narasi suara Bahasa Indonesia dan subtitle otomatis.</div>
+    </div>
+  </div>
+  <div class="grid grid-3">
+    <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-subtle);display:flex;flex-direction:column;">
+      <video controls playsinline preload="metadata" style="width:100%;aspect-ratio:16/9;background:#0f172a;display:block;">
+        <source src="/assets/tutorials/tutorial-1-order-b2b.mp4" type="video/mp4">
+        <track kind="subtitles" src="/assets/tutorials/tutorial-1-order-b2b.vtt" srclang="id" label="Bahasa Indonesia" default>
+      </video>
+      <div style="padding:12px 14px;">
+        <div class="badge b-sent" style="margin-bottom:6px;">Video 1 • Alur Penawaran &amp; ACC</div>
+        <h3 style="margin:0 0 4px;">Buat Penawaran, ACC Owner &amp; Kirim WA Link Publik</h3>
+        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan langkah login, pencarian item dengan harga khusus/termahal, tombol ACC Owner, serta kirim WA beserta link publik &amp; nomor cadangan.</p>
+      </div>
+    </div>
+
+    <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-subtle);display:flex;flex-direction:column;">
+      <video controls playsinline preload="metadata" style="width:100%;aspect-ratio:16/9;background:#0f172a;display:block;">
+        <source src="/assets/tutorials/tutorial-2-po-do-invoice.mp4" type="video/mp4">
+        <track kind="subtitles" src="/assets/tutorials/tutorial-2-po-do-invoice.vtt" srclang="id" label="Bahasa Indonesia" default>
+      </video>
+      <div style="padding:12px 14px;">
+        <div class="badge b-po" style="margin-bottom:6px;">Video 2 • PO, Surat Jalan &amp; Invoice</div>
+        <h3 style="margin:0 0 4px;">Input PO, Tarik Data Surat Jalan (DO) &amp; Pelunasan</h3>
+        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan input nomor PO, sub-navigasi Surat Jalan &amp; Invoice, tarik data otomatis order ter-ACC, catat bayar, dan cetak A4 berlogo.</p>
+      </div>
+    </div>
+
+    <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-subtle);display:flex;flex-direction:column;">
+      <video controls playsinline preload="metadata" style="width:100%;aspect-ratio:16/9;background:#0f172a;display:block;">
+        <source src="/assets/tutorials/tutorial-3-crm-ai-settings.mp4" type="video/mp4">
+        <track kind="subtitles" src="/assets/tutorials/tutorial-3-crm-ai-settings.vtt" srclang="id" label="Bahasa Indonesia" default>
+      </video>
+      <div style="padding:12px 14px;">
+        <div class="badge b-paid" style="margin-bottom:6px;">Video 3 • Bulk WA, AI &amp; Pengaturan</div>
+        <h3 style="margin:0 0 4px;">Rekap Bulk WA, Smart Bisnis AI &amp; Pengaturan Global</h3>
+        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan kirim rekapan bulk WA per customer, follow-up otomatis di Smart Bisnis AI, What-If Simulator, ubah tema warna, dan ganti password.</p>
+      </div>
+    </div>
   </div>
 </div>
 
