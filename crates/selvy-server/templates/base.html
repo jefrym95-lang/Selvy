@@ -112,7 +112,8 @@
       display: inline-flex; align-items: center; justify-content: center;
     }
     .hdr-popover {
-      position: absolute; top: 44px; right: 0; width: 290px; background: #ffffff; color: var(--text);
+      position: absolute; top: 44px; right: 0; width: 290px; max-width: calc(100vw - 24px);
+      background: #ffffff; color: var(--text);
       border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md);
       padding: 10px; z-index: 90; display: none;
     }
@@ -217,9 +218,9 @@
       color: #0369a1; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
     }
     .row-menu {
-      display: none; position: absolute; right: 0; top: 32px; min-width: 175px;
+      display: none; position: fixed; min-width: 195px; max-width: calc(100vw - 16px);
       background: #fff; border: 1px solid var(--border); border-radius: 9px;
-      box-shadow: var(--shadow-md); z-index: 80; padding: 4px; text-align: left;
+      box-shadow: var(--shadow-md); z-index: 250; padding: 5px; text-align: left;
     }
     .row-menu.open { display: block; }
     .row-menu a, .row-menu button {
@@ -502,6 +503,7 @@
     @media (hover: none), (max-width: 960px) {
       input, select, textarea { font-size: 16px; }
     }
+    .show-sm { display: none; }
     @media (max-width: 960px) {
       .top-brand { width: auto; max-width: 195px; border-right: none; }
       .sidebar { position: fixed; left: 0; top: 54px; bottom: 0; height: calc(100vh - 54px); transform: translateX(-100%); }
@@ -515,8 +517,11 @@
       .settings-nav { position: static; flex-direction: row; overflow-x: auto; white-space: nowrap; }
       .settings-nav a { flex-shrink: 0; }
       .hide-sm { display: none; }
+      .show-sm { display: inline; }
     }
     @media (max-width: 560px) {
+      .top-brand { max-width: 145px; padding: 0 8px; }
+      .top-right-ctrl { gap: 4px; }
       .grid-5, .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .topbar { flex-direction: column; align-items: stretch; }
       .card { padding: 14px; }
@@ -605,7 +610,7 @@
     <div style="position:relative;">
       <button type="button" class="hdr-btn" onclick="toggleHdrPop('profilePop', event)">
         <span class="hide-sm">{{ user.full_name }}</span>
-        <span class="show-sm" style="display:none;">{{ user.full_name.chars().next().unwrap_or('A') }}</span>
+        <span class="show-sm">{{ user.full_name.chars().next().unwrap_or('A') }}</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
       </button>
       <div class="hdr-popover" id="profilePop" style="width:220px;">
@@ -898,7 +903,23 @@ function toggleRowMenu(btn, ev) {
   document.querySelectorAll('.row-menu.open').forEach(function(m) {
     if (m !== menu) m.classList.remove('open');
   });
-  if (menu) menu.classList.toggle('open');
+  if (!menu) return;
+  const wasOpen = menu.classList.contains('open');
+  if (wasOpen) {
+    menu.classList.remove('open');
+    return;
+  }
+  menu.classList.add('open');
+  const rect = btn.getBoundingClientRect();
+  const mw = menu.offsetWidth || 195;
+  const mh = menu.offsetHeight || 140;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - mw - 8));
+  let top = rect.bottom + 4;
+  if (top + mh > window.innerHeight - 8 && rect.top > mh + 8) {
+    top = rect.top - mh - 4;
+  }
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
 }
 function evalQuickCalc() {
   const raw = (document.getElementById('quickCalcDisp')?.value || '').replace(/[^0-9+\-*/(). ]/g, '');
@@ -1041,11 +1062,15 @@ document.addEventListener('click', function(e) {
     document.querySelectorAll('[id^="colVisPop_"]').forEach(p => p.remove());
   }
 });
+document.addEventListener('scroll', function() {
+  document.querySelectorAll('.row-menu.open').forEach(m => m.classList.remove('open'));
+}, true);
 document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
     toggleSidebar(true);
     closeWaComposer();
     document.querySelectorAll('.hdr-popover').forEach(p => p.classList.remove('open'));
+    document.querySelectorAll('.row-menu.open').forEach(m => m.classList.remove('open'));
     document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
   }
 });
