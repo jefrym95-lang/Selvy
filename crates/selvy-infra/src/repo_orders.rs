@@ -8,7 +8,8 @@ use selvy_domain::{
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
-use crate::repo_master::{AuditRepo, CustomerRepo, SettingsRepo, normalize_unit};
+use crate::importer::{canonical_product_key, clean_product_display_name};
+use crate::repo_master::{AuditRepo, CustomerRepo, ProductRepo, SettingsRepo, normalize_unit};
 
 #[derive(Debug, Default, Clone)]
 pub struct OrderFilter {
@@ -59,11 +60,23 @@ impl OrderRepo {
         let order_date = NaiveDate::parse_from_str(input.order_date.trim(), "%Y-%m-%d")
             .context("Format tanggal order harus YYYY-MM-DD")?;
 
-        let mut subtotal = 0i64;
-        let mut total_cogs = 0i64;
-        let mut computed_items = Vec::with_capacity(input.items.len());
-        for (idx, item) in input.items.into_iter().enumerate() {
-            if item.product_name.trim().is_empty() {
+        let existing_products = ProductRepo::list(pool, None, 50_000)
+            .await
+            .unwrap_or_default();
+        let mut prod_by_key: std::collections::HashMap<String, (String, String)> =
+            existing_products
+                .into_iter()
+                .map(|p| (canonical_product_key(&p.name), (p.id, p.name)))
+                .collect();
+
+        let mut normalized_items: Vec<selvy_domain::CreateOrderItemInput> =
+            Vec::with_capacity(input.items.len());
+        let mut line_key_idx: std::collections::HashMap<(String, String, i64, String), usize> =
+            std::collections::HashMap::new();
+
+        for (idx, mut item) in input.items.into_iter().enumerate() {
+            let clean_name = clean_product_display_name(&item.product_name);
+            if clean_name.is_empty() {
                 return Err(anyhow!(
                     "Nama barang pada baris {} tidak boleh kosong",
                     idx + 1
@@ -72,6 +85,58 @@ impl OrderRepo {
             if item.qty <= 0.0 {
                 return Err(anyhow!("Qty pada baris {} harus lebih dari 0", idx + 1));
             }
+            let unit = normalize_unit(&item.unit_code);
+            let _ = SettingsRepo::ensure_unit(pool, &unit).await;
+            let key = canonical_product_key(&clean_name);
+
+            let has_pid = item
+                .product_id
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+
+            if !has_pid {
+                if let Some((pid, cname)) = prod_by_key.get(&key) {
+                    item.product_id = Some(pid.clone());
+                    item.product_name = cname.clone();
+                } else {
+                    let created = ProductRepo::upsert(
+                        pool,
+                        None,
+                        None,
+                        &clean_name,
+                        &unit,
+                        item.unit_price.max(0),
+                        item.unit_cost.max(0),
+                    )
+                    .await?;
+                    prod_by_key.insert(key.clone(), (created.id.clone(), created.name.clone()));
+                    item.product_id = Some(created.id);
+                    item.product_name = created.name;
+                }
+            } else {
+                item.product_name = clean_name;
+            }
+            item.unit_code = unit.clone();
+
+            let merge_key = (
+                key,
+                unit,
+                item.unit_price.max(0),
+                item.item_note.trim().to_string(),
+            );
+            if let Some(&pos) = line_key_idx.get(&merge_key) {
+                normalized_items[pos].qty += item.qty;
+            } else {
+                line_key_idx.insert(merge_key, normalized_items.len());
+                normalized_items.push(item);
+            }
+        }
+
+        let mut subtotal = 0i64;
+        let mut total_cogs = 0i64;
+        let mut computed_items = Vec::with_capacity(normalized_items.len());
+        for (idx, item) in normalized_items.into_iter().enumerate() {
             let (line_total, line_cogs, line_profit) =
                 compute_line_amounts(item.qty, item.unit_price.max(0), item.unit_cost.max(0));
             subtotal += line_total;

@@ -209,7 +209,7 @@ function renderDropdown(inp) {
   ).slice(0, 40);
 
   if (comboMatches.length === 0) {
-    dd.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">Tidak ada di master barang — tetap bisa lanjut ketik sebagai <strong>item manual bebas</strong>.</div>`;
+    dd.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--ok);">Item belum ada di Master Barang — <strong>akan otomatis ditambahkan ke Master Barang</strong> saat penawaran disimpan.</div>`;
   } else {
     dd.innerHTML = comboMatches.map((p, idx) => `
       <div class="item-opt${idx === comboActiveIdx ? ' active' : ''}" data-idx="${idx}">

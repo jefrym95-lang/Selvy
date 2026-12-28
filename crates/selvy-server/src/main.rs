@@ -121,6 +121,14 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/sync-sheets",
             post(handlers::trigger_gsheets_sync),
         )
+        .route(
+            "/settings/sync-raw-sheet",
+            post(handlers::trigger_raw_sheet_sync),
+        )
+        .route(
+            "/settings/dedup-products",
+            post(handlers::trigger_dedup_products),
+        )
         // Smart Bisnis AI, Account & Documentation
         .route("/smart-ai", get(handlers::smart_ai_page))
         .route("/account/password", post(handlers::account_change_password))
@@ -197,6 +205,28 @@ async fn main() -> anyhow::Result<()> {
     // Start non-blocking background workers (Google Sheets read-only backup & verified daily SQLite backup)
     spawn_backup_sync_worker(pool.clone());
     spawn_daily_backup_worker(pool.clone());
+
+    if std::env::var("SELVY_AUTO_SYNC_RAW")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+    {
+        let raw_url = std::env::var("SELVY_RAW_SHEET_URL")
+            .unwrap_or_else(|_| selvy_infra::DEFAULT_RAW_SHEET_URL.to_string());
+        let sync_pool = pool.clone();
+        tokio::spawn(async move {
+            match selvy_infra::sync_from_raw_google_sheet(&sync_pool, &raw_url).await {
+                Ok(s) => tracing::info!(
+                    customers = s.customers_imported,
+                    products = s.products_imported,
+                    merged = s.products_merged,
+                    orders = s.orders_imported,
+                    updated = s.orders_updated,
+                    "Auto-sync raw Google Sheet selesai"
+                ),
+                Err(e) => tracing::warn!(error = %e, "Auto-sync raw Google Sheet gagal"),
+            }
+        });
+    }
 
     let app = build_router(AppState {
         pool,

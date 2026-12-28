@@ -3024,3 +3024,93 @@ pub async fn tutorial_asset(
     )
         .into_response()
 }
+
+#[derive(Deserialize, Default)]
+pub struct RawSheetSyncForm {
+    pub raw_sheet_url: Option<String>,
+}
+
+pub async fn trigger_raw_sheet_sync(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(form): Form<RawSheetSyncForm>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin sinkronisasi raw data",
+        )
+            .into_response();
+    }
+    let url = form
+        .raw_sheet_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("SELVY_RAW_SHEET_URL").ok())
+        .unwrap_or_else(|| selvy_infra::DEFAULT_RAW_SHEET_URL.to_string());
+
+    match selvy_infra::sync_from_raw_google_sheet(&state.pool, &url).await {
+        Ok(s) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "SYNC",
+                "RAW_SHEET",
+                "SYNC_RAW_GOOGLE_SHEET",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "customers_imported": s.customers_imported,
+                    "products_imported": s.products_imported,
+                    "products_merged": s.products_merged,
+                    "orders_imported": s.orders_imported,
+                    "orders_updated": s.orders_updated,
+                    "items_imported": s.items_imported,
+                }),
+            )
+            .await;
+            let msg = format!(
+                "Sinkronisasi+Raw+Data+berhasil:+{}+customer,+{}+barang+baru,+{}+duplikat+digabung,+{}+order+baru,+{}+order+diupdate",
+                s.customers_imported,
+                s.products_imported,
+                s.products_merged,
+                s.orders_imported,
+                s.orders_updated
+            );
+            Redirect::to(&format!("/settings?tab=backup&flash={msg}")).into_response()
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "Raw sheet sync failed");
+            Redirect::to(&format!(
+                "/settings?tab=backup&flash=Gagal+sinkronisasi+raw+data:+{}",
+                wa_percent_encode(&e.to_string())
+            ))
+            .into_response()
+        }
+    }
+}
+
+pub async fn trigger_dedup_products(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+) -> Response {
+    if !user.can_manage_settings() && !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menggabungkan item duplikat",
+        )
+            .into_response();
+    }
+    match selvy_infra::deduplicate_existing_products(&state.pool).await {
+        Ok(merged) => Redirect::to(&format!(
+            "/settings?tab=backup&flash=Berhasil+menggabungkan+{merged}+item+duplikat+beserta+transaksinya"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=backup&flash=Gagal+deduplikasi:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}

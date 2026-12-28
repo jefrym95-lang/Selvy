@@ -15,7 +15,11 @@ pub use export_xlsx::export_orders_xlsx;
 pub use gsheets_sync::{
     BackupSnapshot, build_backup_snapshot, spawn_backup_sync_worker, sync_backup_to_google_sheets,
 };
-pub use importer::{ImportSummary, KkmExportPayload, import_kkm_payload};
+pub use importer::{
+    DEFAULT_RAW_SHEET_ID, DEFAULT_RAW_SHEET_URL, ImportSummary, KkmExportPayload,
+    canonical_product_key, clean_product_display_name, deduplicate_existing_products,
+    import_kkm_payload, sync_from_raw_google_sheet,
+};
 pub use pdf::{generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf};
 pub use repo_dashboard::DashboardRepo;
 pub use repo_master::{

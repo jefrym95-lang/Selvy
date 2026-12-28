@@ -532,3 +532,183 @@ async fn test_phase0_cancel_guard_password_change_and_verified_backup() {
     file_pool.close().await;
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[tokio::test]
+async fn test_auto_add_new_item_to_master_and_deduplicate_products() {
+    let pool = create_pool("sqlite::memory:").await.expect("create pool");
+
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        Some("ID900"),
+        "PT. Uji Otomatis Stok",
+        "Jl. Merdeka 10",
+        "Samarinda",
+        "Samarinda",
+        "0812-0000-9999",
+        "PIC Uji",
+        "081200009999",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+
+    // 1. Create an order with a brand-new item NOT in Master Barang, plus a duplicate line
+    //    for that same item with different casing/trailing dot.
+    let order1 = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-28".to_string(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "Test auto add item".to_string(),
+            items: vec![
+                CreateOrderItemInput {
+                    product_id: None,
+                    product_name: "Seal Kit Excavator PC200 Baru".to_string(),
+                    unit_code: "SET".to_string(),
+                    qty: 2.0,
+                    unit_price: 850_000,
+                    unit_cost: 0,
+                    item_note: String::new(),
+                },
+                CreateOrderItemInput {
+                    product_id: None,
+                    product_name: "seal kit excavator pc200 baru.".to_string(),
+                    unit_code: "SET".to_string(),
+                    qty: 3.0,
+                    unit_price: 850_000,
+                    unit_cost: 0,
+                    item_note: String::new(),
+                },
+            ],
+        },
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+
+    // Duplicate lines within the same quotation must merge into 1 line with qty = 5.0
+    assert_eq!(order1.items.len(), 1);
+    assert!((order1.items[0].qty - 5.0).abs() < 1e-6);
+    assert_eq!(order1.items[0].line_total, 4_250_000);
+    let auto_prod_id = order1.items[0]
+        .product_id
+        .clone()
+        .expect("New item must be automatically created and linked to Master Barang");
+
+    // Verify it now exists in Master Barang with sell_price = 850_000
+    let prods = ProductRepo::list(&pool, None, 100).await.unwrap();
+    assert_eq!(prods.len(), 1);
+    assert_eq!(prods[0].id, auto_prod_id);
+    assert_eq!(prods[0].name, "Seal Kit Excavator PC200 Baru");
+    assert_eq!(prods[0].sell_price, 850_000);
+
+    // 2. Creating a second order with a spacing/casing variant must reuse the exact same product_id
+    let order2 = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-28".to_string(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "Test reuse item".to_string(),
+            items: vec![CreateOrderItemInput {
+                product_id: None,
+                product_name: "  SEAL  KIT   EXCAVATOR PC200 BARU. ".to_string(),
+                unit_code: "SET".to_string(),
+                qty: 1.0,
+                unit_price: 900_000,
+                unit_cost: 0,
+                item_note: String::new(),
+            }],
+        },
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        order2.items[0].product_id.as_deref(),
+        Some(auto_prod_id.as_str())
+    );
+    let prods_after = ProductRepo::list(&pool, None, 100).await.unwrap();
+    assert_eq!(prods_after.len(), 1, "Must not create duplicate product");
+
+    // 3. Simulate pre-existing duplicate products in DB and verify deduplicate_existing_products
+    //    merges them into 1, keeps the highest sell_price, and merges their transactions.
+    let dup_a = ProductRepo::upsert(
+        &pool,
+        None,
+        Some("DUP-A"),
+        "Oli 15W-40 Engine",
+        "DRUM",
+        6_500_000,
+        0,
+    )
+    .await
+    .unwrap();
+    let dup_b = ProductRepo::upsert(
+        &pool,
+        None,
+        Some("DUP-B"),
+        "  oli   15W-40 engine. ",
+        "DRUM",
+        7_200_000,
+        0,
+    )
+    .await
+    .unwrap();
+    assert_ne!(dup_a.id, dup_b.id);
+
+    // Attach an order item referencing the duplicate directly
+    let order3 = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-28".to_string(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "Test dedup".to_string(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(dup_b.id.clone()),
+                product_name: dup_b.name.clone(),
+                unit_code: "DRUM".to_string(),
+                qty: 2.0,
+                unit_price: 7_200_000,
+                unit_cost: 0,
+                item_note: String::new(),
+            }],
+        },
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+
+    let merged = selvy_infra::deduplicate_existing_products(&pool)
+        .await
+        .unwrap();
+    assert_eq!(merged, 1, "Expected 1 duplicate product to be merged");
+
+    let active_after = ProductRepo::list(&pool, Some("15W-40"), 50).await.unwrap();
+    assert_eq!(active_after.len(), 1);
+    assert_eq!(active_after[0].sell_price, 7_200_000);
+    assert_eq!(active_after[0].name, "Oli 15W-40 Engine");
+
+    let refreshed_order3 = OrderRepo::get_detail(&pool, &order3.order.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        refreshed_order3.items[0].product_id.as_deref(),
+        Some(active_after[0].id.as_str())
+    );
+}

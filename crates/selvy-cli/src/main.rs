@@ -37,6 +37,11 @@ enum Commands {
         #[arg(value_name = "OUTPUT_JSON")]
         output: String,
     },
+    /// Tarik & sinkronkan raw data terbaru langsung dari Google Sheet (gabung item duplikat)
+    SyncRawSheet {
+        #[arg(long, env = "SELVY_RAW_SHEET_URL", default_value = selvy_infra::DEFAULT_RAW_SHEET_URL)]
+        url: String,
+    },
     /// Backup atomik database SQLite ke file tujuan (VACUUM INTO)
     BackupDb {
         #[arg(value_name = "OUTPUT_DB")]
@@ -118,6 +123,29 @@ async fn main() -> anyhow::Result<()> {
             println!(
                 "Snapshot backup diekspor ke {output} ({} orders, {} customers, {} products)",
                 snap.orders_count, snap.customers_count, snap.products_count
+            );
+        }
+        Commands::SyncRawSheet { url } => {
+            let summary = selvy_infra::sync_from_raw_google_sheet(&pool, &url).await?;
+            println!("=== HASIL SINKRONISASI RAW DATA GOOGLE SHEET ===");
+            println!("Customer baru      : {}", summary.customers_imported);
+            println!("Barang baru        : {}", summary.products_imported);
+            println!("Duplikat digabung  : {}", summary.products_merged);
+            println!("Order baru         : {}", summary.orders_imported);
+            println!("Order diupdate     : {}", summary.orders_updated);
+            println!("Item baris diimpor : {}", summary.items_imported);
+            println!("Pembayaran diimpor : {}", summary.payments_imported);
+            println!(
+                "Total Penjualan PO : {}",
+                format_idr(summary.total_po_revenue)
+            );
+            println!(
+                "Total Profit PO    : {}",
+                format_idr(summary.total_po_profit)
+            );
+            println!(
+                "Total Piutang (AR) : {}",
+                format_idr(summary.total_unpaid_ar)
             );
         }
         Commands::BackupDb { output } => {

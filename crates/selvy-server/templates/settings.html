@@ -519,6 +519,27 @@
     </div>
 
     {% else if active_tab == "backup" %}
+    <div class="card" style="border-left:4px solid var(--primary);">
+      <h2>Sinkronisasi Raw Data Google Sheet (Tarik Data Terbaru &amp; Gabung Item Duplikat)</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:12px;">
+        Tarik data terbaru dari tab <code>DATABASE CUSTOMER</code>, <code>DATABASE BARANG</code>, dan <code>DATABASE PROSPEK</code>. Nama barang yang duplikat otomatis digabung menjadi 1 master barang (memakai harga tertinggi) beserta seluruh histori transaksinya.
+      </div>
+      <form method="post" action="/settings/sync-raw-sheet" style="margin-bottom:12px;">
+        <div class="form-row">
+          <div style="grid-column:span 2;">
+            <label>URL / ID Google Sheet Raw Data *</label>
+            <input type="text" name="raw_sheet_url" value="https://docs.google.com/spreadsheets/d/1K5CzDTVcJzZiRJMU-ns5wwVNMuBEedYeU-pfK3oAps0/edit?usp=drive_link" required>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="submit" class="btn">Tarik &amp; Sinkronkan Raw Data Sekarang</button>
+        </div>
+      </form>
+      <form method="post" action="/settings/dedup-products" style="margin:0;">
+        <button type="submit" class="btn btn-secondary btn-sm">Gabungkan Item Duplikat yang Sudah Ada di Database</button>
+      </form>
+    </div>
+
     <div class="card">
       <h2>Konfigurasi Backup Pihak Ke-3 (Google Sheet Read-Only Mirror)</h2>
       <form method="post" action="/settings">

@@ -61,6 +61,8 @@ SELVY_ADMIN_USER=admin
 SELVY_ADMIN_PASSWORD=${RAND_PASS}
 SELVY_BACKUP_DIR=${DATA_DIR}/backups
 SELVY_PUBLIC_BASE_URL=https://${DOMAIN_NAME}
+SELVY_RAW_SHEET_URL=https://docs.google.com/spreadsheets/d/1K5CzDTVcJzZiRJMU-ns5wwVNMuBEedYeU-pfK3oAps0/edit?usp=drive_link
+SELVY_AUTO_SYNC_RAW=1
 EOF
   chmod 600 "${ENV_FILE}"
   echo "    ======================================================"
@@ -70,6 +72,12 @@ EOF
   echo "    ======================================================"
 else
   chmod 600 "${ENV_FILE}" || true
+  if ! grep -q "^SELVY_RAW_SHEET_URL=" "${ENV_FILE}"; then
+    echo "SELVY_RAW_SHEET_URL=https://docs.google.com/spreadsheets/d/1K5CzDTVcJzZiRJMU-ns5wwVNMuBEedYeU-pfK3oAps0/edit?usp=drive_link" >> "${ENV_FILE}"
+  fi
+  if ! grep -q "^SELVY_AUTO_SYNC_RAW=" "${ENV_FILE}"; then
+    echo "SELVY_AUTO_SYNC_RAW=1" >> "${ENV_FILE}"
+  fi
   echo "    Menggunakan .env yang sudah ada (data & password tetap aman)."
 fi
 
