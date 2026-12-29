@@ -1,36 +1,81 @@
 {% extends "base.html" %}
 {% block title %}Dokumentasi &amp; Tutorial Penggunaan — {{ company.company_name }}{% endblock %}
 {% block content %}
-<div class="topbar">
+<style>
+  .doc-hero {
+    background: linear-gradient(135deg, var(--primary-dark, #0c4a6e) 0%, var(--primary, #0369a1) 100%);
+    color: #fff; border-radius: var(--radius); padding: 20px 22px; margin-bottom: 18px;
+    display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+    box-shadow: var(--shadow-md);
+  }
+  .doc-hero h1 { color: #fff; margin: 0 0 6px; font-size: 21px; }
+  .doc-hero p { margin: 0; font-size: 13px; color: rgba(255,255,255,.9); max-width: 720px; line-height: 1.55; }
+  .doc-search-box { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 240px; max-width: 360px; }
+  .doc-search-box input { background: #fff; color: var(--text); border: none; border-radius: 999px; padding: 9px 14px; font-size: 13px; min-height: 38px; }
+  .doc-toc { display: flex; gap: 6px; flex-wrap: wrap; }
+  .doc-toc a {
+    display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px;
+    background: var(--surface-subtle); border: 1px solid var(--border); color: var(--text);
+    font-size: 12px; font-weight: 600; text-decoration: none; transition: all .15s;
+  }
+  .doc-toc a:hover { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); text-decoration: none; }
+  .doc-callout {
+    padding: 12px 14px; border-radius: 10px; font-size: 12.5px; line-height: 1.6;
+    background: var(--surface-subtle); border: 1px solid var(--border); margin-top: 10px;
+  }
+  .doc-callout.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+  .doc-callout.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+  .doc-callout.info { background: #f0f9ff; border-color: #bae6fd; color: #075985; }
+  .doc-list { margin: 8px 0 0; padding-left: 20px; line-height: 1.75; font-size: 13px; color: var(--text-secondary); }
+  .doc-list strong { color: var(--text); }
+  .doc-section-badge {
+    display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--primary); background: var(--primary-soft); padding: 2px 9px; border-radius: 999px; margin-bottom: 6px;
+  }
+  .doc-feature-box {
+    padding: 14px; border-radius: 10px; background: var(--surface-subtle); border: 1px solid var(--border);
+  }
+  .doc-feature-box h3 { margin: 0 0 6px; font-size: 14px; }
+  .doc-feature-box p { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+</style>
+
+<div class="doc-hero">
   <div>
-    <h1>Dokumentasi &amp; Tutorial Penggunaan</h1>
-    <div class="subtitle">Panduan lengkap langkah demi langkah untuk {{ company.company_name }} agar pengguna baru maupun tim operasional langsung mahir.</div>
+    <h1>Dokumentasi &amp; Panduan Lengkap {{ company.company_name }}</h1>
+    <p>Panduan operasional terbaru dari awal sampai mahir — mencakup Penjualan B2B, PO Otomatis &amp; Histori PO, Surat Jalan Parsial, Perbandingan Harga Toko A/B/C, Smart Bisnis AI, PWA &amp; Notifikasi, Laporan Buku Besar, serta Hak Akses Anti-Fraud.</p>
   </div>
-  {% if user.can_manage_orders() %}
-  <a href="/orders/new" class="btn btn-sm">+ Langsung Buat Penawaran</a>
-  {% endif %}
-</div>
-
-<div class="card" style="padding:14px 18px;">
-  <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;">Daftar Isi Cepat</div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <a class="tab active" href="#bab-video">▶ Video Tutorial Interaktif</a>
-    <a class="tab" href="#bab-alur">1. Alur Kerja B2B</a>
-    <a class="tab" href="#bab-harga">2. Harga Khusus per Customer</a>
-    <a class="tab" href="#bab-order">3. Penawaran, PO &amp; Cetak A4</a>
-    <a class="tab" href="#bab-bayar">4. Surat Jalan &amp; Pembayaran</a>
-    <a class="tab" href="#bab-settings">5. Pengaturan &amp; Tema Warna</a>
-    <a class="tab" href="#bab-role">6. Role &amp; Hak Akses (RBAC)</a>
+  <div class="doc-search-box">
+    <input type="text" id="docSearchInput" placeholder="Cari panduan (misal: PO, parsial, toko, WA, PWA)..." oninput="filterDocs(this.value)">
   </div>
 </div>
 
-<div class="card" id="bab-video" style="border-left:4px solid var(--primary);">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-    <div>
-      <h2 style="margin:0 0 4px;">Video Tutorial Panduan Langsung (Dengan Animasi Kursor &amp; Suara Indonesia)</h2>
-      <div class="muted" style="font-size:12.5px;">Tonton simulasi langsung navigasi dan tombol yang diklik pada aplikasi {{ company.company_name }}. Dilengkapi narasi suara Bahasa Indonesia dan subtitle otomatis.</div>
+<div class="card" style="padding:14px 18px;margin-bottom:18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+    <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Daftar Isi Cepat</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      {% if user.can_manage_orders() %}<a href="/orders/new" class="btn btn-sm btn-pill">+ Buat Penawaran</a>{% endif %}
+      {% if user.can_manage_products() %}<a href="/purchases/compare" class="btn btn-secondary btn-sm btn-pill">⚖ Bandingkan Harga Toko</a>{% endif %}
     </div>
   </div>
+  <div class="doc-toc">
+    <a href="#bab-video">▶ Video Tutorial</a>
+    <a href="#bab-navigasi">1. Navigasi, PWA &amp; Notifikasi</a>
+    <a href="#bab-penjualan">2. Penawaran, ACC, WA &amp; Revisi</a>
+    <a href="#bab-po-do">3. PO Otomatis, Surat Jalan &amp; Nomor 6 Digit</a>
+    <a href="#bab-pembelian">4. Pembelian &amp; Perbandingan Harga Toko</a>
+    <a href="#bab-kontak">5. Kontak, Harga Khusus &amp; Jatuh Tempo</a>
+    <a href="#bab-ai">6. Smart Bisnis AI &amp; CRM</a>
+    <a href="#bab-laporan">7. Laporan, Buku Besar &amp; Cetak A4</a>
+    <a href="#bab-role">8. Role, Staff Admin &amp; Anti-Fraud</a>
+    <a href="#bab-settings">9. Pengaturan, Backup &amp; Upgrade Aman</a>
+  </div>
+</div>
+
+<!-- VIDEO TUTORIAL -->
+<div class="card doc-section" id="bab-video" style="border-left:4px solid var(--primary);">
+  <span class="doc-section-badge">Video Panduan</span>
+  <h2 style="margin:0 0 4px;">Video Tutorial Interaktif (Animasi Kursor &amp; Suara Indonesia)</h2>
+  <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Tonton simulasi langsung navigasi dan tombol yang diklik pada aplikasi {{ company.company_name }}. Dilengkapi narasi suara Bahasa Indonesia dan subtitle otomatis.</div>
   <div class="grid grid-3">
     <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface-subtle);display:flex;flex-direction:column;">
       <video controls playsinline preload="metadata" style="width:100%;aspect-ratio:16/9;background:#0f172a;display:block;">
@@ -40,7 +85,7 @@
       <div style="padding:12px 14px;">
         <div class="badge b-sent" style="margin-bottom:6px;">Video 1 • Alur Penawaran &amp; ACC</div>
         <h3 style="margin:0 0 4px;">Buat Penawaran, ACC Owner &amp; Kirim WA Link Publik</h3>
-        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan langkah login, pencarian item dengan harga khusus/termahal, tombol ACC Owner, serta kirim WA beserta link publik &amp; nomor cadangan.</p>
+        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan login, pencarian item dengan harga khusus/termahal, tombol ACC Owner, serta kirim WA beserta link publik &amp; nomor cadangan.</p>
       </div>
     </div>
 
@@ -51,8 +96,8 @@
       </video>
       <div style="padding:12px 14px;">
         <div class="badge b-po" style="margin-bottom:6px;">Video 2 • PO, Surat Jalan &amp; Invoice</div>
-        <h3 style="margin:0 0 4px;">Input PO, Tarik Data Surat Jalan (DO) &amp; Pelunasan</h3>
-        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan input nomor PO, sub-navigasi Surat Jalan &amp; Invoice, tarik data otomatis order ter-ACC, catat bayar, dan cetak A4 berlogo.</p>
+        <h3 style="margin:0 0 4px;">Input PO, Surat Jalan (DO) &amp; Pelunasan</h3>
+        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan input PO, sub-navigasi Surat Jalan &amp; Invoice, tarik data otomatis order ter-ACC, catat pembayaran, dan cetak A4 berlogo.</p>
       </div>
     </div>
 
@@ -64,128 +109,194 @@
       <div style="padding:12px 14px;">
         <div class="badge b-paid" style="margin-bottom:6px;">Video 3 • Bulk WA, AI &amp; Pengaturan</div>
         <h3 style="margin:0 0 4px;">Rekap Bulk WA, Smart Bisnis AI &amp; Pengaturan Global</h3>
-        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan kirim rekapan bulk WA per customer, follow-up otomatis di Smart Bisnis AI, What-If Simulator, ubah tema warna, dan ganti password.</p>
+        <p class="muted" style="margin:0;font-size:12px;line-height:1.5;">Menunjukkan kirim rekapan bulk WA tagihan per customer, follow-up otomatis di Smart Bisnis AI, ubah tema warna, dan ganti password.</p>
       </div>
     </div>
   </div>
 </div>
 
-<div class="card" id="bab-alur">
-  <h2>1. Alur Kerja Operasional B2B (6 Langkah Standar)</h2>
-  <p class="muted" style="margin-top:0;">Aplikasi ini dirancang mengikuti alur penjualan industri nyata dari awal prospek masuk hingga invoice lunas, dengan penomoran dokumen otomatis bebas duplikasi.</p>
+<!-- BAB 1 -->
+<div class="card doc-section" id="bab-navigasi">
+  <span class="doc-section-badge">Bab 1</span>
+  <h2 style="margin:0 0 6px;">Navigasi Modern, Aplikasi PWA &amp; Pusat Notifikasi Background</h2>
+  <p class="muted" style="margin:0 0 12px;">Aplikasi responsif penuh untuk HP, Tablet, maupun Laptop, dilengkapi fitur instalasi seperti aplikasi asli (PWA) dan notifikasi latar belakang anti-spam.</p>
+  <div class="grid grid-3">
+    <div class="doc-feature-box">
+      <h3>Navigasi &amp; Shortcut Header</h3>
+      <p>Gunakan kotak <strong>Search menu...</strong> di sidebar untuk mencari menu instan. Sub-menu yang sedang dibuka otomatis ditandai biru. Di header atas tersedia tombol <strong>Tambah Cepat (+)</strong>, <strong>Kalkulator Cepat</strong>, tombol <strong>Penawaran</strong>, dan tanggal hari ini (<code>dd-mm-yyyy</code>).</p>
+    </div>
+    <div class="doc-feature-box">
+      <h3>Install Aplikasi (PWA)</h3>
+      <p>Klik tombol <strong>Install Aplikasi (PWA)</strong> di sidebar (atau <em>Add to Home Screen</em> di browser HP) agar aplikasi terpasang di layar utama HP/Laptop seperti aplikasi native, lebih cepat dibuka, dan tetap berjalan di latar belakang.</p>
+    </div>
+    <div class="doc-feature-box">
+      <h3>Pusat Notifikasi &amp; Web Push</h3>
+      <p>Buka menu <a href="/notifications">Notifikasi</a> untuk melihat seluruh peringatan tanpa pop-up mengganggu: <strong>Invoice Telat Bayar</strong>, <strong>Menunggu ACC Owner</strong>, <strong>Piutang/Hutang</strong>, dan <strong>Aktivitas Transaksi Baru</strong>. Aktifkan <em>Push Background</em> agar HP tetap menerima notif real-time dengan sistem <strong>anti-spam</strong> (tidak mengirim ulang notif yang sama).</p>
+    </div>
+  </div>
+  <div class="doc-callout info">
+    <strong>Standar Input &amp; Filter:</strong> Semua format tanggal memakai standar Indonesia (<code>dd-mm-yyyy</code>), semua input angka Rupiah otomatis terisi pemisah titik ribuan (<code>1.500.000</code>) agar bebas typo, dan setiap tabel mendukung filter cepat (<em>Bulan Ini, Bulan Sebelumnya, Tahun Ini, Tahun Sebelumnya, Sepanjang Waktu, Rentang Custom</em>) serta pilihan tampilan <strong>25 / 50 / 100 / Semua</strong>.
+  </div>
+</div>
+
+<!-- BAB 2 -->
+<div class="card doc-section" id="bab-penjualan">
+  <span class="doc-section-badge">Bab 2</span>
+  <h2 style="margin:0 0 6px;">Alur Penjualan B2B Lengkap (Penawaran → ACC → WA → Revisi)</h2>
+  <p class="muted" style="margin:0 0 12px;">Sub-navigasi <strong>Penjualan &amp; Order</strong> memisahkan panel <em>Semua Order, Penawaran (Quotation), Purchase Order (PO), Surat Jalan (DO)</em>, dan <em>Invoice &amp; Tagihan</em> agar tim kerja lebih fokus.</p>
   <div class="docs-grid">
     <div class="doc-step-card">
       <div class="guide-num">1</div>
       <div>
-        <strong>Siapkan Master Customer &amp; Barang</strong>
-        <p>Tambahkan pelanggan di menu <a href="/customers">Customer &amp; Harga Khusus</a> dan katalog barang di <a href="/products">Master Barang</a>.</p>
+        <strong>Buat Penawaran &amp; Auto-Master Barang</strong>
+        <p>Di <a href="/orders/new">Buat Penawaran Baru</a>, pilih customer (dropdown bisa diketik). Ketik nama barang (mendukung spasi &amp; item bebas); jika barang belum ada di master, sistem <strong>otomatis menambahkannya ke Master Barang</strong> dan menggabungkan item duplikat. Kolom Qty lebar dan mudah diedit di laptop maupun HP.</p>
       </div>
     </div>
     <div class="doc-step-card">
       <div class="guide-num">2</div>
       <div>
-        <strong>Buat Surat Penawaran (SO)</strong>
-        <p>Klik <a href="/orders/new">+ Penawaran Baru</a>. Pilih customer — harga otomatis muncul sesuai harga khusus customer atau harga tertinggi (termahal).</p>
+        <strong>Status Penawaran &amp; ACC Owner</strong>
+        <p>Gunakan dropdown status penawaran (<em>Draft, Terkirim, Ditolak Customer, Dibatalkan</em>). Penawaran yang belum di-ACC Owner otomatis berlabel <strong>DRAFT</strong> pada halaman link publik agar tidak disalahgunakan. Penawaran yang salah input bisa langsung dihapus lewat tombol <strong>Hapus Penawaran</strong> sebelum masuk PO.</p>
       </div>
     </div>
     <div class="doc-step-card">
       <div class="guide-num">3</div>
       <div>
-        <strong>Kirim Penawaran ke Customer</strong>
-        <p>Buka detail order, klik <em>Cetak A4</em> atau <em>Download PDF Penawaran</em>, lalu tandai status menjadi <strong>Penawaran Terkirim</strong>.</p>
+        <strong>Kirim WhatsApp, Link Publik &amp; Bulk Tagihan</strong>
+        <p>Tombol <strong>Kirim WA</strong> tersedia di Penawaran, Surat Jalan, dan Invoice lengkap dengan rincian item &amp; link penawaran publik. Jika nomor WA customer tidak aktif, tersedia input <strong>nomor tujuan cadangan</strong>. Di daftar order/customer juga tersedia <strong>Rekap Bulk WA</strong> yang otomatis merekap seluruh <em>Invoice belum dibayar</em>.</p>
       </div>
     </div>
     <div class="doc-step-card">
       <div class="guide-num">4</div>
       <div>
-        <strong>Catat PO Customer Masuk</strong>
-        <p>Saat customer menyetujui dan mengirim PO, masukkan nomor PO. Sistem otomatis menerbitkan nomor <strong>Surat Jalan (DO)</strong> &amp; <strong>Invoice (INV)</strong>.</p>
-      </div>
-    </div>
-    <div class="doc-step-card">
-      <div class="guide-num">5</div>
-      <div>
-        <strong>Cetak Surat Jalan &amp; Kirim Barang</strong>
-        <p>Tim Gudang mencetak Surat Jalan (tanpa nominal harga jual), mengirim barang, dan mencatat tanggal kirim + nama penerima.</p>
-      </div>
-    </div>
-    <div class="doc-step-card">
-      <div class="guide-num">6</div>
-      <div>
-        <strong>Tagih Invoice &amp; Catat Pelunasan</strong>
-        <p>Tim Finance mencetak Invoice A4/PDF (lengkap rekening bank, PPN &amp; DP), lalu mencatat pembayaran DP, termin, hingga status <strong>TERBAYAR</strong>.</p>
+        <strong>Revisi Item &amp; Harga (Termasuk Setelah ACC / Selesai)</strong>
+        <p>Klik <strong>✎ Edit / Revisi Item</strong> di detail order untuk mengubah qty, harga, atau menambah/menghapus baris. Staff Admin bisa merevisi sebelum PO (jika sudah ACC otomatis kembali ke Menunggu ACC Owner). <strong>Owner dapat merevisi item &amp; harga kapan saja</strong> termasuk setelah ACC, PO, Terkirim, maupun Selesai/Lunas — total &amp; sisa tagihan otomatis dihitung ulang.</p>
       </div>
     </div>
   </div>
-</div>
-
-<div class="card" id="bab-harga">
-  <h2>2. Cara Kerja Harga Khusus per Customer (Default = Harga Termahal)</h2>
-  <p style="margin-top:0;">Fitur ini menjaga margin penjualan Anda tetap aman ketika harga antar pelanggan berbeda-beda:</p>
-  <ul style="line-height:1.75;padding-left:20px;margin:0 0 14px;">
-    <li><strong>Aturan Default Otomatis:</strong> Jika seorang customer belum memiliki harga khusus untuk produk tertentu, sistem otomatis mengambil <strong>harga tertinggi (termahal)</strong> dari seluruh katalog, daftar harga khusus lain, dan histori transaksi produk tersebut.</li>
-    <li><strong>Contoh Nyata:</strong> Produk <em>Filter Oli Heavy Duty</em> memiliki harga dasar Rp100.000. Jika Customer A diberi harga Rp150.000, maka Customer B (yang belum diatur) otomatis mendapatkan harga default <strong>Rp150.000</strong>. Anda lalu dapat memberi harga khusus Rp120.000 untuk Customer B tanpa mengubah harga Customer A.</li>
-    <li><strong>Dua Cara Mengatur Harga Khusus:</strong>
-      <ol style="margin-top:6px;">
-        <li>Melalui halaman <a href="/customers">Customer &amp; Harga Khusus</a> → bagian <em>Harga Khusus per Customer</em> → pilih Customer, Produk, dan nominal harga.</li>
-        <li>Langsung saat membuat penawaran di <a href="/orders/new">+ Penawaran Baru</a> → ubah harga jual pada baris barang, lalu centang <em>"Simpan harga jual barang di atas sebagai Harga Khusus Customer"</em>.</li>
-      </ol>
-    </li>
-    <li><strong>Reset ke Default:</strong> Klik tombol <strong>Reset Default</strong> di halaman Customer kapan saja agar customer kembali memakai harga tertinggi.</li>
-  </ul>
-</div>
-
-<div class="card" id="bab-order">
-  <h2>3. Membuat Penawaran, Mengatur PPN/DP &amp; Cetak Dokumen A4/PDF</h2>
-  <div class="grid grid-2">
-    <div style="padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
-      <h3>Pengaturan PPN &amp; DP Fleksibel</h3>
-      <p style="font-size:13px;margin:0;color:var(--text-secondary);">
-        Secara bawaan PPN &amp; DP adalah <strong>0%</strong> (bisa diubah default-nya di <a href="/settings?tab=sales">Pengaturan Penjualan</a>). Anda juga dapat mengubah persentase PPN (misal 11%) atau mengisi DP dalam persen maupun nominal Rupiah tetap per order.
-      </p>
-    </div>
-    <div style="padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
-      <h3>Cetak A4 Langsung &amp; Download PDF</h3>
-      <p style="font-size:13px;margin:0;color:var(--text-secondary);">
-        Pada halaman detail setiap order di <a href="/orders">Prospek &amp; Order</a>, tersedia tombol <strong>Cetak A4</strong> (format print browser rapi tanpa sidebar) dan <strong>Download PDF</strong> untuk Penawaran (SO), Surat Jalan (DO), serta Invoice.
-      </p>
-    </div>
+  <div class="doc-callout ok">
+    <strong>PPN &amp; DP Fleksibel (Bersih jika 0):</strong> Default PPN &amp; DP adalah <code>0%</code>. Jika PPN atau DP bernilai <code>0</code>, baris tulisan PPN/DP <strong>otomatis tidak dicetak</strong> pada nota A4 maupun PDF agar dokumen terlihat bersih dan profesional.
   </div>
 </div>
 
-<div class="card" id="bab-bayar">
-  <h2>4. Pengiriman (Surat Jalan) &amp; Pencatatan Pembayaran</h2>
-  <ul style="line-height:1.75;padding-left:20px;margin:0;">
-    <li><strong>Surat Jalan (DO):</strong> Hanya aktif setelah nomor PO diterima. Pada cetakan Surat Jalan, harga barang otomatis disembunyikan agar aman dibawa sopir/kurir dan dilengkapi kolom tanda tangan Pengirim &amp; Penerima.</li>
-    <li><strong>Pembayaran Bertahap:</strong> Mendukung pembayaran <strong>DP</strong>, <strong>Termin/Cicilan</strong>, maupun <strong>Pelunasan (Full)</strong>. Sisa tagihan (Piutang / Aging AR) otomatis dihitung dan muncul di Dashboard serta menu <a href="/reports">Laporan &amp; Export</a>.</li>
-  </ul>
-</div>
-
-<div class="card" id="bab-settings">
-  <h2>5. Panduan Pengaturan Global, Tema Warna &amp; Backup</h2>
-  <p class="muted" style="margin-top:0;">Tombol <strong>Pengaturan</strong> selalu tersedia di pojok kanan atas setiap halaman. Di dalamnya terdapat 9 tab konfigurasi lengkap:</p>
+<!-- BAB 3 -->
+<div class="card doc-section" id="bab-po-do">
+  <span class="doc-section-badge">Bab 3</span>
+  <h2 style="margin:0 0 6px;">PO Otomatis, Edit &amp; Histori PO, Surat Jalan Parsial &amp; Penomoran 6 Digit</h2>
+  <div class="grid grid-2" style="margin-bottom:12px;">
+    <div class="doc-feature-box">
+      <h3>Nomor PO Opsional (Auto-Generate) + Edit &amp; Histori</h3>
+      <p>Saat mencatat PO di detail order, masukkan nomor PO customer. <strong>Jika perusahaan customer tidak memakai PO, cukup kosongkan kolom Nomor PO</strong> — sistem otomatis menerbitkan nomor urut <code>PO-2026-000001</code>. Setelah PO tercatat, panel <strong>Nomor PO Customer &amp; Histori</strong> memungkinkan Anda mengedit nomor/tanggal PO jika salah ketik, lengkap dengan catatan riwayat perubahan (nomor lama → nomor baru, waktu, dan user).</p>
+    </div>
+    <div class="doc-feature-box">
+      <h3>Surat Jalan 1 Menu (Utama, Parsial &amp; Histori)</h3>
+      <p>Pada detail order yang sudah ber-PO, panel <strong>3. Pengiriman / Surat Jalan</strong> menggabungkan tab <strong>Utama (Penuh)</strong>, <strong>Parsial (Bertahap)</strong>, dan <strong>Histori</strong> dalam 1 tempat. Setiap tahap pengiriman otomatis melacak <em>Qty Terkirim / Sisa</em>, mencegah kirim melebihi sisa, memakai nama <strong>Pengirim / Supir</strong> (bukan Owner) di kolom tanda tangan, serta menyembunyikan harga jual.</p>
+    </div>
+  </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Tab Pengaturan</th><th>Fungsi Utama</th></tr></thead>
+      <thead>
+        <tr>
+          <th>Jenis Dokumen</th>
+          <th>Format Nomor Terbaru (1 Baris, 6 Digit)</th>
+          <th>Keterangan Urutan</th>
+        </tr>
+      </thead>
       <tbody>
-        <tr><td><strong>Profil Bisnis &amp; Kop</strong></td><td>Edit nama perusahaan, deskripsi usaha, alamat, NPWP, website, telepon, email, serta nama &amp; jabatan penanda tangan dokumen.</td></tr>
-        <tr><td><strong>Penjualan, Harga &amp; PPN/DP</strong></td><td>Atur default PPN %, default DP %, jatuh tempo (NET hari), masa berlaku penawaran, kebijakan harga default (Termahal vs Katalog), dan prefix nomor dokumen (SO/INV/DO).</td></tr>
-        <tr><td><strong>Cetak A4 &amp; PDF</strong></td><td>Pilih ukuran kertas, tampilkan/sembunyikan Kop Surat, Rekening Bank, Tanda Tangan, serta edit catatan kaki default setiap dokumen.</td></tr>
-        <tr><td><strong>Tampilan &amp; Tema Warna</strong></td><td>Ubah color palette global (6 tema + custom hex), kepadatan tabel (Nyaman vs Ringkas), dan aktif/nonaktifkan panduan cepat Dashboard.</td></tr>
-        <tr><td><strong>Rekening Bank &amp; Satuan</strong></td><td>Tambah/nonaktifkan rekening bank invoice dan kelola satuan barang (PCS, DRUM, PAIL, SET, dll.).</td></tr>
-        <tr><td><strong>Role &amp; Manajemen User</strong></td><td>Buat role kustom dengan centang hak akses per modul, buat akun tim, ubah role, dan aktif/nonaktifkan user.</td></tr>
-        <tr><td><strong>Backup Google Sheet &amp; Audit</strong></td><td>Pantau sinkronisasi backup pihak ke-3 (read-only) ke Google Sheet dan log audit seluruh aktivitas user.</td></tr>
+        <tr><td><strong>Penawaran (Quotation)</strong></td><td class="mono"><strong>{{ company.quotation_prefix }}-2026-000001</strong></td><td>Prefix dapat diubah di Pengaturan, urut tahunan 6 digit.</td></tr>
+        <tr><td><strong>PO Otomatis</strong></td><td class="mono"><strong>PO-2026-000001</strong></td><td>Terbit otomatis jika kolom Nomor PO dikosongkan.</td></tr>
+        <tr><td><strong>Surat Jalan (Utama &amp; Parsial)</strong></td><td class="mono"><strong>{{ company.do_prefix }}-2026-000001</strong>, <strong>{{ company.do_prefix }}-2026-000002</strong></td><td>Berurut lurus tanpa akhiran <code>-2</code>; setiap tahap pengiriman mendapat nomor resmi sendiri.</td></tr>
+        <tr><td><strong>Invoice</strong></td><td class="mono"><strong>{{ company.invoice_prefix }}-2026-000001</strong></td><td>Terbit otomatis saat PO diterima, dapat ditarik langsung dari order ter-ACC.</td></tr>
+        <tr><td><strong>Pembelian Supplier</strong></td><td class="mono"><strong>{{ company.purchase_prefix }}-2026-000001</strong></td><td>Urut tahunan 6 digit untuk setiap transaksi pembelian barang.</td></tr>
+        <tr><td><strong>Biaya Operasional</strong></td><td class="mono"><strong>{{ company.expense_prefix }}-2026-000001</strong></td><td>Urut tahunan 6 digit untuk pencatatan biaya operasional (Owner).</td></tr>
       </tbody>
     </table>
   </div>
 </div>
 
-<div class="card" id="bab-role">
-  <h2>6. Panduan Role &amp; Matriks Hak Akses (RBAC)</h2>
-  <p class="muted" style="margin-top:0;">
+<!-- BAB 4 -->
+<div class="card doc-section" id="bab-pembelian">
+  <span class="doc-section-badge">Bab 4</span>
+  <h2 style="margin:0 0 6px;">Pembelian Barang &amp; Perbandingan Harga Toko (Toko A / B / C)</h2>
+  <p class="muted" style="margin:0 0 12px;">Sebelum membeli stok, bandingkan penawaran harga dari beberapa toko/supplier agar perusahaan selalu memperoleh harga beli terbaik.</p>
+  <div class="docs-grid">
+    <div class="doc-step-card">
+      <div class="guide-num">1</div>
+      <div>
+        <strong>Input Harga per Toko (<a href="/purchases/compare">Perbandingan Harga Toko</a>)</strong>
+        <p>Baik <strong>Owner</strong> maupun <strong>Staff Admin</strong> dapat memilih barang, lalu memilih supplier tersimpan atau langsung mengetik nama toko baru (misal <em>Toko A Jaya, Toko B Makmur, Toko C</em>), mengisi harga beli/unit, dan catatan (min. order / ongkir / tempo).</p>
+      </div>
+    </div>
+    <div class="doc-step-card">
+      <div class="guide-num">2</div>
+      <div>
+        <strong>Deteksi Otomatis ★ Termurah &amp; Hemat/Unit</strong>
+        <p>Sistem otomatis mengurutkan dari harga paling murah, menandai badge <strong>★ Termurah</strong>, menghitung selisih harga tiap toko terhadap yang termurah, dan total potensi penghematan.</p>
+      </div>
+    </div>
+    <div class="doc-step-card">
+      <div class="guide-num">3</div>
+      <div>
+        <strong>1-Klik + Beli di Termurah &amp; Update HPP</strong>
+        <p>Klik tombol <strong>+ Beli di Termurah</strong> untuk langsung membuka form <a href="/purchases/new">Pembelian Baru</a> dengan Supplier, Barang, dan Harga Beli terisi otomatis. Saat barang ditandai diterima, HPP master otomatis diperbarui dan pembayaran ke supplier dicatat di detail pembelian.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BAB 5 -->
+<div class="card doc-section" id="bab-kontak">
+  <span class="doc-section-badge">Bab 5</span>
+  <h2 style="margin:0 0 6px;">Kontak (Customer &amp; Supplier), Harga Khusus &amp; Jatuh Tempo</h2>
+  <ul class="doc-list">
+    <li><strong>Database Customer &amp; Supplier Lengkap (CRUD):</strong> Tambah, edit, cari, dan buka buku besar langsung dari menu <a href="/customers">Daftar Customer</a> dan <a href="/suppliers">Daftar Supplier</a>.</li>
+    <li><strong>Harga Khusus per Customer (Default = Harga Termahal):</strong> Jika customer belum memiliki harga khusus untuk suatu barang, sistem otomatis memakai <strong>harga tertinggi (termahal)</strong> dari katalog &amp; histori agar margin terjaga. Harga khusus bisa diatur di halaman Customer atau langsung dicentang saat membuat penawaran.</li>
+    <li><strong>Pengaturan Jatuh Tempo per Customer (NET Hari):</strong> Atur termin pembayaran masing-masing customer (misal <em>Cash / 0 hari, NET 7, NET 14, NET 30 hari</em>). Sistem otomatis menghitung tanggal jatuh tempo setiap invoice dan mengirim peringatan <strong>Telat Bayar</strong> di Pusat Notifikasi &amp; Smart Bisnis AI.</li>
+    <li><strong>Master Barang &amp; Gabung Item Duplikat:</strong> Kelola katalog di <a href="/products">Daftar Barang &amp; Jasa</a>. Jika ada nama barang duplikat dari impor data lama, Owner dapat menggabungkannya sekaligus lewat fitur <em>Gabung Item Duplikat</em> agar transaksi dan histori menyatu rapi.</li>
+  </ul>
+</div>
+
+<!-- BAB 6 -->
+<div class="card doc-section" id="bab-ai">
+  <span class="doc-section-badge">Bab 6</span>
+  <h2 style="margin:0 0 6px;">Smart Bisnis AI — CRM Otomatis &amp; Keputusan Bisnis</h2>
+  <p class="muted" style="margin:0 0 12px;">Buka menu <a href="/smart-ai">Smart Bisnis AI</a> untuk melihat radar operasional dan peluang penjualan dalam satu layar:</p>
+  <div class="grid grid-2">
+    <div class="doc-feature-box">
+      <h3>6-Card Customer Funnel &amp; 4 Panel Aksi Langsung</h3>
+      <p>Memantau Total Pelanggan, Leads, Prospects, Closing Lunas, Pelanggan Aktif, dan Dormant (&gt;90 hari). Empat panel aksi langsung menampilkan daftar customer yang harus segera di-follow-up: <strong>1. Follow-up Penawaran Pending</strong>, <strong>2. Pengingat Repeat Order (30–180 hari)</strong>, <strong>3. Prediksi Reorder AI</strong>, dan <strong>4. Pelanggan Terbaik</strong> — semuanya dilengkapi tombol <strong>Kirim WA</strong> langsung.</p>
+    </div>
+    <div class="doc-feature-box">
+      <h3>Tab Antrean Piutang, Analisa Produk &amp; Rekomendasi Strategis</h3>
+      <p>Gunakan tab di bagian bawah untuk memantau <strong>Antrean Penagihan Piutang (AR)</strong> dengan tingkat risiko &amp; tombol Tagih WA, <strong>Analisa Produk</strong> (frekuensi, qty, omzet, serta profit/margin khusus Owner), dan <strong>Rekomendasi Strategis</strong> berbasis data periode berjalan.</p>
+    </div>
+  </div>
+</div>
+
+<!-- BAB 7 -->
+<div class="card doc-section" id="bab-laporan">
+  <span class="doc-section-badge">Bab 7</span>
+  <h2 style="margin:0 0 6px;">Laporan, Buku Besar, Export Excel &amp; Cetak A4 Hitam</h2>
+  <ul class="doc-list">
+    <li><strong>Sub-Menu Laporan Lengkap:</strong> Tersedia di sidebar <em>Laporan &amp; Buku Besar</em> — mencakup <em>Laporan Pemasok &amp; Pelanggan, Laporan Stok &amp; Katalog, Produk Terlaris, Laporan Item, Pembelian Produk, Penjualan Produk, Pembayaran Pembelian, Pembayaran Penjualan, Sales Representative, Buku Besar Piutang (AR)</em> (filter khusus customer), dan <em>Buku Besar Hutang (AP)</em> (filter khusus supplier).</li>
+    <li><strong>Laporan Keuangan Sensitif (Khusus Owner):</strong> <em>Laporan Laba/Rugi, Pembelian &amp; Penjualan, Pajak (PPN), Laporan Biaya Operasional, Buku Besar Kas &amp; Bank, Neraca, Neraca Saldo</em>, serta <em>Log Aktivitas (Audit)</em> hanya dapat dibuka oleh Owner/role berizin profit.</li>
+    <li><strong>Cetak A4 &amp; PDF Tegas (Hitam Pekat):</strong> Seluruh dokumen A4 &amp; PDF dilengkapi logo <strong>{{ company.company_name }}</strong> dengan teks angka dan garis berwarna hitam pekat agar tajam saat dicetak di printer kantor. Setiap tabel laporan juga memiliki tombol <strong>Export CSV</strong>, <strong>Export Excel</strong>, <strong>Print A4</strong>, dan <strong>Column Visibility</strong>.</li>
+  </ul>
+</div>
+
+<!-- BAB 8 -->
+<div class="card doc-section" id="bab-role">
+  <span class="doc-section-badge">Bab 8</span>
+  <h2 style="margin:0 0 6px;">Role, Hak Akses (RBAC) &amp; Keamanan Anti-Fraud</h2>
+  <p class="muted" style="margin:0 0 12px;">
     Role Anda saat ini: <span class="badge b-sent">{{ user.role_name }} ({{ user.role_code }})</span> — memiliki <strong>{{ user.permissions.len() }}</strong> hak akses aktif.
-    {% if user.can_manage_users() %}Anda dapat mengubah matriks hak akses atau menambah role kustom di <a href="/settings?tab=roles">Pengaturan → Role &amp; Hak Akses</a>.{% endif %}
+    {% if user.can_manage_users() %}Ubah matriks hak akses atau tambah role kustom kapan saja di <a href="/settings?tab=roles">Pengaturan → Role &amp; Hak Akses</a>.{% endif %}
   </p>
+  <div class="doc-callout warn" style="margin-bottom:14px;">
+    <strong>Batas Keamanan Role Staff Admin Operasional (<code>STAFF_ADMIN</code>):</strong><br>
+    • <strong>Bisa Dikelola Lengkap:</strong> Pembelian barang, Perbandingan Harga Toko A/B/C, tandai barang diterima, bayar supplier, kelola Customer/Supplier/Produk, Harga Khusus Customer, buat Penawaran, edit/hapus penawaran salah sebelum PO, catat PO (manual/otomatis), Surat Jalan utama &amp; parsial, Invoice, catat pembayaran pelanggan, Smart Bisnis AI (non-profit), serta Laporan Operasional &amp; Export Excel (tanpa kolom Profit/HPP).<br>
+    • <strong>Terkunci Ketat (Anti-Fraud):</strong> Tidak dapat melihat Profit, Margin, HPP penjualan, Laba/Rugi, Biaya Operasional, Saldo Bank/Kas/Neraca, Pajak bersih, Audit Log, maupun melakukan ACC Penawaran, Batal/Edit Order setelah PO, Hapus Pembayaran, Hapus Master Data, Manajemen User, atau Pengaturan/Backup.
+  </div>
   <div class="table-wrap">
     <table>
       <thead>
@@ -205,12 +316,14 @@
           <td style="font-size:12.5px;">{{ r.description }}</td>
           <td>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              {% if r.has_perm("orders.create") %}<span class="badge b-sent">Buat Order</span>{% endif %}
+              {% if r.has_perm("orders.create") %}<span class="badge b-sent">Penjualan/Order</span>{% endif %}
+              {% if r.has_perm("products.manage") %}<span class="badge b-sent">Produk &amp; Pembelian</span>{% endif %}
               {% if r.has_perm("pricing.manage") %}<span class="badge b-sent">Harga Customer</span>{% endif %}
               {% if r.has_perm("delivery.manage") %}<span class="badge b-po">Surat Jalan/DO</span>{% endif %}
               {% if r.has_perm("payments.record") %}<span class="badge b-paid">Catat Bayar</span>{% endif %}
-              {% if r.has_perm("profit.view") %}<span class="badge b-paid">Lihat Profit/HPP</span>{% endif %}
-              {% if r.has_perm("reports.export") %}<span class="badge b-draft">Export Excel</span>{% endif %}
+              {% if r.has_perm("orders.approve_quotation") %}<span class="badge b-deliv">ACC Owner</span>{% endif %}
+              {% if r.has_perm("profit.view") %}<span class="badge b-paid">Profit &amp; Keuangan</span>{% endif %}
+              {% if r.has_perm("reports.export") %}<span class="badge b-draft">Laporan &amp; Excel</span>{% endif %}
               {% if r.has_perm("settings.manage") %}<span class="badge b-deliv">Pengaturan</span>{% endif %}
               {% if r.has_perm("users.manage") %}<span class="badge b-deliv">User &amp; Role</span>{% endif %}
             </div>
@@ -221,4 +334,37 @@
     </table>
   </div>
 </div>
+
+<!-- BAB 9 -->
+<div class="card doc-section" id="bab-settings">
+  <span class="doc-section-badge">Bab 9</span>
+  <h2 style="margin:0 0 6px;">Pengaturan Global, Tema Warna, Ganti Password &amp; Upgrade Aman</h2>
+  <p class="muted" style="margin:0 0 12px;">Khusus Owner/Admin Sistem, seluruh konfigurasi tersentralisasi di menu <strong>Pengaturan &amp; Backup</strong>:</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tab Pengaturan</th><th>Fungsi Utama</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Profil Bisnis &amp; Kop</strong></td><td>Edit nama badan usaha (<code>{{ company.company_name }}</code>), deskripsi, alamat, NPWP, telepon, email, website, dan nama/jabatan penanda tangan.</td></tr>
+        <tr><td><strong>Penomoran &amp; Cetak</strong></td><td>Atur prefix ringkas 1 baris untuk Penawaran, Invoice, Surat Jalan, Pembelian, dan Biaya Operasional (format <code>PREFIX-YYYY-000001</code>), default PPN/DP, jatuh tempo default, serta opsi cetak A4/PDF.</td></tr>
+        <tr><td><strong>Warna &amp; Tampilan</strong></td><td>Pilih tema color palette global (preset + custom warna hex), atur kepadatan tabel (Nyaman vs Ringkas), dan panduan cepat Dashboard.</td></tr>
+        <tr><td><strong>Rekening Bank &amp; Satuan</strong></td><td>Kelola rekening bank resmi yang tampil di Invoice serta daftar satuan barang (PCS, DRUM, PAIL, SET, UNIT, dll.).</td></tr>
+        <tr><td><strong>Manajemen User &amp; Role</strong></td><td>Tambah akun baru (seperti Staff Admin), edit profil user lain, <strong>ganti password admin/user</strong>, ubah role, dan aktif/nonaktifkan akun.</td></tr>
+        <tr><td><strong>Backup, Sync &amp; Deduplikasi</strong></td><td>Download backup database SQLite terverifikasi, sinkronisasi Google Sheet raw data, jalankan <em>Gabung Item Duplikat</em>, dan pantau Audit Log.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="doc-callout ok">
+    <strong>Data 100% Aman Saat Upgrade Aplikasi:</strong> Seluruh data transaksi, customer, harga khusus, dan histori disimpan di database SQLite (<code>data/selvy.db</code>) serta dicadangkan otomatis harian di folder <code>data/backups/</code> yang terpisah dari file program. Saat Anda memperbarui aplikasi dari GitHub (<code>git pull</code> + ekstrak binary + restart), <strong>seluruh data terbaru yang sudah diinput tidak akan hilang</strong> dan skema database baru otomatis dimigrasikan dengan aman.
+  </div>
+</div>
+
+<script>
+function filterDocs(q) {
+  const term = String(q || '').trim().toLowerCase();
+  document.querySelectorAll('.doc-section').forEach(function(sec) {
+    const txt = (sec.textContent || '').toLowerCase();
+    sec.style.display = (!term || txt.includes(term)) ? '' : 'none';
+  });
+}
+</script>
 {% endblock %}
