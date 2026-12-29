@@ -14,29 +14,22 @@ impl ExpenseRepo {
             .await
             .map(|s| selvy_domain::sanitize_prefix(&s.expense_prefix, "BY"))
             .unwrap_or_else(|_| "BY".to_string());
-        let short_prefix = format!("{pfx}-{}-", date.format("%y%m"));
-        let legacy_prefix = format!("{pfx}-{}-", date.format("%Y%m"));
-        let like_short = format!("{short_prefix}%");
-        let like_legacy = format!("{legacy_prefix}%");
-        let rows: Vec<String> = sqlx::query_scalar(
-            "SELECT expense_no FROM expenses WHERE expense_no LIKE ? OR expense_no LIKE ?",
-        )
-        .bind(&like_short)
-        .bind(&like_legacy)
-        .fetch_all(pool)
-        .await?;
+        let year_prefix = format!("{pfx}-{}-", date.format("%Y"));
+        let like_year = format!("{year_prefix}%");
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT expense_no FROM expenses WHERE expense_no LIKE ?")
+                .bind(&like_year)
+                .fetch_all(pool)
+                .await?;
         let mut max_seq = 0i64;
         for no in rows {
-            let tail = no
-                .strip_prefix(&short_prefix)
-                .or_else(|| no.strip_prefix(&legacy_prefix));
-            if let Some(t) = tail
+            if let Some(t) = no.strip_prefix(&year_prefix)
                 && let Ok(n) = t.parse::<i64>()
             {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{short_prefix}{:03}", max_seq + 1))
+        Ok(format!("{year_prefix}{:06}", max_seq + 1))
     }
 
     pub async fn list(

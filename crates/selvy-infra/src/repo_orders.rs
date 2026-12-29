@@ -50,7 +50,7 @@ impl OrderRepo {
         prefix: &str,
         date: NaiveDate,
     ) -> anyhow::Result<String> {
-        let key = format!("QUO-{}", date.format("%Y-%m"));
+        let key = format!("QUO-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
             let cand = format_compact_number(prefix, date, seq);
@@ -82,7 +82,7 @@ impl OrderRepo {
                 return Ok(pref.to_string());
             }
         }
-        let key = format!("INV-{}", date.format("%Y-%m"));
+        let key = format!("INV-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
             let cand = format_compact_number(prefix, date, seq);
@@ -135,7 +135,7 @@ impl OrderRepo {
         {
             return Ok(pref.to_string());
         }
-        let key = format!("DO-{}", date.format("%Y-%m"));
+        let key = format!("DO-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
             let cand = format_compact_number(prefix, date, seq);
@@ -162,7 +162,7 @@ impl OrderRepo {
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         date: NaiveDate,
     ) -> anyhow::Result<String> {
-        let key = format!("PO-{}", date.format("%Y-%m"));
+        let key = format!("PO-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
             let cand = format_compact_number("PO", date, seq);
@@ -822,18 +822,7 @@ impl OrderRepo {
 
         let do_no = match detail.order.do_no.clone().filter(|s| !s.trim().is_empty()) {
             Some(existing) => existing,
-            None => {
-                let preferred = if is_compact_doc_number(&detail.order.quotation_no) {
-                    Some(swap_document_prefix(
-                        &detail.order.quotation_no,
-                        &settings.do_prefix,
-                    ))
-                } else {
-                    None
-                };
-                Self::next_unique_do_no(&mut tx, &settings.do_prefix, po_date, preferred.as_deref())
-                    .await?
-            }
+            None => Self::next_unique_do_no(&mut tx, &settings.do_prefix, po_date, None).await?,
         };
 
         let sent_at = detail
@@ -1712,32 +1701,7 @@ impl OrderRepo {
                 Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
             }
         } else {
-            let base_do = detail
-                .deliveries
-                .iter()
-                .find(|d| d.delivery.batch_no == 1)
-                .map(|d| d.delivery.do_no.as_str())
-                .or(detail.order.do_no.as_deref())
-                .map(str::trim)
-                .filter(|s| is_compact_doc_number(s))
-                .map(str::to_string);
-            if let Some(base) = base_do {
-                let mut chosen = String::new();
-                for suffix in (next_batch..).take(500) {
-                    let cand = format!("{base}-{suffix}");
-                    if !Self::do_no_exists(&mut tx, &cand).await? {
-                        chosen = cand;
-                        break;
-                    }
-                }
-                if chosen.is_empty() {
-                    Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
-                } else {
-                    chosen
-                }
-            } else {
-                Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
-            }
+            Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
         };
 
         sqlx::query(

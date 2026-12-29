@@ -176,29 +176,22 @@ impl PurchaseRepo {
             .await
             .map(|s| selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB"))
             .unwrap_or_else(|_| "PB".to_string());
-        let short_prefix = format!("{pfx}-{}-", date.format("%y%m"));
-        let legacy_prefix = format!("{pfx}-{}-", date.format("%Y%m"));
-        let like_short = format!("{short_prefix}%");
-        let like_legacy = format!("{legacy_prefix}%");
-        let existing: Vec<String> = sqlx::query_scalar(
-            "SELECT purchase_no FROM purchases WHERE purchase_no LIKE ? OR purchase_no LIKE ?",
-        )
-        .bind(&like_short)
-        .bind(&like_legacy)
-        .fetch_all(pool)
-        .await?;
+        let year_prefix = format!("{pfx}-{}-", date.format("%Y"));
+        let like_year = format!("{year_prefix}%");
+        let existing: Vec<String> =
+            sqlx::query_scalar("SELECT purchase_no FROM purchases WHERE purchase_no LIKE ?")
+                .bind(&like_year)
+                .fetch_all(pool)
+                .await?;
         let mut max_seq = 0i64;
         for no in existing {
-            let tail = no
-                .strip_prefix(&short_prefix)
-                .or_else(|| no.strip_prefix(&legacy_prefix));
-            if let Some(t) = tail
+            if let Some(t) = no.strip_prefix(&year_prefix)
                 && let Ok(n) = t.parse::<i64>()
             {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{short_prefix}{:03}", max_seq + 1))
+        Ok(format!("{year_prefix}{:06}", max_seq + 1))
     }
 
     pub async fn list(pool: &SqlitePool, f: &PurchaseFilter) -> anyhow::Result<Vec<Purchase>> {
