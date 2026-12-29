@@ -37,6 +37,21 @@
   }
   .doc-feature-box h3 { margin: 0 0 6px; font-size: 14px; }
   .doc-feature-box p { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+  .doc-head-row {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .btn-live-tour {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px;
+    border: 1px solid #f59e0b; background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    color: #92400e; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
+    box-shadow: 0 2px 6px rgba(245,158,11,0.18); transition: transform .15s, box-shadow .15s, background .15s;
+    white-space: nowrap;
+  }
+  .btn-live-tour:hover {
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    color: #fff; transform: translateY(-1px); box-shadow: 0 6px 14px rgba(245,158,11,0.32);
+  }
 </style>
 
 <div class="doc-hero">
@@ -117,8 +132,13 @@
 
 <!-- BAB 1 -->
 <div class="card doc-section" id="bab-navigasi">
-  <span class="doc-section-badge">Bab 1</span>
-  <h2 style="margin:0 0 6px;">Navigasi Modern, Aplikasi PWA &amp; Pusat Notifikasi Background</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 1</span>
+      <h2 style="margin:0 0 4px;">Navigasi Modern, Aplikasi PWA &amp; Pusat Notifikasi Background</h2>
+    </div>
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('navigasi')">🖱▶ Demo Live (Mouse + Suara)</button>
+  </div>
   <p class="muted" style="margin:0 0 12px;">Aplikasi responsif penuh untuk HP, Tablet, maupun Laptop, dilengkapi fitur instalasi seperti aplikasi asli (PWA) dan notifikasi latar belakang anti-spam.</p>
   <div class="grid grid-3">
     <div class="doc-feature-box">
@@ -141,8 +161,15 @@
 
 <!-- BAB 2 -->
 <div class="card doc-section" id="bab-penjualan">
-  <span class="doc-section-badge">Bab 2</span>
-  <h2 style="margin:0 0 6px;">Alur Penjualan B2B Lengkap (Penawaran → ACC → WA → Revisi)</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 2</span>
+      <h2 style="margin:0 0 4px;">Alur Penjualan B2B Lengkap (Penawaran → ACC → WA → Revisi)</h2>
+    </div>
+    {% if user.can_manage_orders() %}
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('penjualan')">🖱▶ Demo Live (Mouse + Suara)</button>
+    {% endif %}
+  </div>
   <p class="muted" style="margin:0 0 12px;">Sub-navigasi <strong>Penjualan &amp; Order</strong> memisahkan panel <em>Semua Order, Penawaran (Quotation), Purchase Order (PO), Surat Jalan (DO)</em>, dan <em>Invoice &amp; Tagihan</em> agar tim kerja lebih fokus.</p>
   <div class="docs-grid">
     <div class="doc-step-card">
@@ -181,8 +208,13 @@
 
 <!-- BAB 3 -->
 <div class="card doc-section" id="bab-po-do">
-  <span class="doc-section-badge">Bab 3</span>
-  <h2 style="margin:0 0 6px;">PO Otomatis, Edit &amp; Histori PO, Surat Jalan Parsial &amp; Penomoran 6 Digit</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 3</span>
+      <h2 style="margin:0 0 4px;">PO Otomatis, Edit &amp; Histori PO, Surat Jalan Parsial &amp; Penomoran 6 Digit</h2>
+    </div>
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('po_do')">🖱▶ Demo Live (Mouse + Suara)</button>
+  </div>
   <div class="grid grid-2" style="margin-bottom:12px;">
     <div class="doc-feature-box">
       <h3>Nomor PO Opsional (Auto-Generate) + Edit &amp; Histori</h3>
@@ -216,8 +248,15 @@
 
 <!-- BAB 4 -->
 <div class="card doc-section" id="bab-pembelian">
-  <span class="doc-section-badge">Bab 4</span>
-  <h2 style="margin:0 0 6px;">Pembelian Barang &amp; Perbandingan Harga Toko (Toko A / B / C)</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 4</span>
+      <h2 style="margin:0 0 4px;">Pembelian Barang &amp; Perbandingan Harga Toko (Toko A / B / C)</h2>
+    </div>
+    {% if user.can_manage_products() || user.can_view_reports() %}
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('pembelian')">🖱▶ Demo Live (Mouse + Suara)</button>
+    {% endif %}
+  </div>
   <p class="muted" style="margin:0 0 12px;">Sebelum membeli stok, bandingkan penawaran harga dari beberapa toko/supplier agar perusahaan selalu memperoleh harga beli terbaik.</p>
   <div class="docs-grid">
     <div class="doc-step-card">
@@ -246,8 +285,13 @@
 
 <!-- BAB 5 -->
 <div class="card doc-section" id="bab-kontak">
-  <span class="doc-section-badge">Bab 5</span>
-  <h2 style="margin:0 0 6px;">Kontak (Customer &amp; Supplier), Harga Khusus &amp; Jatuh Tempo</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 5</span>
+      <h2 style="margin:0 0 4px;">Kontak (Customer &amp; Supplier), Harga Khusus &amp; Jatuh Tempo</h2>
+    </div>
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('kontak')">🖱▶ Demo Live (Mouse + Suara)</button>
+  </div>
   <ul class="doc-list">
     <li><strong>Database Customer &amp; Supplier Lengkap (CRUD):</strong> Tambah, edit, cari, dan buka buku besar langsung dari menu <a href="/customers">Daftar Customer</a> dan <a href="/suppliers">Daftar Supplier</a>.</li>
     <li><strong>Harga Khusus per Customer (Default = Harga Termahal):</strong> Jika customer belum memiliki harga khusus untuk suatu barang, sistem otomatis memakai <strong>harga tertinggi (termahal)</strong> dari katalog &amp; histori agar margin terjaga. Harga khusus bisa diatur di halaman Customer atau langsung dicentang saat membuat penawaran.</li>
@@ -258,8 +302,13 @@
 
 <!-- BAB 6 -->
 <div class="card doc-section" id="bab-ai">
-  <span class="doc-section-badge">Bab 6</span>
-  <h2 style="margin:0 0 6px;">Smart Bisnis AI — CRM Otomatis &amp; Keputusan Bisnis</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 6</span>
+      <h2 style="margin:0 0 4px;">Smart Bisnis AI — CRM Otomatis &amp; Keputusan Bisnis</h2>
+    </div>
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('ai')">🖱▶ Demo Live (Mouse + Suara)</button>
+  </div>
   <p class="muted" style="margin:0 0 12px;">Buka menu <a href="/smart-ai">Smart Bisnis AI</a> untuk melihat radar operasional dan peluang penjualan dalam satu layar:</p>
   <div class="grid grid-2">
     <div class="doc-feature-box">
@@ -275,8 +324,15 @@
 
 <!-- BAB 7 -->
 <div class="card doc-section" id="bab-laporan">
-  <span class="doc-section-badge">Bab 7</span>
-  <h2 style="margin:0 0 6px;">Laporan, Buku Besar, Export Excel &amp; Cetak A4 Hitam</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 7</span>
+      <h2 style="margin:0 0 4px;">Laporan, Buku Besar, Export Excel &amp; Cetak A4 Hitam</h2>
+    </div>
+    {% if user.can_view_reports() || user.can_manage_products() %}
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('laporan')">🖱▶ Demo Live (Mouse + Suara)</button>
+    {% endif %}
+  </div>
   <ul class="doc-list">
     <li><strong>Sub-Menu Laporan Lengkap:</strong> Tersedia di sidebar <em>Laporan &amp; Buku Besar</em> — mencakup <em>Laporan Pemasok &amp; Pelanggan, Laporan Stok &amp; Katalog, Produk Terlaris, Laporan Item, Pembelian Produk, Penjualan Produk, Pembayaran Pembelian, Pembayaran Penjualan, Sales Representative, Buku Besar Piutang (AR)</em> (filter khusus customer), dan <em>Buku Besar Hutang (AP)</em> (filter khusus supplier).</li>
     <li><strong>Laporan Keuangan Sensitif (Khusus Owner):</strong> <em>Laporan Laba/Rugi, Pembelian &amp; Penjualan, Pajak (PPN), Laporan Biaya Operasional, Buku Besar Kas &amp; Bank, Neraca, Neraca Saldo</em>, serta <em>Log Aktivitas (Audit)</em> hanya dapat dibuka oleh Owner/role berizin profit.</li>
@@ -286,8 +342,13 @@
 
 <!-- BAB 8 -->
 <div class="card doc-section" id="bab-role">
-  <span class="doc-section-badge">Bab 8</span>
-  <h2 style="margin:0 0 6px;">Role, Hak Akses (RBAC) &amp; Keamanan Anti-Fraud</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 8</span>
+      <h2 style="margin:0 0 4px;">Role, Hak Akses (RBAC) &amp; Keamanan Anti-Fraud</h2>
+    </div>
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('role')">🖱▶ Demo Live (Mouse + Suara)</button>
+  </div>
   <p class="muted" style="margin:0 0 12px;">
     Role Anda saat ini: <span class="badge b-sent">{{ user.role_name }} ({{ user.role_code }})</span> — memiliki <strong>{{ user.permissions.len() }}</strong> hak akses aktif.
     {% if user.can_manage_users() %}Ubah matriks hak akses atau tambah role kustom kapan saja di <a href="/settings?tab=roles">Pengaturan → Role &amp; Hak Akses</a>.{% endif %}
@@ -337,8 +398,13 @@
 
 <!-- BAB 9 -->
 <div class="card doc-section" id="bab-settings">
-  <span class="doc-section-badge">Bab 9</span>
-  <h2 style="margin:0 0 6px;">Pengaturan Global, Tema Warna, Ganti Password &amp; Upgrade Aman</h2>
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 9</span>
+      <h2 style="margin:0 0 4px;">Pengaturan Global, Tema Warna, Ganti Password &amp; Upgrade Aman</h2>
+    </div>
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('settings')">🖱▶ Demo Live (Mouse + Suara)</button>
+  </div>
   <p class="muted" style="margin:0 0 12px;">Khusus Owner/Admin Sistem, seluruh konfigurasi tersentralisasi di menu <strong>Pengaturan &amp; Backup</strong>:</p>
   <div class="table-wrap">
     <table>

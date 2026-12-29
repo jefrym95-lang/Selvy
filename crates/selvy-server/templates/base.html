@@ -1559,5 +1559,721 @@ function copyWaComposer() {
     </div>
   </div>
 </div>
+
+<!-- ==================== LIVE INTERACTIVE MOUSE + VOICE TOUR ENGINE ==================== -->
+<style>
+  #liveTourSpot {
+    position: fixed; z-index: 9990; pointer-events: none; display: none;
+    border: 3px solid #f59e0b; border-radius: 10px;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.28), 0 0 28px rgba(245, 158, 11, 0.45);
+    transition: top 0.45s cubic-bezier(0.22,1,0.36,1), left 0.45s cubic-bezier(0.22,1,0.36,1),
+                width 0.45s cubic-bezier(0.22,1,0.36,1), height 0.45s cubic-bezier(0.22,1,0.36,1);
+    animation: tourSpotPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes tourSpotPulse {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(245,158,11,0.28), 0 0 24px rgba(245,158,11,0.45); }
+    50% { box-shadow: 0 0 0 8px rgba(245,158,11,0.18), 0 0 34px rgba(245,158,11,0.65); }
+  }
+  #liveTourCursor {
+    position: fixed; top: 0; left: 0; z-index: 9998; pointer-events: none; display: none;
+    transform: translate3d(-100px, -100px, 0);
+    transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  #liveTourCursor .tour-ptr {
+    display: block; filter: drop-shadow(0 4px 10px rgba(15,23,42,0.45));
+    transition: transform 0.14s ease;
+    transform-origin: 2px 2px;
+  }
+  #liveTourCursor.clicking .tour-ptr { transform: scale(0.82); }
+  #liveTourCursor .tour-tag {
+    position: absolute; left: 22px; top: 18px;
+    background: #0f172a; color: #fff; font-size: 11px; font-weight: 700;
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+    border: 1.5px solid #f59e0b; box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+  }
+  #liveTourRipple {
+    position: fixed; z-index: 9995; pointer-events: none; display: none;
+    width: 18px; height: 18px; margin: -9px 0 0 -9px;
+    border-radius: 999px; border: 3px solid #f59e0b; background: rgba(245,158,11,0.25);
+  }
+  #liveTourRipple.pop {
+    display: block;
+    animation: tourRipplePop 0.65s ease-out forwards;
+  }
+  @keyframes tourRipplePop {
+    0% { transform: scale(0.4); opacity: 1; }
+    100% { transform: scale(3.1); opacity: 0; }
+  }
+  #liveTourBar {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    z-index: 9999; display: none; width: min(740px, calc(100vw - 24px));
+    background: rgba(15, 23, 42, 0.96); color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 14px;
+    padding: 12px 15px; box-shadow: 0 18px 48px rgba(0,0,0,0.42);
+    backdrop-filter: blur(8px);
+  }
+  #liveTourBar.open { display: block; }
+  .lt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .lt-title { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: #fbbf24; }
+  .lt-dot { width: 8px; height: 8px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .lt-step { font-size: 11.5px; color: #cbd5e1; font-weight: 600; }
+  .lt-caption { font-size: 13px; line-height: 1.5; color: #f1f5f9; margin-bottom: 10px; }
+  .lt-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .lt-btn {
+    border: 1px solid rgba(148,163,184,0.32); background: rgba(30,41,59,0.9); color: #f8fafc;
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; font-family: inherit;
+  }
+  .lt-btn:hover { background: rgba(51,65,85,0.95); }
+  .lt-btn.primary { background: #f59e0b; border-color: #f59e0b; color: #0f172a; font-weight: 700; }
+  .lt-btn.primary:hover { background: #fbbf24; }
+  .lt-btn.danger { background: rgba(220,38,38,0.2); border-color: rgba(248,113,113,0.45); color: #fecaca; }
+  @media (max-width: 640px) {
+    #liveTourBar { bottom: 10px; padding: 10px 12px; }
+    .lt-caption { font-size: 12.5px; }
+    .lt-btn { padding: 6px 8px; font-size: 11.5px; }
+  }
+</style>
+
+<div id="liveTourSpot"></div>
+<div id="liveTourRipple"></div>
+<div id="liveTourCursor" aria-hidden="true">
+  <svg class="tour-ptr" width="28" height="28" viewBox="0 0 28 28" fill="none">
+    <path d="M3 2L12.5 25L16.2 15.8L25.5 12.2L3 2Z" fill="#0f172a" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>
+  </svg>
+  <span class="tour-tag" id="liveTourTag">Tutor Live</span>
+</div>
+
+<div id="liveTourBar" role="dialog" aria-label="Panduan Interaktif Live">
+  <div class="lt-head">
+    <span class="lt-title"><span class="lt-dot"></span><span id="ltTitle">Tur Interaktif Live</span></span>
+    <span class="lt-step" id="ltStepBadge">Langkah 1 / 1</span>
+  </div>
+  <div class="lt-caption" id="ltCaption">Memulai panduan...</div>
+  <div class="lt-actions">
+    <button type="button" class="lt-btn" onclick="LiveTour.prev()">◀ Sebelumnya</button>
+    <button type="button" class="lt-btn primary" id="ltPauseBtn" onclick="LiveTour.togglePause()">⏸ Jeda</button>
+    <button type="button" class="lt-btn" onclick="LiveTour.next()">Berikutnya ▶</button>
+    <button type="button" class="lt-btn" id="ltMuteBtn" onclick="LiveTour.toggleMute()">🔊 Suara: ON</button>
+    <button type="button" class="lt-btn" onclick="LiveTour.replayStep()">↺ Ulangi</button>
+    <button type="button" class="lt-btn" onclick="LiveTour.backToDocs()">📖 Docs</button>
+    <button type="button" class="lt-btn danger" style="margin-left:auto;" onclick="LiveTour.stop()">✕ Selesai</button>
+  </div>
+</div>
+
+<script>
+(function() {
+  const STORAGE_KEY = 'sdj_live_tour_v1';
+  const TOURS = {
+    navigasi: {
+      title: 'Bab 1 • Navigasi, PWA & Notifikasi',
+      steps: [
+        {
+          path: '/',
+          selector: '#sbSearchInput',
+          tag: 'Cari Menu',
+          inSidebar: true,
+          text: 'Selamat datang di panduan langsung! Di kotak Search Menu ini, Anda cukup mengetik nama menu seperti Pembelian atau Laporan untuk menemukannya seketika.'
+        },
+        {
+          path: '/',
+          selector: 'button[title="Tambah Cepat"]',
+          tag: 'Tambah Cepat',
+          action: 'open_quickadd',
+          text: 'Klik tombol tanda tambah di header atas untuk membuka shortcut Tambah Cepat, seperti membuat Penawaran Baru, Pembelian, Customer, atau Perbandingan Harga Toko.'
+        },
+        {
+          path: '/',
+          selector: 'button[title="Kalkulator Cepat"]',
+          tag: 'Kalkulator',
+          action: 'open_calc',
+          text: 'Di sebelahnya tersedia Kalkulator Cepat untuk menghitung perkalian harga atau PPN langsung tanpa perlu keluar dari aplikasi.'
+        },
+        {
+          path: '/notifications',
+          selector: 'a[href="/notifications"]',
+          tag: 'Pusat Notifikasi',
+          inSidebar: true,
+          text: 'Sekarang kita masuk ke Pusat Notifikasi. Semua peringatan jatuh tempo, permintaan ACC Owner, dan transaksi baru berkumpul rapi di sini tanpa pop-up mengganggu.'
+        },
+        {
+          path: '/notifications',
+          selector: '.topbar, .tabs, .card',
+          tag: 'Notif Background',
+          text: 'Aktifkan Push Notification dan Install Aplikasi PWA dari sidebar agar HP Anda tetap menerima pemberitahuan di latar belakang dengan sistem anti-spam.'
+        }
+      ]
+    },
+    penjualan: {
+      title: 'Bab 2 • Penawaran, ACC, WA & Revisi',
+      steps: [
+        {
+          path: '/orders/new',
+          selector: 'select[name="customer_id"], .ss-wrap',
+          tag: 'Pilih Customer',
+          text: 'Di halaman Buat Penawaran Baru, langkah pertama adalah memilih Customer. Dropdown ini bisa langsung diketik, dan sistem otomatis memuat Harga Khusus Customer atau harga tertinggi agar margin tetap aman.'
+        },
+        {
+          path: '/orders/new',
+          selector: '#taxPercent',
+          tag: 'PPN & DP 0%',
+          text: 'Di bagian PPN dan DP, nilai bawaan adalah nol persen. Jika PPN atau DP dibiarkan nol, maka tulisan PPN dan DP otomatis disembunyikan agar nota cetak terlihat bersih.'
+        },
+        {
+          path: '/orders/new',
+          selector: '.f-name',
+          tag: 'Ketik Item',
+          text: 'Pada kolom Nama Barang, Anda bisa mengetik untuk mencari katalog sambil memakai spasi secara bebas. Jika mengetik barang baru yang belum ada, sistem otomatis menambahkannya ke Master Barang.'
+        },
+        {
+          path: '/orders/new',
+          selector: '.f-qty',
+          tag: 'Qty & Harga',
+          text: 'Kolom Qty kini lebih lebar dan nyaman diedit di laptop maupun HP. Di sebelahnya, Harga Jual otomatis diformat dengan titik ribuan agar tidak pernah salah ketik nominal.'
+        },
+        {
+          path: '/orders/new',
+          selector: 'button[type="submit"]',
+          tag: 'Simpan Penawaran',
+          text: 'Setelah semua item sesuai, klik Simpan Penawaran. Dari halaman detail order nanti, Anda bisa kirim WA lengkap dengan link penawaran publik berlabel DRAFT sebelum di-ACC Owner, serta merevisi item kapan saja.'
+        },
+        {
+          path: '/orders?stage=quotation',
+          selector: '.topbar, table',
+          tag: 'Daftar Penawaran',
+          text: 'Di panel Penawaran ini, Anda dapat memantau status Draft, Terkirim, Ditolak, melakukan ACC Owner, mengirim rekapan Bulk WA, atau menghapus penawaran yang salah input sebelum menjadi PO.'
+        }
+      ]
+    },
+    po_do: {
+      title: 'Bab 3 • PO Otomatis, Surat Jalan & Nomor 6 Digit',
+      steps: [
+        {
+          path: '/orders?stage=po',
+          selector: 'a[href="/orders?stage=po"]',
+          tag: 'Panel PO',
+          inSidebar: true,
+          text: 'Panel Purchase Order memisahkan order yang sudah menerima PO customer. Jika perusahaan customer tidak memakai nomor PO, cukup kosongkan kolom nomor PO dan sistem otomatis membuat nomor PO-2026-000001. Nomor PO juga bisa diedit lengkap dengan histori perubahannya.'
+        },
+        {
+          path: '/orders?stage=delivery',
+          selector: 'a[href="/orders?stage=delivery"]',
+          tag: 'Surat Jalan (DO)',
+          inSidebar: true,
+          text: 'Panel Surat Jalan menampilkan semua pengiriman. Di dalam detail order, tersedia satu menu terpadu dengan tab Utama, Parsial bertahap, dan Histori. Nomor surat jalan berurut lurus 000001 lalu 000002 tanpa akhiran minus dua, memakai nama Supir atau Pengirim.'
+        },
+        {
+          path: '/orders?stage=invoice',
+          selector: 'a[href="/orders?stage=invoice"]',
+          tag: 'Invoice & Tagihan',
+          inSidebar: true,
+          text: 'Panel Invoice dan Tagihan merangkum seluruh tagihan aktif lengkap dengan sisa piutang, jatuh tempo, cetak A4 hitam pekat berlogo perusahaan, dan tombol Kirim WA penagihan.'
+        }
+      ]
+    },
+    pembelian: {
+      title: 'Bab 4 • Pembelian & Perbandingan Harga Toko',
+      steps: [
+        {
+          path: '/purchases/compare',
+          selector: '#cmpProduct',
+          tag: 'Pilih Barang',
+          text: 'Selamat datang di menu Perbandingan Harga Toko. Pertama, pilih barang yang ingin Anda bandingkan harga belinya dari beberapa toko.'
+        },
+        {
+          path: '/purchases/compare',
+          selector: '#cmpSupSelect',
+          tag: 'Toko A / B / C',
+          text: 'Selanjutnya pilih supplier yang sudah tersimpan, atau biarkan kosong lalu ketik nama toko baru seperti Toko A Jaya, Toko B Makmur, atau Toko C.'
+        },
+        {
+          path: '/purchases/compare',
+          selector: 'input[name="unit_price"]',
+          tag: 'Harga Beli',
+          text: 'Masukkan harga beli per unit beserta catatan minimal order atau ongkir, lalu klik Simpan Harga Toko. Baik Owner maupun Staff Admin bisa mengisi tabel perbandingan ini.'
+        },
+        {
+          path: '/purchases/compare',
+          selector: 'button[type="submit"]',
+          tag: 'Otomatis Termurah',
+          text: 'Sistem akan otomatis menandai toko paling murah dengan badge Bintang Termurah, menghitung selisih harga, dan menyediakan tombol satu klik Beli di Termurah.'
+        },
+        {
+          path: '/purchases',
+          selector: 'a[href="/purchases/new"]',
+          tag: 'Input Pembelian',
+          text: 'Dari Daftar Pembelian, klik Input Pembelian Baru untuk mencatat pembelian ke supplier, memperbarui HPP otomatis saat barang diterima, dan mencatat pembayaran hutang supplier.'
+        }
+      ]
+    },
+    kontak: {
+      title: 'Bab 5 • Kontak, Harga Khusus & Jatuh Tempo',
+      steps: [
+        {
+          path: '/customers',
+          selector: '.topbar, a[href*="action=new"], button',
+          tag: 'Database Customer',
+          text: 'Di halaman Daftar Customer, Anda bisa menambah dan mengedit data pelanggan, mengatur nomor WA utama dan cadangan, serta mengatur Jatuh Tempo Pembayaran seperti NET 7, 14, atau 30 hari.'
+        },
+        {
+          path: '/customers',
+          selector: '#pricing, form[action="/customers/prices"]',
+          tag: 'Harga Khusus',
+          text: 'Di bagian Harga Khusus Customer ini, Anda bisa mengatur harga jual khusus per barang. Untuk customer yang belum diatur, sistem otomatis memakai harga tertinggi agar profit tidak bocor.'
+        },
+        {
+          path: '/products',
+          selector: '.topbar, table',
+          tag: 'Master Barang',
+          text: 'Di menu Produk, semua katalog barang dan jasa tersimpan rapi dengan kode SKU, satuan, dan tombol langsung ke Laporan Stok.'
+        }
+      ]
+    },
+    ai: {
+      title: 'Bab 6 • Smart Bisnis AI & CRM Otomatis',
+      steps: [
+        {
+          path: '/smart-ai',
+          selector: '.funnel-grid',
+          tag: 'Funnel Pelanggan',
+          text: 'Di bagian atas Smart Bisnis AI, enam kartu funnel langsung menampilkan jumlah total pelanggan, leads baru, prospects, closing lunas, pelanggan aktif, dan pelanggan dormant.'
+        },
+        {
+          path: '/smart-ai',
+          selector: '.ai-box',
+          tag: 'Aksi Follow-up WA',
+          text: 'Empat panel berwarna ini langsung menampilkan daftar pelanggan yang harus segera dihubungi, mulai dari Penawaran Pending, Pengingat Repeat Order, sampai Prediksi Restock, lengkap dengan tombol Kirim WA.'
+        },
+        {
+          path: '/smart-ai?tab=strategy',
+          selector: '.tabs',
+          tag: 'Tab Strategis',
+          text: 'Gunakan tab di bawah ini untuk berpindah antara Antrean Penagihan Piutang, Analisa Produk, dan Rekomendasi Strategis berbasis data bisnis periode berjalan.'
+        }
+      ]
+    },
+    laporan: {
+      title: 'Bab 7 • Laporan, Buku Besar & Cetak A4',
+      steps: [
+        {
+          path: '/reports?mode=stock',
+          selector: '#repFilterBox',
+          tag: 'Filter Periode',
+          text: 'Setiap halaman laporan dilengkapi kotak filter fleksibel: Anda bisa memilih Bulan Ini, Bulan Sebelumnya, Tahun Ini, Sepanjang Waktu, atau Rentang Custom.'
+        },
+        {
+          path: '/reports?mode=stock',
+          selector: '.entries-ctrl',
+          tag: '25 / 50 / 100 / Semua',
+          text: 'Atur jumlah baris data yang tampil per halaman antara 25, 50, 100, atau Semua data sekaligus.'
+        },
+        {
+          path: '/reports?mode=stock',
+          selector: '.dt-tools',
+          tag: 'Export & Print A4',
+          text: 'Gunakan deretan tombol ini untuk Export CSV, Export Excel, Print A4 dengan garis dan angka hitam pekat, atau menyembunyikan kolom tertentu lewat Column Visibility.'
+        }
+      ]
+    },
+    role: {
+      title: 'Bab 8 • Role, Staff Admin & Anti-Fraud',
+      steps: [
+        {
+          path: '/docs',
+          selector: '#bab-role .doc-callout',
+          tag: 'Batas Anti-Fraud',
+          text: 'Role Staff Admin Operasional dirancang agar tim dapat mengelola penuh dari Pembelian dan Perbandingan Harga Toko sampai Penjualan, Surat Jalan, Invoice, dan Laporan Operasional, tanpa pernah melihat profit, HPP penjualan, biaya operasional, saldo bank, atau pengaturan.'
+        },
+        {
+          path: '/docs',
+          selector: '#bab-role table',
+          tag: 'Matriks Role',
+          text: 'Tabel Matriks Hak Akses ini menampilkan seluruh role aktif di perusahaan Anda beserta izin masing-masing. Owner dapat menambah atau mengubah hak akses kapan saja di menu Manajemen User.'
+        }
+      ]
+    },
+    settings: {
+      title: 'Bab 9 • Pengaturan, Tema Warna & Backup',
+      steps: [
+        {
+          path: '/settings?tab=business',
+          fallbackPath: '/docs',
+          fallbackSelector: '#bab-settings',
+          selector: 'form, .card',
+          tag: 'Profil Bisnis',
+          text: 'Di Pengaturan Profil Bisnis, Owner dapat mengubah nama perusahaan, kop surat, alamat, NPWP, dan nama penanda tangan dokumen.'
+        },
+        {
+          path: '/settings?tab=numbering',
+          fallbackPath: '/docs',
+          fallbackSelector: '#bab-settings table',
+          selector: 'input[name="quotation_prefix"], .card',
+          tag: 'Prefix 6 Digit',
+          text: 'Di tab Penomoran dan Cetak, Anda dapat menyesuaikan prefix ringkas 1 baris dengan format tahun 4 digit dan 6 digit nomor urut, serta mengatur default PPN dan DP.'
+        },
+        {
+          path: '/settings?tab=theme',
+          fallbackPath: '/docs',
+          fallbackSelector: '#bab-settings',
+          selector: '.card',
+          tag: 'Tema Warna Global',
+          text: 'Di tab Warna dan Tampilan, Anda bebas mengganti palet warna aplikasi secara global sesuai identitas perusahaan.'
+        },
+        {
+          path: '/settings?tab=backup',
+          fallbackPath: '/docs',
+          fallbackSelector: '#bab-settings .doc-callout',
+          selector: '.card',
+          tag: 'Backup & Upgrade Aman',
+          text: 'Di tab Backup dan Sync, Anda dapat mengunduh cadangan database SQLite, menyinkronkan Google Sheet, dan menggabungkan item duplikat. Semua data tersimpan terpisah sehingga aman saat aplikasi di-upgrade.'
+        }
+      ]
+    }
+  };
+
+  let state = null;
+  let stepTimer = null;
+  let activeEl = null;
+  let pickedVoice = null;
+
+  function pickIndonesianVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    return voices.find(v => /^id[-_]/i.test(v.lang))
+      || voices.find(v => /indonesia/i.test(v.name))
+      || voices.find(v => /^ms[-_]/i.test(v.lang))
+      || voices[0] || null;
+  }
+  if ('speechSynthesis' in window) {
+    pickedVoice = pickIndonesianVoice();
+    window.speechSynthesis.onvoiceschanged = function() { pickedVoice = pickIndonesianVoice(); };
+  }
+
+  function saveState() {
+    try {
+      if (state) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      else sessionStorage.removeItem(STORAGE_KEY);
+    } catch (e) {}
+  }
+
+  function loadState() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function clearTimersAndSpeech() {
+    if (stepTimer) { clearTimeout(stepTimer); stepTimer = null; }
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+  }
+
+  function hideVisuals() {
+    const spot = document.getElementById('liveTourSpot');
+    const cur = document.getElementById('liveTourCursor');
+    const rip = document.getElementById('liveTourRipple');
+    const bar = document.getElementById('liveTourBar');
+    if (spot) spot.style.display = 'none';
+    if (cur) cur.style.display = 'none';
+    if (rip) { rip.style.display = 'none'; rip.classList.remove('pop'); }
+    if (bar) bar.classList.remove('open');
+    document.querySelectorAll('.hdr-popover.open').forEach(p => p.classList.remove('open'));
+  }
+
+  function positionOnElement(el, triggerClickAnim) {
+    const spot = document.getElementById('liveTourSpot');
+    const cur = document.getElementById('liveTourCursor');
+    const rip = document.getElementById('liveTourRipple');
+    if (!spot || !cur) return;
+    if (!el) {
+      spot.style.display = 'none';
+      const cx = Math.round(window.innerWidth * 0.5);
+      const cy = Math.round(window.innerHeight * 0.36);
+      cur.style.display = 'block';
+      cur.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const pad = 5;
+    spot.style.display = 'block';
+    spot.style.left = Math.max(4, r.left - pad) + 'px';
+    spot.style.top = Math.max(4, r.top - pad) + 'px';
+    spot.style.width = Math.min(window.innerWidth - 8, r.width + pad * 2) + 'px';
+    spot.style.height = Math.max(24, r.height + pad * 2) + 'px';
+
+    const cx = Math.min(window.innerWidth - 36, Math.max(12, Math.round(r.left + Math.min(r.width * 0.5, 110))));
+    const cy = Math.min(window.innerHeight - 36, Math.max(12, Math.round(r.top + r.height * 0.55)));
+    cur.style.display = 'block';
+    cur.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+
+    if (triggerClickAnim && rip) {
+      setTimeout(() => {
+        if (!state || state.paused) return;
+        cur.classList.add('clicking');
+        rip.style.left = cx + 'px';
+        rip.style.top = cy + 'px';
+        rip.classList.remove('pop');
+        void rip.offsetWidth;
+        rip.classList.add('pop');
+        setTimeout(() => cur.classList.remove('clicking'), 180);
+      }, 680);
+    }
+  }
+
+  function findTarget(selector) {
+    if (!selector) return null;
+    const parts = selector.split(',').map(s => s.trim()).filter(Boolean);
+    for (const sel of parts) {
+      try {
+        const el = document.querySelector(sel);
+        if (el && el.getClientRects().length > 0) return el;
+      } catch (e) {}
+    }
+    for (const sel of parts) {
+      try {
+        const el = document.querySelector(sel);
+        if (el) return el;
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function speakAndAdvance(text) {
+    clearTimersAndSpeech();
+    const fallbackMs = Math.max(4500, Math.min(11500, (text || '').length * 72));
+    const scheduleNext = (delay) => {
+      if (stepTimer) clearTimeout(stepTimer);
+      stepTimer = setTimeout(() => {
+        if (state && !state.paused) LiveTour.next();
+      }, delay);
+    };
+
+    if (state.muted || !('speechSynthesis' in window)) {
+      scheduleNext(fallbackMs);
+      return;
+    }
+
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'id-ID';
+      u.rate = 1.02;
+      u.pitch = 1.0;
+      const v = pickedVoice || pickIndonesianVoice();
+      if (v) u.voice = v;
+      let finished = false;
+      u.onend = () => {
+        if (finished) return;
+        finished = true;
+        if (state && !state.paused) scheduleNext(950);
+      };
+      u.onerror = () => {
+        if (finished) return;
+        finished = true;
+        if (state && !state.paused) scheduleNext(fallbackMs);
+      };
+      window.speechSynthesis.speak(u);
+      // Safety net if browser blocks autoplay TTS after cross-page load
+      stepTimer = setTimeout(() => {
+        if (!finished && state && !state.paused && !window.speechSynthesis.speaking) {
+          finished = true;
+          LiveTour.next();
+        }
+      }, fallbackMs + 2500);
+    } catch (e) {
+      scheduleNext(fallbackMs);
+    }
+  }
+
+  function syncBar(tour, step) {
+    const bar = document.getElementById('liveTourBar');
+    if (!bar) return;
+    bar.classList.add('open');
+    document.getElementById('ltTitle').textContent = tour.title;
+    document.getElementById('ltStepBadge').textContent = `Langkah ${state.stepIdx + 1} / ${tour.steps.length}`;
+    document.getElementById('ltCaption').textContent = step.text;
+    document.getElementById('liveTourTag').textContent = step.tag || 'Tutor Live';
+    document.getElementById('ltPauseBtn').textContent = state.paused ? '▶ Lanjut' : '⏸ Jeda';
+    document.getElementById('ltMuteBtn').textContent = state.muted ? '🔇 Suara: OFF' : '🔊 Suara: ON';
+  }
+
+  function sameUrl(targetPath) {
+    try {
+      const t = new URL(targetPath, window.location.origin);
+      if (t.pathname !== window.location.pathname) return false;
+      const curP = new URLSearchParams(window.location.search);
+      let match = true;
+      t.searchParams.forEach((v, k) => { if (curP.get(k) !== v) match = false; });
+      return match;
+    } catch (e) { return true; }
+  }
+
+  function runCurrentStep() {
+    if (!state) return;
+    const tour = TOURS[state.tourId];
+    if (!tour || state.stepIdx >= tour.steps.length) {
+      clearTimersAndSpeech();
+      const bar = document.getElementById('liveTourBar');
+      if (bar) {
+        bar.classList.add('open');
+        document.getElementById('ltStepBadge').textContent = 'Selesai ✓';
+        document.getElementById('ltCaption').textContent = 'Panduan selesai! Anda bisa langsung mempraktikkan menu ini atau kembali ke Dokumentasi untuk mencoba bab lainnya.';
+      }
+      const spot = document.getElementById('liveTourSpot');
+      if (spot) spot.style.display = 'none';
+      if (!state.muted && 'speechSynthesis' in window) {
+        try {
+          const doneU = new SpeechSynthesisUtterance('Panduan selesai. Silakan langsung dicoba, atau klik tombol Docs untuk memilih tutorial lainnya.');
+          doneU.lang = 'id-ID';
+          const v = pickedVoice || pickIndonesianVoice();
+          if (v) doneU.voice = v;
+          window.speechSynthesis.speak(doneU);
+        } catch (e) {}
+      }
+      state = null;
+      saveState();
+      return;
+    }
+
+    const step = tour.steps[state.stepIdx];
+    const targetPath = (step.fallbackPath && !window.__CAN_SETTINGS__ && step.path.startsWith('/settings'))
+      ? step.fallbackPath : step.path;
+
+    if (targetPath && !sameUrl(targetPath)) {
+      saveState();
+      window.location.href = targetPath;
+      return;
+    }
+
+    syncBar(tour, step);
+    document.querySelectorAll('.hdr-popover.open').forEach(p => p.classList.remove('open'));
+
+    if (step.inSidebar && window.innerWidth <= 960) {
+      const sb = document.getElementById('appSidebar');
+      const ov = document.getElementById('sidebarOverlay');
+      if (sb) sb.classList.add('open');
+      if (ov) ov.classList.add('open');
+    } else if (!step.inSidebar && window.innerWidth <= 960) {
+      if (typeof toggleSidebar === 'function') toggleSidebar(true);
+    }
+
+    const sel = (targetPath === step.fallbackPath && step.fallbackSelector) ? step.fallbackSelector : step.selector;
+    let el = findTarget(sel);
+    if (el) {
+      const grp = el.closest('.nav-group');
+      if (grp) grp.classList.add('open');
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); } catch (e) {}
+    }
+    activeEl = el;
+
+    setTimeout(() => {
+      positionOnElement(el, true);
+      if (step.action === 'open_quickadd') {
+        setTimeout(() => {
+          const pop = document.getElementById('quickAddPop');
+          if (pop && state) pop.classList.add('open');
+        }, 720);
+      } else if (step.action === 'open_calc') {
+        setTimeout(() => {
+          const pop = document.getElementById('calcPop');
+          if (pop && state) pop.classList.add('open');
+        }, 720);
+      }
+    }, 320);
+
+    if (!state.paused) {
+      speakAndAdvance(step.text);
+    }
+  }
+
+  window.__CAN_SETTINGS__ = {% if user.can_access_settings_panel() %}true{% else %}false{% endif %};
+
+  window.LiveTour = {
+    start: function(tourId) {
+      if (!TOURS[tourId]) return;
+      clearTimersAndSpeech();
+      // Unlock Web Speech audio on user click gesture
+      if ('speechSynthesis' in window) {
+        try {
+          const ping = new SpeechSynthesisUtterance('Memulai panduan langsung.');
+          ping.lang = 'id-ID';
+          ping.volume = 0.01;
+          window.speechSynthesis.speak(ping);
+        } catch (e) {}
+      }
+      state = { tourId: tourId, stepIdx: 0, muted: false, paused: false };
+      saveState();
+      runCurrentStep();
+    },
+    next: function() {
+      if (!state) { hideVisuals(); return; }
+      clearTimersAndSpeech();
+      state.stepIdx += 1;
+      saveState();
+      runCurrentStep();
+    },
+    prev: function() {
+      if (!state) return;
+      clearTimersAndSpeech();
+      state.stepIdx = Math.max(0, state.stepIdx - 1);
+      saveState();
+      runCurrentStep();
+    },
+    replayStep: function() {
+      if (!state) return;
+      clearTimersAndSpeech();
+      state.paused = false;
+      saveState();
+      runCurrentStep();
+    },
+    togglePause: function() {
+      if (!state) return;
+      state.paused = !state.paused;
+      saveState();
+      if (state.paused) {
+        clearTimersAndSpeech();
+        document.getElementById('ltPauseBtn').textContent = '▶ Lanjut';
+      } else {
+        runCurrentStep();
+      }
+    },
+    toggleMute: function() {
+      if (!state) return;
+      state.muted = !state.muted;
+      saveState();
+      document.getElementById('ltMuteBtn').textContent = state.muted ? '🔇 Suara: OFF' : '🔊 Suara: ON';
+      if (state.muted) {
+        clearTimersAndSpeech();
+        if (!state.paused) speakAndAdvance(TOURS[state.tourId]?.steps[state.stepIdx]?.text || '');
+      } else if (!state.paused) {
+        runCurrentStep();
+      }
+    },
+    backToDocs: function() {
+      this.stop();
+      window.location.href = '/docs';
+    },
+    stop: function() {
+      clearTimersAndSpeech();
+      state = null;
+      activeEl = null;
+      saveState();
+      hideVisuals();
+    }
+  };
+
+  window.addEventListener('resize', () => { if (state && activeEl) positionOnElement(activeEl, false); });
+  window.addEventListener('scroll', () => { if (state && activeEl) positionOnElement(activeEl, false); }, { passive: true });
+
+  // Resume tour automatically after cross-page navigation
+  const resumed = loadState();
+  if (resumed && TOURS[resumed.tourId]) {
+    state = resumed;
+    setTimeout(runCurrentStep, 420);
+  }
+})();
+</script>
 </body>
 </html>
