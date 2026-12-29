@@ -16,8 +16,8 @@ use selvy_domain::{
 };
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter,
-    OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, RoleRepo, SettingsRepo, SmartAiRepo,
-    SupplierRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
+    OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, PushRepo, RoleRepo, SettingsRepo,
+    SmartAiRepo, SupplierRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
     generate_invoice_pdf, generate_quotation_pdf, sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
@@ -5271,10 +5271,22 @@ pub async fn purchase_receive(
         return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
     }
     match PurchaseRepo::mark_received(&state.pool, &id).await {
-        Ok(()) => Redirect::to(&format!(
-            "/purchases/{id}?flash=Barang+diterima+dan+HPP+Master+Barang+diperbarui"
-        ))
-        .into_response(),
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "PURCHASE",
+                &id,
+                "RECEIVE_PURCHASE",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "purchase_id": id }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/purchases/{id}?flash=Barang+diterima+dan+HPP+Master+Barang+diperbarui"
+            ))
+            .into_response()
+        }
         Err(e) => Redirect::to(&format!(
             "/purchases/{id}?flash=Error:+{}",
             wa_percent_encode(&e.to_string())
@@ -5305,6 +5317,7 @@ pub async fn purchase_record_payment(
         )
             .into_response();
     }
+    let paid_amt = f.amount;
     let input = RecordPurchasePaymentInput {
         payment_date: f.payment_date,
         amount: f.amount,
@@ -5313,10 +5326,22 @@ pub async fn purchase_record_payment(
         notes: f.notes.unwrap_or_default(),
     };
     match PurchaseRepo::record_payment(&state.pool, &id, input, &user.full_name).await {
-        Ok(()) => Redirect::to(&format!(
-            "/purchases/{id}?flash=Pembayaran+ke+supplier+berhasil+dicatat"
-        ))
-        .into_response(),
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "PURCHASE",
+                &id,
+                "RECORD_PURCHASE_PAYMENT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "amount": paid_amt }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/purchases/{id}?flash=Pembayaran+ke+supplier+berhasil+dicatat"
+            ))
+            .into_response()
+        }
         Err(e) => Redirect::to(&format!(
             "/purchases/{id}?flash=Error:+{}",
             wa_percent_encode(&e.to_string())
@@ -5540,7 +5565,21 @@ pub async fn expense_save(
         notes: f.notes.unwrap_or_default(),
     };
     match ExpenseRepo::upsert(&state.pool, input, &user.full_name).await {
-        Ok(_) => {
+        Ok(exp) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "EXPENSE",
+                &exp.id,
+                "SAVE_EXPENSE",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "expense_no": exp.expense_no,
+                    "description": exp.description,
+                    "amount": exp.amount,
+                }),
+            )
+            .await;
             Redirect::to("/expenses?flash=Biaya+operasional+berhasil+disimpan").into_response()
         }
         Err(e) => Redirect::to(&format!(
@@ -5768,6 +5807,7 @@ pub async fn notifications_page(
         "unpaid" => "unpaid",
         "payables" => "payables",
         "birthday" => "birthday",
+        "activity" => "activity",
         _ => "all",
     }
     .to_string();
@@ -6033,13 +6073,44 @@ pub async fn notifications_page(
         })
         .collect();
 
+    // 5. Recent deduplicated transaction / activity notifications
+    let recent_events = PushRepo::list_recent_events(&state.pool, 40)
+        .await
+        .unwrap_or_default();
+    let activity_items: Vec<NotificationRow> = recent_events
+        .into_iter()
+        .map(|ev| NotificationRow {
+            category: "activity".into(),
+            severity: ev.severity,
+            badge: "AKTIVITAS".into(),
+            title: ev.title,
+            subtitle: ev.body,
+            meta: selvy_domain::format_ddmmyyyy(&ev.created_at),
+            amount_label: String::new(),
+            href: if ev.url.is_empty() {
+                "/notifications".into()
+            } else {
+                ev.url
+            },
+            action_label: "Buka".into(),
+            wa_phone: String::new(),
+            wa_alt_phone: String::new(),
+            wa_message: String::new(),
+        })
+        .collect();
+
     let overdue_count = overdue_items.len();
     let approval_count = approval_items.len();
     let unpaid_count = unpaid_items.len();
     let payables_count = payable_items.len();
     let birthday_count = birthday_items.len();
-    let total_count =
-        overdue_count + approval_count + unpaid_count + payables_count + birthday_count;
+    let activity_count = activity_items.len();
+    let total_count = overdue_count
+        + approval_count
+        + unpaid_count
+        + payables_count
+        + birthday_count
+        + activity_count;
 
     let mut all_items: Vec<NotificationRow> = Vec::with_capacity(total_count);
     all_items.extend(overdue_items.into_iter().map(|(_, row)| row));
@@ -6047,6 +6118,7 @@ pub async fn notifications_page(
     all_items.extend(unpaid_items.into_iter().map(|(_, row)| row));
     all_items.extend(payable_items);
     all_items.extend(birthday_items);
+    all_items.extend(activity_items);
 
     let items: Vec<NotificationRow> = if active_tab == "all" {
         all_items
@@ -6056,6 +6128,8 @@ pub async fn notifications_page(
             .filter(|it| it.category == active_tab)
             .collect()
     };
+
+    let push_sub_count = PushRepo::count_subscriptions(&state.pool, &user.id).await;
 
     HtmlTemplate(NotificationsTemplate {
         active_nav: "notifications",
@@ -6069,7 +6143,9 @@ pub async fn notifications_page(
         unpaid_count,
         payables_count,
         birthday_count,
+        activity_count,
         overdue_total,
+        push_sub_count,
     })
     .into_response()
 }
@@ -6134,7 +6210,7 @@ pub async fn pwa_manifest(State(state): State<AppState>) -> Response {
 }
 
 pub async fn pwa_sw() -> Response {
-    const SW_JS: &str = r#"const CACHE_NAME = 'silem-erp-v1';
+    const SW_JS: &str = r#"const CACHE_NAME = 'silem-erp-v2';
 const STATIC_ASSETS = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -6172,6 +6248,28 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+self.addEventListener('push', (event) => {
+  let payload = { title: 'PT. SILEM DELAPAN JAYA', body: 'Ada pembaruan transaksi terbaru.', url: '/notifications', tag: 'silem-default' };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = Object.assign(payload, parsed || {});
+    } catch (e) {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: payload.tag || 'silem-default',
+      renotify: false,
+      data: { url: payload.url || '/notifications' }
+    })
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || '/notifications';
@@ -6203,4 +6301,91 @@ self.addEventListener('notificationclick', (event) => {
         SW_JS,
     )
         .into_response()
+}
+
+pub async fn api_push_vapid_key(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+) -> Response {
+    match PushRepo::ensure_vapid_keys(&state.pool).await {
+        Ok((_, pub_key)) => Json(serde_json::json!({ "public_key": pub_key })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PushSubscribeBody {
+    pub endpoint: String,
+    pub keys: PushSubKeys,
+}
+
+#[derive(Deserialize)]
+pub struct PushSubKeys {
+    pub p256dh: String,
+    pub auth: String,
+}
+
+pub async fn api_push_subscribe(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<PushSubscribeBody>,
+) -> Response {
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    match PushRepo::upsert_subscription(
+        &state.pool,
+        &user.id,
+        &body.endpoint,
+        &body.keys.p256dh,
+        &body.keys.auth,
+        ua,
+    )
+    .await
+    {
+        Ok(()) => {
+            let count = PushRepo::count_subscriptions(&state.pool, &user.id).await;
+            Json(serde_json::json!({ "ok": true, "subscriptions": count })).into_response()
+        }
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PushUnsubscribeBody {
+    pub endpoint: String,
+}
+
+pub async fn api_push_unsubscribe(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<PushUnsubscribeBody>,
+) -> Response {
+    let _ = PushRepo::delete_subscription(&state.pool, &body.endpoint).await;
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+pub async fn api_push_test(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
+    let company_name = SettingsRepo::get_company(&state.pool)
+        .await
+        .map(|c| c.company_name)
+        .unwrap_or_else(|_| "PT. SILEM DELAPAN JAYA".to_string());
+    match PushRepo::send_test_push(&state.pool, &user.id, &company_name).await {
+        Ok(sent) => Json(serde_json::json!({ "ok": true, "sent": sent })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }

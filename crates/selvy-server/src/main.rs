@@ -146,6 +146,16 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/header/notifications",
             get(handlers::api_header_notifications),
         )
+        .route(
+            "/api/v1/push/vapid-public-key",
+            get(handlers::api_push_vapid_key),
+        )
+        .route("/api/v1/push/subscribe", post(handlers::api_push_subscribe))
+        .route(
+            "/api/v1/push/unsubscribe",
+            post(handlers::api_push_unsubscribe),
+        )
+        .route("/api/v1/push/test", post(handlers::api_push_test))
         // Reports & Export
         .route("/reports", get(handlers::reports_page))
         .route("/reports/export.xlsx", get(handlers::reports_export_xlsx))
@@ -306,9 +316,10 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    // Start non-blocking background workers (Google Sheets read-only backup & verified daily SQLite backup)
+    // Start non-blocking background workers (Google Sheets read-only backup, daily SQLite backup, overdue Web Push)
     spawn_backup_sync_worker(pool.clone());
     spawn_daily_backup_worker(pool.clone());
+    selvy_infra::spawn_overdue_push_worker(pool.clone());
 
     if std::env::var("SELVY_AUTO_SYNC_RAW")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))

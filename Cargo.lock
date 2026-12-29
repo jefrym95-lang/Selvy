@@ -1998,6 +1998,7 @@ dependencies = [
  "printpdf",
  "rand 0.8.8",
  "reqwest",
+ "ring",
  "rust_xlsxwriter",
  "selvy-domain",
  "serde",

@@ -484,5 +484,7 @@ pub struct NotificationsTemplate {
     pub unpaid_count: usize,
     pub payables_count: usize,
     pub birthday_count: usize,
+    pub activity_count: usize,
     pub overdue_total: i64,
+    pub push_sub_count: i64,
 }

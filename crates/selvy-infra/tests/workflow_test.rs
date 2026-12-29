@@ -1170,3 +1170,53 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     assert_eq!(p_no, "BL-2612-001");
     assert_eq!(e_no, "OP-2612-001");
 }
+
+#[tokio::test]
+async fn test_web_push_vapid_and_anti_spam_deduplication() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    // 1. VAPID keypair generated once and persisted identically
+    let (k1, pub1) = selvy_infra::PushRepo::ensure_vapid_keys(&pool)
+        .await
+        .unwrap();
+    let (k2, pub2) = selvy_infra::PushRepo::ensure_vapid_keys(&pool)
+        .await
+        .unwrap();
+    assert_eq!(k1, k2);
+    assert_eq!(pub1, pub2);
+    assert!(!pub1.is_empty());
+
+    // 2. Anti-spam dedup_key: first emit returns true, repeated identical emit returns false
+    let first = selvy_infra::PushRepo::emit_event(
+        &pool,
+        "order_created:test-123",
+        "CREATE_ORDER",
+        "info",
+        "Penawaran Baru: SDJ-2612-001",
+        "PT Test • Rp 1.000.000",
+        "/orders/test-123",
+        "Admin",
+    )
+    .await
+    .unwrap();
+    assert!(first);
+
+    let duplicate = selvy_infra::PushRepo::emit_event(
+        &pool,
+        "order_created:test-123",
+        "CREATE_ORDER",
+        "info",
+        "Penawaran Baru: SDJ-2612-001",
+        "PT Test • Rp 1.000.000",
+        "/orders/test-123",
+        "Admin",
+    )
+    .await
+    .unwrap();
+    assert!(!duplicate);
+
+    let recent = selvy_infra::PushRepo::list_recent_events(&pool, 20)
+        .await
+        .unwrap();
+    assert_eq!(recent.len(), 1);
+}

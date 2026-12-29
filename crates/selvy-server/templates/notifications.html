@@ -40,6 +40,7 @@
 <div class="card">
   <div class="tabs" style="margin-bottom:14px;">
     <a href="/notifications?tab=all" class="tab {% if active_tab == "all" %}active{% endif %}">Semua ({{ total_count }})</a>
+    <a href="/notifications?tab=activity" class="tab {% if active_tab == "activity" %}active{% endif %}">Aktivitas Transaksi ({{ activity_count }})</a>
     <a href="/notifications?tab=overdue" class="tab {% if active_tab == "overdue" %}active{% endif %}" style="{% if overdue_count > 0 && active_tab != "overdue" %}color:var(--danger);font-weight:700;{% endif %}">Terlambat Bayar ({{ overdue_count }})</a>
     <a href="/notifications?tab=approval" class="tab {% if active_tab == "approval" %}active{% endif %}">Menunggu ACC ({{ approval_count }})</a>
     <a href="/notifications?tab=unpaid" class="tab {% if active_tab == "unpaid" %}active{% endif %}">Piutang Berjalan ({{ unpaid_count }})</a>
@@ -92,36 +93,70 @@
 (function() {
   const box = document.getElementById('notifDeviceStatus');
   const btn = document.getElementById('enableDeviceNotifBtn');
-  function renderStatus() {
+  let subCount = {{ push_sub_count }};
+
+  function renderStatus(extraMsg) {
     if (!('Notification' in window)) {
       if (btn) btn.style.display = 'none';
       if (box) { box.style.display = 'block'; box.textContent = 'Browser ini belum mendukung notifikasi perangkat. Gunakan Chrome/Edge/Safari PWA untuk menerima notifikasi langsung di HP.'; }
       return;
     }
     if (Notification.permission === 'granted') {
-      if (btn) { btn.textContent = '✓ Notifikasi Perangkat Aktif (Kirim Tes)'; btn.classList.remove('btn-accent'); btn.classList.add('btn-secondary'); }
-      if (box) { box.style.display = 'block'; box.innerHTML = '<strong>✓ Notifikasi HP / Browser Aktif.</strong> Sistem otomatis memberi tahu Anda saat ada invoice yang melewati jatuh tempo pembayaran customer.'; }
+      if (btn) { btn.textContent = '✓ Background Push Aktif (Kirim Tes)'; btn.classList.remove('btn-accent'); btn.classList.add('btn-secondary'); }
+      if (box) {
+        box.style.display = 'block';
+        box.innerHTML = '<strong>✓ Notifikasi Background PWA Aktif</strong> (' + subCount + ' perangkat terdaftar). '
+          + 'Anda akan menerima notifikasi otomatis saat ada penawaran, PO, surat jalan, pembayaran, atau tagihan terlambat — <strong>walau aplikasi ditutup</strong>. '
+          + '<span class="muted">Dilengkapi anti-spam: transaksi yang sama tidak dikirim berulang.</span>'
+          + (extraMsg ? '<div style="margin-top:4px;color:var(--ok);">' + extraMsg + '</div>' : '');
+      }
     } else if (Notification.permission === 'denied') {
       if (box) { box.style.display = 'block'; box.innerHTML = '<strong style="color:var(--danger);">Notifikasi diblokir di pengaturan browser.</strong> Izinkan notifikasi untuk situs ini melalui pengaturan browser HP Anda.'; }
+    } else {
+      if (box) {
+        box.style.display = 'block';
+        box.innerHTML = 'Klik <strong>Aktifkan Notifikasi HP / Browser</strong> agar setiap transaksi baru &amp; tagihan terlambat langsung masuk ke HP meski aplikasi sedang ditutup (anti-spam aktif).';
+      }
     }
   }
+
   window.enableDeviceNotifications = async function() {
     if (!('Notification' in window)) return;
     let perm = Notification.permission;
     if (perm !== 'granted') {
       perm = await Notification.requestPermission();
     }
-    renderStatus();
-    if (perm === 'granted') {
-      const title = '{{ company.company_name }} — Notifikasi Aktif';
-      const body = {% if overdue_count > 0 %}'Terdapat {{ overdue_count }} invoice terlambat bayar (total {{ overdue_total|idr }}). Ketuk untuk melihat detail.'{% else %}'Pengingat jatuh tempo pembayaran & persetujuan order sudah aktif di perangkat ini.'{% endif %};
-      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-        const reg = await navigator.serviceWorker.ready;
-        reg.showNotification(title, { body, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: '/notifications?tab=overdue' } });
-      } else {
-        new Notification(title, { body, icon: '/icon-192.png' });
-      }
+    if (perm !== 'granted') {
+      renderStatus();
+      return;
     }
+    try {
+      if (window.syncWebPushSubscription) {
+        const res = await window.syncWebPushSubscription(true);
+        if (res && typeof res.subscriptions === 'number') subCount = res.subscriptions;
+      }
+      const csrf = (document.cookie.match(/(?:^|;\s*)app_csrf=([^;]+)/) || [])[1] || '';
+      const tr = await fetch('/api/v1/push/test', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': decodeURIComponent(csrf) }
+      });
+      if (tr.ok) {
+        const td = await tr.json();
+        if (td.sent > 0) {
+          renderStatus('Tes Background Push berhasil dikirim ke ' + td.sent + ' perangkat.');
+          return;
+        }
+      }
+    } catch (e) {}
+    const title = '{{ company.company_name }} — Notifikasi Aktif';
+    const body = {% if overdue_count > 0 %}'Terdapat {{ overdue_count }} invoice terlambat bayar (total {{ overdue_total|idr }}). Ketuk untuk melihat detail.'{% else %}'Notifikasi transaksi & jatuh tempo pembayaran aktif di perangkat ini.'{% endif %};
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      const reg = await navigator.serviceWorker.ready;
+      reg.showNotification(title, { body, icon: '/icon-192.png', badge: '/icon-192.png', tag: 'silem-test-notif', renotify: false, data: { url: '/notifications' } });
+    } else {
+      new Notification(title, { body, icon: '/icon-192.png', tag: 'silem-test-notif' });
+    }
+    renderStatus();
   };
   renderStatus();
   if (window._deferredPwaPrompt) {

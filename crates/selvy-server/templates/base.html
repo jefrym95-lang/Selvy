@@ -1221,6 +1221,50 @@ function dismissGuide() {
     if (sbBtn) sbBtn.style.display = 'none';
     if (pgBtn) pgBtn.style.display = 'none';
   };
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = window.atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; ++i) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  window.syncWebPushSubscription = async function(force) {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return null;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const kr = await fetch('/api/v1/push/vapid-public-key');
+        if (!kr.ok) return null;
+        const kd = await kr.json();
+        if (!kd.public_key) return null;
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(kd.public_key)
+        });
+      }
+      if (!force && sessionStorage.getItem('silem_push_synced') === '1') return null;
+      const csrf = (document.cookie.match(/(?:^|;\s*)app_csrf=([^;]+)/) || [])[1] || '';
+      const sr = await fetch('/api/v1/push/subscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': decodeURIComponent(csrf)
+        },
+        body: JSON.stringify(sub.toJSON())
+      });
+      if (sr.ok) {
+        sessionStorage.setItem('silem_push_synced', '1');
+        return await sr.json();
+      }
+    } catch (e) {}
+    return null;
+  };
+  if ('Notification' in window && Notification.permission === 'granted') {
+    window.syncWebPushSubscription(false);
+  }
   fetch('/api/v1/header/notifications').then(r => r.ok ? r.json() : null).then(data => {
     if (!data) return;
     const badge = document.getElementById('hdrNotifBadge');
@@ -1238,7 +1282,9 @@ function dismissGuide() {
       sbBadge.style.display = 'inline-flex';
     }
     if (data.overdue_count > 0 && 'Notification' in window && Notification.permission === 'granted') {
-      const todayKey = 'silem_overdue_notified_' + new Date().toISOString().slice(0, 10) + '_' + data.overdue_count;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayKey = 'silem_overdue_notified_' + todayIso;
+      const tag = 'overdue_daily_summary:' + todayIso;
       try {
         if (!localStorage.getItem(todayKey)) {
           localStorage.setItem(todayKey, '1');
@@ -1246,10 +1292,10 @@ function dismissGuide() {
           const body = 'Ada tagihan melewati jatuh tempo customer. Ketuk untuk membuka Pusat Notifikasi.';
           if (navigator.serviceWorker && navigator.serviceWorker.ready) {
             navigator.serviceWorker.ready.then(reg => reg.showNotification(title, {
-              body, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: '/notifications?tab=overdue' }
+              body, icon: '/icon-192.png', badge: '/icon-192.png', tag, renotify: false, data: { url: '/notifications?tab=overdue' }
             })).catch(() => {});
           } else {
-            new Notification(title, { body, icon: '/icon-192.png' });
+            new Notification(title, { body, icon: '/icon-192.png', tag });
           }
         }
       } catch (e) {}

@@ -785,6 +785,15 @@ impl AuditRepo {
         .bind(Utc::now().to_rfc3339())
         .execute(pool)
         .await?;
+        crate::push::PushRepo::maybe_notify_from_audit(
+            pool,
+            entity_type,
+            entity_id,
+            action,
+            actor_name,
+            &detail,
+        )
+        .await;
         Ok(())
     }
 
