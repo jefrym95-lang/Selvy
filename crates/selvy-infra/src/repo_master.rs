@@ -690,13 +690,18 @@ impl ProductRepo {
     ) -> anyhow::Result<Product> {
         let now = Utc::now().to_rfc3339();
         let unit = SettingsRepo::ensure_unit(pool, unit_code).await?;
+        let clean_name = name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_uppercase();
 
         if let Some(existing_id) = id.filter(|s| !s.trim().is_empty()) {
             sqlx::query(
                 "UPDATE products SET name = ?, unit_code = ?, sell_price = ?, buy_price = ?, updated_at = ?
                  WHERE id = ?",
             )
-            .bind(name.trim())
+            .bind(&clean_name)
             .bind(&unit)
             .bind(sell_price.max(0))
             .bind(buy_price.max(0))
@@ -720,7 +725,7 @@ impl ProductRepo {
         )
         .bind(&new_id)
         .bind(&final_sku)
-        .bind(name.trim())
+        .bind(&clean_name)
         .bind(&unit)
         .bind(sell_price.max(0))
         .bind(buy_price.max(0))

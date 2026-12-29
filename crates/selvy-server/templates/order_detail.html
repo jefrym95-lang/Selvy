@@ -5,7 +5,7 @@
   <div>
     <h1 style="white-space:nowrap;font-size:clamp(18px,2.4vw,24px);overflow:hidden;text-overflow:ellipsis;max-width:100%;">{{ detail.order.quotation_no }}</h1>
     <div class="muted" style="font-size:12px;">
-      {{ detail.order.customer_code }} — <strong>{{ detail.order.customer_name }}</strong> | Tgl Order: <span style="white-space:nowrap;">{{ detail.order.order_date|date_id }}</span>
+      <a href="/customers/{{ detail.order.customer_id }}" style="color:var(--primary);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ detail.order.customer_code }} — {{ detail.order.customer_name }}</a> | Tgl Order: <span style="white-space:nowrap;">{{ detail.order.order_date|date_id }}</span>
     </div>
   </div>
   <div class="doc-actions-bar">

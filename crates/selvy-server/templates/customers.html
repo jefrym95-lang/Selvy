@@ -82,6 +82,7 @@
             <div class="row-actions">
               <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
               <div class="row-menu">
+                <a href="/customers/{{ c.id }}"><strong>Buka Profil &amp; Transaksi</strong></a>
                 {% if user.can_view_reports() %}<a href="/reports?mode=contact_ledger&customer_id={{ c.id }}">Buku Besar Customer</a>{% endif %}
                 <button type="button"
                   data-id="{{ c.id }}"
@@ -106,8 +107,8 @@
               </div>
             </div>
           </td>
-          <td><strong>{{ c.code }}</strong></td>
-          <td><strong>{{ c.name }}</strong></td>
+          <td><strong><a href="/customers/{{ c.id }}" style="color:var(--primary);text-decoration:none;">{{ c.code }}</a></strong></td>
+          <td><a href="/customers/{{ c.id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ c.name }}</a></td>
           <td><div>{{ c.city }}</div><div class="muted" style="font-size:11px;">{{ c.address }}</div></td>
           <td>{{ c.pic_name }}</td>
           <td>
@@ -180,7 +181,7 @@
       <tbody>
         {% for cp in customer_prices %}
         <tr>
-          <td><strong>{{ cp.customer_code }}</strong> — {{ cp.customer_name }}</td>
+          <td><a href="/customers/{{ cp.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ cp.customer_code }} — {{ cp.customer_name }}</a></td>
           <td>{{ cp.product_name }} <span class="muted">({{ cp.unit_code }})</span></td>
           <td class="num muted">{{ cp.default_highest_price|idr }}</td>
           <td class="num"><strong style="color:var(--primary);">{{ cp.custom_price|idr }}</strong></td>

@@ -86,7 +86,7 @@
           {% else %}
           {% for hp in ai.hot_prospects %}
           <tr>
-            <td><strong>{{ hp.customer_name }}</strong></td>
+            <td><a href="/customers/{{ hp.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ hp.customer_name }}</a></td>
             <td>
               <a href="/orders/{{ hp.order_id }}"><strong>{{ hp.doc_no }}</strong></a>
               <div class="muted" style="font-size:11px;">{{ hp.ref_date|date_id }} ({{ hp.days }} hr)</div>
@@ -124,7 +124,7 @@
           {% for rr in ai.repeat_reminders %}
           <tr>
             <td>
-              <strong>{{ rr.customer_name }}</strong>
+              <a href="/customers/{{ rr.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ rr.customer_name }}</a>
               <div class="muted" style="font-size:11px;">{{ rr.last_item_name }}</div>
             </td>
             <td class="muted" style="white-space:nowrap;">{{ rr.last_order_date|date_id }}</td>
@@ -160,7 +160,7 @@
           {% else %}
           {% for rp in ai.reorder_predictions %}
           <tr>
-            <td><strong>{{ rp.customer_name }}</strong></td>
+            <td><a href="/customers/{{ rp.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ rp.customer_name }}</a></td>
             <td class="muted">Rata-rata order: <strong>{{ rp.avg_cycle_days }} hari</strong></td>
             <td>
               {% if rp.is_overdue %}
@@ -200,7 +200,7 @@
           {% else %}
           {% for cp in ai.customer_profitability %}
           <tr>
-            <td><a href="/reports?mode=contact_ledger&customer_id={{ cp.customer_id }}"><strong>{{ cp.customer_name }}</strong></a></td>
+            <td><a href="/customers/{{ cp.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ cp.customer_name }}</a></td>
             <td class="num">{{ cp.total_spend|idr }}</td>
             {% if can_view_profit %}
             <td class="num" style="color:var(--ok);font-weight:700;">{{ cp.total_profit|idr }}</td>
@@ -278,7 +278,7 @@
         {% for col in ai.collection_queue %}
         <tr>
           <td><a href="/orders/{{ col.order_id }}"><strong>{{ col.doc_no }}</strong></a></td>
-          <td>{{ col.customer_name }}</td>
+          <td><a href="/customers/{{ col.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ col.customer_name }}</a></td>
           <td style="white-space:nowrap;">{{ col.ref_date|date_id }}</td>
           <td>{{ col.days_overdue }} hari</td>
           <td class="num" style="color:var(--danger);font-weight:700;">{{ col.remaining_amount|idr }}</td>

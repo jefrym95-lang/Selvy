@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Form Penawaran Harga Supplier — {{ rfq.inquiry.rfq_no }} — {{ company.company_name }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9; color: #0f172a; line-height: 1.5; padding: 18px 12px 48px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #0c4a6e 0%, #0369a1 100%);
+      color: #fff; border-radius: 14px; padding: 20px 22px; margin-bottom: 16px;
+      box-shadow: 0 8px 24px rgba(12,74,110,.18);
+    }
+    .hero h1 { margin: 4px 0 6px; font-size: 20px; }
+    .hero .sub { font-size: 13px; opacity: .92; }
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+      background: rgba(255,255,255,.18); color: #fff;
+    }
+    .card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px;
+      margin-bottom: 16px; box-shadow: 0 2px 8px rgba(15,23,42,.04);
+    }
+    .card h2 { margin: 0 0 10px; font-size: 16px; color: #0f172a; }
+    .alert-ok {
+      background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46;
+      padding: 14px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 13.5px;
+    }
+    .alert-err {
+      background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b;
+      padding: 14px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 13.5px;
+    }
+    .alert-closed {
+      background: #fffbeb; border: 1px solid #fcd34d; color: #92400e;
+      padding: 14px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 13.5px;
+    }
+    .item-card {
+      border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin-bottom: 12px; background: #f8fafc;
+    }
+    .item-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px dashed #cbd5e1;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+    label { display: block; font-size: 11.5px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+    input[type="text"], input[type="number"], textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px;
+      font-size: 14px; background: #fff; color: #0f172a; font-family: inherit;
+    }
+    input:focus, textarea:focus { outline: none; border-color: #0369a1; box-shadow: 0 0 0 3px rgba(3,105,161,.14); }
+    .preview-bar {
+      margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #e0f2fe; color: #075985;
+      font-size: 12.5px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 12px 22px; border-radius: 10px; border: none; background: #0369a1; color: #fff;
+      font-size: 14.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+    }
+    .btn:hover { background: #0c4a6e; }
+    .muted { color: #64748b; font-size: 12px; }
+    .footer { text-align: center; margin-top: 22px; font-size: 12px; color: #64748b; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div>
+        <span class="badge">PERMINTAAN PENAWARAN HARGA (RFQ) • {{ rfq.inquiry.rfq_no }}</span>
+        <h1>{{ company.company_name }}</h1>
+        <div class="sub">{{ rfq.inquiry.title }}</div>
+      </div>
+      <div style="text-align:right;font-size:12.5px;">
+        <div>Kepada Yth: <strong>{{ rfq.supplier_name }}</strong></div>
+        {% if !rfq.supplier_city.is_empty() %}<div style="opacity:.85;">{{ rfq.supplier_city }}</div>{% endif %}
+        {% if !rfq.inquiry.deadline_date.is_empty() %}<div style="margin-top:4px;"><span class="badge">Batas Waktu: {{ rfq.inquiry.deadline_date|date_id }}</span></div>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if submitted %}
+  <div class="alert-ok">
+    <strong>✓ Terima kasih! Penawaran harga Anda telah berhasil diterima &amp; tersimpan.</strong><br>
+    Tim pembelian {{ company.company_name }} telah menerima notifikasi penawaran Anda. Selama permintaan harga masih berstatus terbuka, Anda masih dapat memperbarui harga di form ini jika ada revisi.
+  </div>
+  {% endif %}
+
+  {% match error_msg %}
+    {% when Some with (e) %}<div class="alert-err"><strong>Gagal menyimpan:</strong> {{ e }}</div>
+    {% when None %}
+  {% endmatch %}
+
+  {% if rfq.inquiry.status != "OPEN" %}
+  <div class="alert-closed">
+    <strong>Permintaan harga (RFQ) ini telah ditutup.</strong> Form ini hanya dapat dilihat sebagai arsip dan tidak menerima perubahan harga lagi.
+  </div>
+  {% endif %}
+
+  {% if !rfq.inquiry.notes.is_empty() %}
+  <div class="card" style="background:#f0f9ff;border-color:#bae6fd;">
+    <strong style="color:#075985;">Catatan dari {{ company.company_name }}:</strong>
+    <div style="margin-top:4px;font-size:13.5px;color:#0c4a6e;">{{ rfq.inquiry.notes }}</div>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/rfq/{{ rfq.public_token }}" id="publicRfqForm">
+    <div class="card">
+      <h2>1. Identitas Pengisi Penawaran ({{ rfq.supplier_name }})</h2>
+      <div class="grid">
+        <div>
+          <label>Nama PIC / Sales Supplier *</label>
+          <input type="text" name="supplier_pic_name" value="{{ rfq.supplier_pic_name }}" required placeholder="Nama Anda" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+        </div>
+        <div>
+          <label>Catatan Umum / Masa Berlaku / Ongkir (Opsional)</label>
+          <input type="text" name="supplier_notes" value="{{ rfq.supplier_notes }}" placeholder="Misal: Harga berlaku 14 hari, ready stock, franco lokasi" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Input Penawaran Harga &amp; Diskon Qty Banyak</h2>
+      <div class="muted" style="margin-bottom:14px;">
+        Isi harga satuan normal untuk barang yang tersedia. Jika Anda memberikan <strong>diskon pembelian jumlah banyak (grosir)</strong>, silakan isi kolom <em>Min. Qty</em> dan <em>Diskon (%)</em> atau <em>Potongan (Rp/Unit)</em>.
+      </div>
+
+      {% for it in rfq.items %}
+      <div class="item-card rfq-row" data-item-id="{{ it.inquiry_item_id }}" data-req-qty="{{ it.requested_qty }}" data-unit="{{ it.unit_code }}">
+        <div class="item-head">
+          <div>
+            <strong style="font-size:15px;">{{ it.line_no }}. {{ it.product_name }}</strong>
+            {% if !it.item_note.is_empty() %}<div class="muted">Spesifikasi: {{ it.item_note }}</div>{% endif %}
+          </div>
+          <div style="background:#e2e8f0;padding:4px 10px;border-radius:8px;font-size:12.5px;font-weight:700;">
+            Kebutuhan: {{ it.requested_qty|qty_fmt }} {{ it.unit_code }}
+          </div>
+        </div>
+
+        <div class="grid">
+          <div>
+            <label>Harga Normal / {{ it.unit_code }} (Rp) *</label>
+            <input type="text" inputmode="numeric" class="rfq-price" value="{% if it.unit_price > 0 %}{{ it.unit_price }}{% endif %}" placeholder="Contoh: 150.000" oninput="onRibuan(this); calcRow(this)" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+          </div>
+          <div>
+            <label>Min. Qty Diskon (Opsional)</label>
+            <input type="number" step="0.01" min="0" class="rfq-min-qty" value="{% if it.bulk_min_qty > 0.0 %}{{ it.bulk_min_qty }}{% endif %}" placeholder="Misal: 10" oninput="calcRow(this)" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+          </div>
+          <div>
+            <label>Diskon Qty (%)</label>
+            <input type="text" inputmode="decimal" class="rfq-disc-pct" value="{{ it.bulk_discount_pct_str }}" placeholder="Misal: 5" oninput="calcRow(this)" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+          </div>
+          <div>
+            <label>Atau Potongan (Rp/{{ it.unit_code }})</label>
+            <input type="text" inputmode="numeric" class="rfq-disc-amt" value="{% if it.bulk_discount_amount > 0 %}{{ it.bulk_discount_amount }}{% endif %}" placeholder="Misal: 10.000" oninput="onRibuan(this); calcRow(this)" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+          </div>
+          <div>
+            <label>Catatan Stok / Pengiriman</label>
+            <input type="text" class="rfq-note" value="{{ it.notes }}" placeholder="Ready / inden 3 hari" {% if rfq.inquiry.status != "OPEN" %}disabled{% endif %}>
+          </div>
+        </div>
+        <div class="preview-bar rfq-preview" style="display:none;"></div>
+      </div>
+      {% endfor %}
+
+      <input type="hidden" name="responses_json" id="responsesJson">
+      <input type="hidden" name="csrf_token" id="csrfTokenField" value="">
+
+      {% if rfq.inquiry.status == "OPEN" %}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;">
+        <div class="muted">
+          🔒 Penawaran Anda bersifat rahasia dan hanya dapat dilihat oleh tim internal {{ company.company_name }}.
+        </div>
+        <button type="submit" class="btn" onclick="return preparePublicSubmit()">
+          {% if rfq.invite_status == "SUBMITTED" %}Perbarui Penawaran Harga{% else %}Kirim Penawaran Harga Sekarang{% endif %}
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="footer">
+    &copy; {{ company.company_name }} • Portal Permintaan Harga Supplier Resmi
+  </div>
+</div>
+
+<script>
+function getCookie(name) {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.$?*|{}()[\]\\/+^]/g, '\\$&') + '=([^;]*)'));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+function parseNum(v) {
+  return parseInt(String(v || '').replace(/\D/g, ''), 10) || 0;
+}
+function fmtRibuan(v) {
+  const n = parseNum(v);
+  return n > 0 ? n.toLocaleString('id-ID') : '';
+}
+function fmtIdr(n) {
+  return 'Rp' + Math.round(n).toLocaleString('id-ID');
+}
+function onRibuan(inp) {
+  const digits = String(inp.value || '').replace(/\D/g, '');
+  inp.value = digits ? parseInt(digits, 10).toLocaleString('id-ID') : '';
+}
+function calcRow(el) {
+  const card = el.closest('.rfq-row');
+  if (!card) return;
+  const reqQty = parseFloat(card.dataset.reqQty) || 1;
+  const unit = card.dataset.unit || 'PCS';
+  const price = parseNum(card.querySelector('.rfq-price').value);
+  const minQty = parseFloat(card.querySelector('.rfq-min-qty').value) || 0;
+  const discPct = parseFloat(String(card.querySelector('.rfq-disc-pct').value || '').replace(',', '.')) || 0;
+  const discAmt = parseNum(card.querySelector('.rfq-disc-amt').value);
+  const pv = card.querySelector('.rfq-preview');
+  if (price <= 0) { pv.style.display = 'none'; return; }
+  let bulkUnit = price;
+  if (minQty > 0 && (discPct > 0 || discAmt > 0)) {
+    const pctCut = Math.round(price * Math.min(discPct, 100) / 100);
+    bulkUnit = Math.max(0, price - pctCut - discAmt);
+  }
+  const applied = minQty > 0 && bulkUnit < price && (reqQty + 0.0001 >= minQty);
+  const eff = applied ? bulkUnit : price;
+  const total = Math.round(eff * reqQty);
+  pv.style.display = 'flex';
+  pv.innerHTML = `
+    <span>${applied ? '✓ Diskon Qty aktif → Harga Efektif: <strong>' + fmtIdr(eff) + '/' + unit + '</strong>' : (bulkUnit < price ? 'Harga Grosir (≥ ' + minQty + ' ' + unit + '): <strong>' + fmtIdr(bulkUnit) + '/' + unit + '</strong>' : 'Harga Satuan: <strong>' + fmtIdr(price) + '/' + unit + '</strong>')}</span>
+    <span>Estimasi Subtotal (${reqQty} ${unit}): <strong>${fmtIdr(total)}</strong></span>
+  `;
+}
+
+// Initial format & preview
+document.querySelectorAll('.rfq-price, .rfq-disc-amt').forEach(inp => {
+  if (inp.value) onRibuan(inp);
+});
+document.querySelectorAll('.rfq-row').forEach(card => {
+  const inp = card.querySelector('.rfq-price');
+  if (inp) calcRow(inp);
+});
+
+function preparePublicSubmit() {
+  const rows = [];
+  let hasAny = false;
+  document.querySelectorAll('.rfq-row').forEach(card => {
+    const price = parseNum(card.querySelector('.rfq-price').value);
+    if (price > 0) hasAny = true;
+    rows.push({
+      inquiry_item_id: card.dataset.itemId,
+      unit_price: price,
+      bulk_min_qty: parseFloat(card.querySelector('.rfq-min-qty').value) || 0,
+      bulk_discount_pct: String(card.querySelector('.rfq-disc-pct').value || '').trim(),
+      bulk_discount_amount: parseNum(card.querySelector('.rfq-disc-amt').value),
+      notes: String(card.querySelector('.rfq-note').value || '').trim()
+    });
+  });
+  if (!hasAny) {
+    alert('Harap isi minimal 1 harga barang sebelum mengirim penawaran.');
+    return false;
+  }
+  document.getElementById('responsesJson').value = JSON.stringify(rows);
+  document.getElementById('csrfTokenField').value = getCookie('app_csrf');
+  return true;
+}
+</script>
+</body>
+</html>

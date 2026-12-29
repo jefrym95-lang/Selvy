@@ -43,7 +43,7 @@ pub fn clean_product_display_name(raw: &str) -> String {
     collapsed
         .trim_end_matches(['.', ',', ';', ':'])
         .trim()
-        .to_string()
+        .to_uppercase()
 }
 
 /// Canonical deduplication key for product names (case-insensitive, collapsed whitespace, no trailing punctuation).
@@ -910,7 +910,7 @@ pub async fn import_kkm_payload(
             .bind(&order_id)
             .bind(&pid)
             .bind(line_no)
-            .bind(&pname)
+            .bind(pname.trim().to_uppercase())
             .bind(&unit)
             .bind(qty)
             .bind(up)

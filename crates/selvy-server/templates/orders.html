@@ -219,7 +219,7 @@
             {% endmatch %}
           </td>
           <td>
-            <div><strong>{{ o.customer_name }}</strong></div>
+            <div><a href="/customers/{{ o.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ o.customer_name }}</a></div>
             <div class="muted" style="font-size:11.5px;">{{ o.item_count }} item</div>
           </td>
           <td class="mono" style="white-space:nowrap;">{{ o.po_number }}</td>

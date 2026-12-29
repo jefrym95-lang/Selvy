@@ -521,6 +521,8 @@ pub struct TopCustomer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgingSummaryRow {
     pub order_id: String,
+    #[serde(default)]
+    pub customer_id: String,
     pub doc_no: String,
     pub customer_name: String,
     pub ref_date: String,
@@ -637,6 +639,8 @@ pub struct SmartProductInsight {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SmartCollectionItem {
     pub order_id: String,
+    #[serde(default)]
+    pub customer_id: String,
     pub doc_no: String,
     pub customer_name: String,
     pub ref_date: String,
@@ -1003,4 +1007,122 @@ pub fn compute_bulk_quote_metrics(
         effective_price,
         effective_total,
     )
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierInquiry {
+    pub id: String,
+    pub rfq_no: String,
+    pub title: String,
+    pub inquiry_date: String,
+    pub deadline_date: String,
+    pub status: String, // OPEN | CLOSED
+    pub notes: String,
+    pub created_by: String,
+    pub item_count: i64,
+    pub invite_count: i64,
+    pub response_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierInquiryItem {
+    pub id: String,
+    pub inquiry_id: String,
+    pub line_no: i32,
+    pub product_id: Option<String>,
+    pub product_name_snapshot: String,
+    pub unit_snapshot: String,
+    pub requested_qty: f64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierInquiryInvite {
+    pub id: String,
+    pub inquiry_id: String,
+    pub supplier_id: String,
+    pub supplier_code: String,
+    pub supplier_name: String,
+    pub supplier_phone: String,
+    pub supplier_city: String,
+    pub public_token: String,
+    pub public_url: String,
+    pub status: String, // PENDING | SUBMITTED
+    pub submitted_at: String,
+    pub supplier_pic_name: String,
+    pub supplier_notes: String,
+    pub total_quoted_amount: i64,
+    pub quoted_item_count: usize,
+    pub wa_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierInquiryResponseItem {
+    pub id: String,
+    pub invite_id: String,
+    pub inquiry_item_id: String,
+    pub supplier_id: String,
+    pub supplier_name: String,
+    pub unit_price: i64,
+    pub bulk_min_qty: f64,
+    pub bulk_discount_bps: i32,
+    pub bulk_discount_pct_str: String,
+    pub bulk_discount_amount: i64,
+    pub bulk_unit_price: i64,
+    pub has_bulk_discount: bool,
+    pub bulk_discount_label: String,
+    pub bulk_applied: bool,
+    pub effective_price: i64,
+    pub effective_total: i64,
+    pub is_cheapest: bool,
+    pub diff_from_cheapest: i64,
+    pub notes: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RfqItemComparison {
+    pub item: SupplierInquiryItem,
+    pub offers: Vec<SupplierInquiryResponseItem>,
+    pub cheapest_offer: Option<SupplierInquiryResponseItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierInquiryDetail {
+    pub inquiry: SupplierInquiry,
+    pub items: Vec<SupplierInquiryItem>,
+    pub invites: Vec<SupplierInquiryInvite>,
+    pub comparisons: Vec<RfqItemComparison>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicRfqItemEntry {
+    pub inquiry_item_id: String,
+    pub line_no: i32,
+    pub product_name: String,
+    pub unit_code: String,
+    pub requested_qty: f64,
+    pub item_note: String,
+    pub unit_price: i64,
+    pub bulk_min_qty: f64,
+    pub bulk_discount_pct_str: String,
+    pub bulk_discount_amount: i64,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicRfqView {
+    pub inquiry: SupplierInquiry,
+    pub invite_id: String,
+    pub supplier_id: String,
+    pub supplier_name: String,
+    pub supplier_city: String,
+    pub public_token: String,
+    pub invite_status: String,
+    pub submitted_at: String,
+    pub supplier_pic_name: String,
+    pub supplier_notes: String,
+    pub items: Vec<PublicRfqItemEntry>,
 }

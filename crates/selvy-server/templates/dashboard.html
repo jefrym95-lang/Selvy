@@ -294,7 +294,7 @@
           {% for c in overview.top_customers %}
           <tr>
             <td class="muted">{{ loop.index }}</td>
-            <td>{{ c.customer_name }}</td>
+            <td><a href="/customers/{{ c.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ c.customer_name }}</a></td>
             <td class="num">{{ c.tx_count }}</td>
             <td class="num"><strong>{{ c.total_spend|idr }}</strong></td>
           </tr>
@@ -315,7 +315,7 @@
           {% for r in overview.overdue_receivables %}
           <tr>
             <td class="mono" style="white-space:nowrap;"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
-            <td>{{ r.customer_name }}</td>
+            <td><a href="/customers/{{ r.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ r.customer_name }}</a></td>
             <td style="white-space:nowrap;">
               {% if r.days_overdue > 0 %}
                 <span class="badge b-unpaid">Telat {{ r.days_overdue }} hr</span>
@@ -341,7 +341,7 @@
           {% for r in overview.aging_prospects %}
           <tr>
             <td class="mono"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
-            <td>{{ r.customer_name }}</td>
+            <td><a href="/customers/{{ r.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ r.customer_name }}</a></td>
             <td><span class="badge b-po">{{ r.days }} hr ({{ r.bucket }})</span></td>
             <td class="num">{{ r.amount|idr }}</td>
           </tr>
@@ -358,7 +358,7 @@
   <div style="display:grid;gap:8px;">
     {% for c in overview.upcoming_birthdays %}
     <div style="padding:10px 12px;border-radius:8px;background:var(--surface-subtle);font-size:13px;">
-      <strong>{{ c.pic_name }}</strong> ({{ c.name }}) — {{ c.pic_birthday.as_deref().unwrap_or("")|date_id }} • HP: {{ c.pic_phone }}
+      <strong>{{ c.pic_name }}</strong> (<a href="/customers/{{ c.id }}" style="color:var(--primary);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ c.name }}</a>) — {{ c.pic_birthday.as_deref().unwrap_or("")|date_id }} • HP: {{ c.pic_phone }}
     </div>
     {% endfor %}
   </div>

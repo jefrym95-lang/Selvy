@@ -1,0 +1,516 @@
+{% extends "base.html" %}
+{% block title %}{{ customer.name }} — Profil Customer — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">
+      <a href="/customers" style="color:var(--primary);text-decoration:none;font-weight:600;">← Daftar Customer</a> / <strong>{{ customer.code }}</strong>
+    </div>
+    <h1>{{ customer.name }}</h1>
+    <div class="subtitle">
+      Profil Kontak Personal Customer &amp; Riwayat Transaksi Lengkap
+      {% if !customer.city.is_empty() %} • {{ customer.city }}{% endif %}
+      {% if !customer.pic_name.is_empty() %} • PIC: {{ customer.pic_name }}{% endif %}
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    {% if user.can_manage_orders() %}
+    <a href="/orders/new?customer_id={{ customer.id }}" class="btn btn-pill">+ Buat Penawaran</a>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="sendBulkRecap('{{ customer.id }}', false)">WA Rekap Semua</button>
+    <button type="button" class="btn btn-secondary btn-pill" onclick="sendBulkRecap('{{ customer.id }}', true)">WA Tagihan</button>
+    {% if user.can_manage_customers() %}
+    <button type="button" class="btn btn-secondary btn-pill" onclick="document.getElementById('editCustModal').classList.add('open')">Edit Kontak</button>
+    {% endif %}
+    {% if user.can_view_reports() %}
+    <a href="/reports?mode=contact_ledger&customer_id={{ customer.id }}" class="btn btn-secondary btn-pill">Cetak Buku Besar</a>
+    {% endif %}
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<!-- Profil Personal Kontak -->
+<div class="card" style="margin-bottom:16px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+    <h2 style="margin:0;">Informasi Kontak Customer</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <span class="badge b-po">Kode: {{ customer.code }}</span>
+      {% match customer.payment_terms_days %}
+        {% when Some with (0) %}
+          <span class="badge b-po">Tempo: COD / Tunai</span>
+        {% when Some with (d) %}
+          <span class="badge b-sent">Tempo: NET {{ d }} Hari</span>
+        {% when None %}
+          <span class="badge b-draft">Tempo Default (NET {{ company.payment_terms_days }} Hr)</span>
+      {% endmatch %}
+      {% if !customer.pic_phone.is_empty() || !customer.phone.is_empty() %}
+      <button type="button" class="btn btn-sm" style="background:#16a34a;" onclick="openWaComposer('{% if !customer.pic_phone.is_empty() %}{{ customer.pic_phone }}{% else %}{{ customer.phone }}{% endif %}', '{{ customer.alt_phone }}', 'Halo {{ customer.pic_name }} ({{ customer.name }}), kami dari {{ company.company_name }} ingin berkoordinasi mengenai kebutuhan barang Anda.', 'Hubungi Customer via WhatsApp')">Chat WhatsApp</button>
+      {% endif %}
+    </div>
+  </div>
+  <div class="form-row" style="gap:14px;">
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Nama PIC</div>
+      <div style="font-weight:700;margin-top:2px;">{% if customer.pic_name.is_empty() %}-{% else %}{{ customer.pic_name }}{% endif %}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Telepon / WA Utama</div>
+      <div style="font-weight:700;margin-top:2px;">
+        {% if !customer.pic_phone.is_empty() %}{{ customer.pic_phone }}{% else if !customer.phone.is_empty() %}{{ customer.phone }}{% else %}-{% endif %}
+      </div>
+      {% if !customer.phone.is_empty() && !customer.pic_phone.is_empty() && customer.phone != customer.pic_phone %}
+      <div class="muted" style="font-size:11.5px;">Kantor: {{ customer.phone }}</div>
+      {% endif %}
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">No WA Cadangan</div>
+      <div style="font-weight:600;margin-top:2px;">{% if customer.alt_phone.is_empty() %}-{% else %}{{ customer.alt_phone }}{% endif %}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Ulang Tahun PIC</div>
+      <div style="font-weight:600;margin-top:2px;">{{ customer.pic_birthday.as_deref().unwrap_or("-")|date_id }}</div>
+    </div>
+  </div>
+  <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Alamat Lengkap</div>
+      <div style="margin-top:2px;">
+        {% if customer.address.is_empty() && customer.city.is_empty() %}-{% else %}{{ customer.address }}{% if !customer.district.is_empty() %}, {{ customer.district }}{% endif %}{% if !customer.city.is_empty() %}, {{ customer.city }}{% endif %}{% endif %}
+      </div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Catatan / Info Tambahan</div>
+      <div style="margin-top:2px;" class="muted">{% if customer.birthday_note.is_empty() %}-{% else %}{{ customer.birthday_note }}{% endif %}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Ringkasan KPI Transaksi Customer -->
+<div class="grid {% if can_view_profit %}grid-5{% else %}grid-4{% endif %}" style="margin-bottom:16px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Total Transaksi / Order</div>
+    <div class="kpi-val">{{ all_orders.len() }}</div>
+    <div class="kpi-sub">{{ quote_orders.len() }} penawaran • {{ invoice_orders.len() }} PO/Invoice</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Omzet PO / Invoice</div>
+    <div class="kpi-val" style="color:var(--primary);">{{ total_po_revenue|idr }}</div>
+    <div class="kpi-sub">Akumulasi seluruh order aktif</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Sudah Dibayar</div>
+    <div class="kpi-val" style="color:#15803d;">{{ total_paid|idr }}</div>
+    <div class="kpi-sub">{{ payments.len() }} kali pembayaran masuk</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sisa Piutang (Belum Lunas)</div>
+    <div class="kpi-val" style="color:{% if total_unpaid > 0 %}#dc2626{% else %}#15803d{% endif %};">{{ total_unpaid|idr }}</div>
+    <div class="kpi-sub">Saldo Buku Besar: {{ ledger_balance|idr }}</div>
+  </div>
+  {% if can_view_profit %}
+  <div class="kpi-card">
+    <div class="kpi-label">Estimasi Profit (Owner)</div>
+    <div class="kpi-val" style="color:#0f766e;">{{ total_profit|idr }}</div>
+    <div class="kpi-sub">Khusus tampilan Owner / Superuser</div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Sub-Navigasi Transaksi Lengkap Customer -->
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;border-bottom:2px solid var(--border);padding-bottom:10px;">
+  <a href="/customers/{{ customer.id }}?tab=orders" class="btn btn-sm {% if active_tab == "orders" %}{% else %}btn-secondary{% endif %}">Semua Transaksi ({{ all_orders.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=quotes" class="btn btn-sm {% if active_tab == "quotes" %}{% else %}btn-secondary{% endif %}">Penawaran ({{ quote_orders.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=invoices" class="btn btn-sm {% if active_tab == "invoices" %}{% else %}btn-secondary{% endif %}">PO &amp; Invoice ({{ invoice_orders.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=deliveries" class="btn btn-sm {% if active_tab == "deliveries" %}{% else %}btn-secondary{% endif %}">Surat Jalan / DO ({{ deliveries.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=payments" class="btn btn-sm {% if active_tab == "payments" %}{% else %}btn-secondary{% endif %}">Pembayaran Masuk ({{ payments.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=pricing" class="btn btn-sm {% if active_tab == "pricing" %}{% else %}btn-secondary{% endif %}">Harga Khusus ({{ custom_prices.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=ledger" class="btn btn-sm {% if active_tab == "ledger" %}{% else %}btn-secondary{% endif %}">Buku Besar Mutasi ({{ ledger.len() }})</a>
+</div>
+
+{% if active_tab == "orders" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Semua Order &amp; Penawaran — {{ customer.name }} ({{ all_orders.len() }})</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportExcel('custAllOrders','order-{{ customer.code }}')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('custAllOrders','Riwayat Order {{ customer.name }}')">Print (A4)</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="custAllOrders">
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No. Penawaran</th>
+          <th>No. PO / Invoice</th>
+          <th>Status</th>
+          <th class="num">Total</th>
+          <th class="num">Terbayar</th>
+          <th class="num">Sisa Piutang</th>
+          {% if can_view_profit %}<th class="num">Profit</th>{% endif %}
+          <th class="no-export">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if all_orders.is_empty() %}
+        <tr><td colspan="{% if can_view_profit %}9{% else %}8{% endif %}" class="muted" style="text-align:center;padding:20px;">Belum ada transaksi untuk customer ini.</td></tr>
+        {% else %}
+        {% for o in all_orders %}
+        <tr>
+          <td style="white-space:nowrap;">{{ o.order_date|date_id }}</td>
+          <td><a href="/orders/{{ o.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ o.quotation_no }}</a></td>
+          <td>
+            {% if !o.po_number.is_empty() %}<div><strong>PO:</strong> {{ o.po_number }}</div>{% endif %}
+            {% match o.invoice_no %}{% when Some with (inv) %}<div class="muted" style="font-size:11.5px;">{{ inv }}</div>{% when None %}{% endmatch %}
+          </td>
+          <td><span class="badge {% if o.status.as_str() == "PAID" %}b-paid{% else if o.status.as_str() == "PO_RECEIVED" %}b-po{% else if o.status.as_str() == "QUOTATION_SENT" %}b-sent{% else if o.status.as_str() == "CANCELLED" %}b-cancel{% else if o.status.as_str() == "DELIVERING" || o.status.as_str() == "DELIVERED" %}b-deliv{% else %}b-draft{% endif %}">{{ o.status.label_id() }}</span></td>
+          <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
+          <td class="num" style="color:#15803d;">{{ o.paid_amount|idr }}</td>
+          <td class="num" style="color:{% if o.remaining_amount > 0 %}#dc2626{% else %}var(--muted){% endif %};">{{ o.remaining_amount|idr }}</td>
+          {% if can_view_profit %}<td class="num" style="color:#0f766e;">{{ o.total_profit|idr }}</td>{% endif %}
+          <td class="no-export"><a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Buka Detail</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "quotes" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Daftar Penawaran (Belum PO) — {{ customer.name }} ({{ quote_orders.len() }})</strong></div>
+    {% if user.can_manage_orders() %}
+    <a href="/orders/new?customer_id={{ customer.id }}" class="btn btn-sm">+ Buat Penawaran Baru</a>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No. Penawaran</th>
+          <th>Status</th>
+          <th class="num">Nilai Penawaran</th>
+          <th>Catatan</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if quote_orders.is_empty() %}
+        <tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Tidak ada penawaran aktif (semua sudah jadi PO atau belum ada penawaran).</td></tr>
+        {% else %}
+        {% for o in quote_orders %}
+        <tr>
+          <td style="white-space:nowrap;">{{ o.order_date|date_id }}</td>
+          <td><a href="/orders/{{ o.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ o.quotation_no }}</a></td>
+          <td><span class="badge {% if o.status.as_str() == "QUOTATION_SENT" %}b-sent{% else if o.status.as_str() == "CANCELLED" %}b-cancel{% else %}b-draft{% endif %}">{{ o.status.label_id() }}</span></td>
+          <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
+          <td class="muted" style="font-size:12px;">{{ o.notes }}</td>
+          <td><a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Buka Penawaran</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "invoices" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Daftar PO, Invoice &amp; Piutang — {{ customer.name }} ({{ invoice_orders.len() }})</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportExcel('custInvTable','invoice-{{ customer.code }}')">Export Excel</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="custInvTable">
+      <thead>
+        <tr>
+          <th>Tgl Invoice/Order</th>
+          <th>No. Invoice / PO</th>
+          <th>Status</th>
+          <th>Jatuh Tempo</th>
+          <th class="num">Grand Total</th>
+          <th class="num">Terbayar</th>
+          <th class="num">Sisa Piutang</th>
+          <th class="no-export">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if invoice_orders.is_empty() %}
+        <tr><td colspan="8" class="muted" style="text-align:center;padding:20px;">Belum ada PO atau Invoice untuk customer ini.</td></tr>
+        {% else %}
+        {% for o in invoice_orders %}
+        <tr>
+          <td style="white-space:nowrap;">{{ o.invoice_date.as_deref().unwrap_or(o.order_date.as_str())|date_id }}</td>
+          <td>
+            <a href="/orders/{{ o.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ o.invoice_no.as_deref().unwrap_or(o.quotation_no.as_str()) }}</a>
+            {% if !o.po_number.is_empty() %}<div class="muted" style="font-size:11.5px;">PO: {{ o.po_number }}</div>{% endif %}
+          </td>
+          <td><span class="badge {% if o.status.as_str() == "PAID" %}b-paid{% else if o.status.as_str() == "PO_RECEIVED" %}b-po{% else if o.status.as_str() == "DELIVERING" || o.status.as_str() == "DELIVERED" %}b-deliv{% else %}b-draft{% endif %}">{{ o.status.label_id() }}</span></td>
+          <td style="white-space:nowrap;">{{ o.due_date_str()|date_id }}</td>
+          <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
+          <td class="num" style="color:#15803d;">{{ o.paid_amount|idr }}</td>
+          <td class="num" style="font-weight:700;color:{% if o.remaining_amount > 0 %}#dc2626{% else %}#15803d{% endif %};">{{ o.remaining_amount|idr }}</td>
+          <td class="no-export"><a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Detail &amp; Bayar</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "deliveries" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Riwayat Surat Jalan / Pengiriman (DO) — {{ customer.name }} ({{ deliveries.len() }})</strong></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal Kirim</th>
+          <th>No. Surat Jalan (DO)</th>
+          <th>Tahap</th>
+          <th>Referensi Order</th>
+          <th>Pengirim / Supir</th>
+          <th>Penerima</th>
+          <th>Status Diterima</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if deliveries.is_empty() %}
+        <tr><td colspan="8" class="muted" style="text-align:center;padding:20px;">Belum ada riwayat Surat Jalan / pengiriman.</td></tr>
+        {% else %}
+        {% for d in deliveries %}
+        <tr>
+          <td style="white-space:nowrap;">{{ d.delivery_date|date_id }}</td>
+          <td><strong>{{ d.do_no }}</strong></td>
+          <td><span class="badge b-sent">Tahap {{ d.batch_no }}</span></td>
+          <td><a href="/orders/{{ d.order_id }}" style="color:var(--primary);font-weight:600;text-decoration:none;">{{ d.order_doc_no }}</a></td>
+          <td>{% if d.sender_name.is_empty() %}-{% else %}{{ d.sender_name }}{% endif %}</td>
+          <td>{% if d.receiver_name.is_empty() %}-{% else %}{{ d.receiver_name }}{% endif %}</td>
+          <td>
+            {% if d.delivered_at.is_empty() %}
+              <span class="badge b-draft">Dalam Pengiriman</span>
+            {% else %}
+              <span class="badge b-po">Diterima ({{ d.delivered_at|date_id }})</span>
+            {% endif %}
+          </td>
+          <td><a href="/orders/{{ d.order_id }}" class="btn btn-secondary btn-sm">Lihat DO</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "payments" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Riwayat Pembayaran Masuk — {{ customer.name }} ({{ payments.len() }})</strong></div>
+    <div><strong>Total Masuk: <span style="color:#15803d;">{{ total_paid|idr }}</span></strong></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal Bayar</th>
+          <th>No. Invoice / Order</th>
+          <th>Metode</th>
+          <th>No. Referensi</th>
+          <th>Catatan</th>
+          <th class="num">Nominal Masuk</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if payments.is_empty() %}
+        <tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Belum ada pembayaran masuk tercatat untuk customer ini.</td></tr>
+        {% else %}
+        {% for py in payments %}
+        <tr>
+          <td style="white-space:nowrap;">{{ py.payment_date|date_id }}</td>
+          <td><a href="{{ py.doc_href }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ py.doc_no }}</a></td>
+          <td><span class="badge b-po">{{ py.method }}</span></td>
+          <td>{% if py.reference_no.is_empty() %}-{% else %}{{ py.reference_no }}{% endif %}</td>
+          <td class="muted" style="font-size:12px;">{{ py.notes }}</td>
+          <td class="num"><strong style="color:#15803d;">{{ py.amount|idr }}</strong></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "pricing" %}
+<div class="card">
+  <h2 style="margin:0 0 6px;">Harga Khusus untuk {{ customer.name }} ({{ custom_prices.len() }} produk)</h2>
+  <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Produk yang belum diatur harga khususnya otomatis menggunakan harga katalog tertinggi.</div>
+  {% if user.can_manage_pricing() %}
+  <form method="post" action="/customers/prices" style="margin-bottom:16px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);">
+    <input type="hidden" name="customer_id" value="{{ customer.id }}">
+    <div class="form-row">
+      <div>
+        <label>Pilih Produk *</label>
+        <select name="product_id" required>
+          <option value="">-- Pilih Produk --</option>
+          {% for p in products %}
+          <option value="{{ p.id }}">{{ p.name }} ({{ p.unit_code }} • Default: {{ p.sell_price|idr }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div><label>Harga Khusus (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" name="custom_price" required placeholder="185.000"></div>
+      <div><label>Catatan / Diskon Qty</label><input type="text" name="notes" placeholder="Kontrak khusus / diskon grosir"></div>
+      <div style="display:flex;align-items:flex-end;">
+        <button type="submit" class="btn btn-sm" style="width:100%;justify-content:center;">+ Simpan Harga Khusus</button>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Nama Produk</th>
+          <th class="num">Harga Default (Termahal)</th>
+          <th class="num">Harga Khusus Customer</th>
+          <th>Catatan</th>
+          {% if user.can_manage_pricing() %}<th>Aksi</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% if custom_prices.is_empty() %}
+        <tr><td colspan="{% if user.can_manage_pricing() %}5{% else %}4{% endif %}" class="muted" style="text-align:center;padding:20px;">Belum ada aturan harga khusus untuk customer ini.</td></tr>
+        {% else %}
+        {% for cp in custom_prices %}
+        <tr>
+          <td><strong>{{ cp.product_name }}</strong> <span class="muted">({{ cp.unit_code }})</span></td>
+          <td class="num muted">{{ cp.default_highest_price|idr }}</td>
+          <td class="num"><strong style="color:var(--primary);">{{ cp.custom_price|idr }}</strong></td>
+          <td class="muted" style="font-size:12px;">{{ cp.notes }}</td>
+          {% if user.can_manage_pricing() %}
+          <td>
+            <form method="post" action="/customers/prices/{{ cp.id }}/delete" style="display:inline;">
+              <button type="submit" class="btn btn-secondary btn-sm">Reset</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "ledger" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Buku Besar Mutasi Piutang — {{ customer.name }}</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportExcel('custLedgerTable','buku-besar-{{ customer.code }}')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('custLedgerTable','Buku Besar {{ customer.name }}')">Print (A4)</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="custLedgerTable">
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>Jenis Mutasi</th>
+          <th>No. Dokumen</th>
+          <th>Keterangan</th>
+          <th class="num">Debit (Tagihan)</th>
+          <th class="num">Kredit (Bayar)</th>
+          <th class="num">Saldo Piutang</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if ledger.is_empty() %}
+        <tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">Belum ada mutasi buku besar untuk customer ini.</td></tr>
+        {% else %}
+        {% for row in ledger %}
+        <tr>
+          <td style="white-space:nowrap;">{{ row.tx_date|date_id }}</td>
+          <td><span class="badge {% if row.debit > 0 %}b-sent{% else %}b-po{% endif %}">{{ row.tx_type }}</span></td>
+          <td><a href="{{ row.doc_href }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ row.doc_no }}</a></td>
+          <td class="muted" style="font-size:12px;">{{ row.description }}</td>
+          <td class="num">{% if row.debit > 0 %}{{ row.debit|idr }}{% else %}-{% endif %}</td>
+          <td class="num" style="color:#15803d;">{% if row.credit > 0 %}{{ row.credit|idr }}{% else %}-{% endif %}</td>
+          <td class="num"><strong>{{ row.balance|idr }}</strong></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:700;">
+          <td colspan="4" style="text-align:right;">Total Mutasi &amp; Saldo Akhir Piutang</td>
+          <td class="num">{{ ledger_debit|idr }}</td>
+          <td class="num" style="color:#15803d;">{{ ledger_credit|idr }}</td>
+          <td class="num" style="color:{% if ledger_balance > 0 %}#dc2626{% else %}#15803d{% endif %};">{{ ledger_balance|idr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if user.can_manage_customers() %}
+<!-- Modal Edit Profil Customer -->
+<div class="modal-backdrop" id="editCustModal" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 style="margin:0;">Edit Profil: {{ customer.name }}</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('editCustModal').classList.remove('open')">Tutup</button>
+    </div>
+    <form method="post" action="/customers">
+      <input type="hidden" name="id" value="{{ customer.id }}">
+      <div class="form-row">
+        <div><label>Kode Customer</label><input type="text" name="code" value="{{ customer.code }}"></div>
+        <div><label>Nama Perusahaan / Customer *</label><input type="text" name="name" value="{{ customer.name }}" required></div>
+      </div>
+      <div class="form-row">
+        <div><label>Kota</label><input type="text" name="city" value="{{ customer.city }}"></div>
+        <div><label>No Telepon</label><input type="text" name="phone" value="{{ customer.phone }}"></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Alamat Lengkap</label><input type="text" name="address" value="{{ customer.address }}"></div>
+      <div class="form-row">
+        <div><label>Nama PIC</label><input type="text" name="pic_name" value="{{ customer.pic_name }}"></div>
+        <div><label>HP PIC (WA Utama)</label><input type="text" name="pic_phone" value="{{ customer.pic_phone }}"></div>
+        <div><label>No WA Cadangan</label><input type="text" name="alt_phone" value="{{ customer.alt_phone }}"></div>
+        <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday" value="{{ customer.pic_birthday.as_deref().unwrap_or("") }}"></div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Jatuh Tempo Pembayaran (Hari / NET)</label>
+          <input type="number" min="0" max="365" name="payment_terms_days" value="{% match customer.payment_terms_days %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}" placeholder="Kosong = default (NET {{ company.payment_terms_days }} hr), 0 = COD">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('editCustModal').classList.remove('open')">Batal</button>
+        <button type="submit" class="btn">Simpan Perubahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<script>
+async function sendBulkRecap(custId, onlyUnpaid) {
+  const res = await fetch('/api/v1/customers/' + encodeURIComponent(custId) + '/recap?only_unpaid=' + (onlyUnpaid ? 'true' : 'false'));
+  if (!res.ok) { alert('Gagal memuat rekapan penjualan customer.'); return; }
+  const data = await res.json();
+  openWaComposer(data.primary_phone || '', data.alt_phone || '', data.message || '', 'Kirim Rekapan Bulk WA — ' + (data.customer_name || ''));
+}
+</script>
+{% endblock %}

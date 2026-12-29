@@ -355,7 +355,7 @@ impl SmartAiRepo {
 
         // 5. Hot Prospects (Open quotations sorted by value)
         let hot_rows = sqlx::query(
-            "SELECT o.id, o.quotation_no AS doc_no, c.name AS customer_name,
+            "SELECT o.id, o.customer_id, o.quotation_no AS doc_no, c.name AS customer_name,
                     o.order_date AS ref_date, o.grand_total AS amount
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
@@ -374,6 +374,7 @@ impl SmartAiRepo {
                     .unwrap_or(0);
                 AgingSummaryRow {
                     order_id: r.get("id"),
+                    customer_id: r.get("customer_id"),
                     doc_no: r.get("doc_no"),
                     customer_name: r.get("customer_name"),
                     ref_date,
@@ -395,7 +396,7 @@ impl SmartAiRepo {
         .await?
         .unwrap_or(14);
         let col_rows = sqlx::query(
-            "SELECT o.id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+            "SELECT o.id, o.customer_id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
                     c.name AS customer_name,
                     COALESCE(o.invoice_date, o.order_date) AS ref_date,
                     o.remaining_amount AS amount,
@@ -449,6 +450,7 @@ impl SmartAiRepo {
                 };
                 SmartCollectionItem {
                     order_id: r.get("id"),
+                    customer_id: r.get("customer_id"),
                     doc_no: r.get("doc_no"),
                     customer_name: r.get("customer_name"),
                     ref_date,

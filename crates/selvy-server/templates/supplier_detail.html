@@ -1,0 +1,369 @@
+{% extends "base.html" %}
+{% block title %}{{ supplier.name }} — Profil Supplier — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">
+      <a href="/suppliers" style="color:var(--primary);text-decoration:none;font-weight:600;">← Daftar Supplier</a> / <strong>{{ supplier.code }}</strong>
+    </div>
+    <h1>{{ supplier.name }}</h1>
+    <div class="subtitle">
+      Profil Kontak Personal Supplier &amp; Riwayat Transaksi Pembelian Lengkap
+      {% if !supplier.city.is_empty() %} • {{ supplier.city }}{% endif %}
+      {% if !supplier.pic_name.is_empty() %} • PIC: {{ supplier.pic_name }}{% endif %}
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    {% if user.can_manage_products() %}
+    <a href="/purchases/new?supplier_id={{ supplier.id }}" class="btn btn-pill">+ Input Pembelian Baru</a>
+    <a href="/purchases/compare" class="btn btn-secondary btn-pill">Perbandingan Harga</a>
+    <button type="button" class="btn btn-secondary btn-pill" onclick="document.getElementById('editSupModal').classList.add('open')">Edit Kontak</button>
+    {% endif %}
+    {% if user.can_view_reports() %}
+    <a href="/reports?mode=contact_ledger&supplier_id={{ supplier.id }}" class="btn btn-secondary btn-pill">Cetak Buku Besar</a>
+    {% endif %}
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<!-- Profil Personal Kontak Supplier -->
+<div class="card" style="margin-bottom:16px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+    <h2 style="margin:0;">Informasi Kontak Supplier / Toko</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <span class="badge b-po">Kode: {{ supplier.code }}</span>
+      {% if !supplier.phone.is_empty() %}
+      <button type="button" class="btn btn-sm" style="background:#16a34a;" onclick="openWaComposer('{{ supplier.phone }}', '', 'Halo {{ supplier.pic_name }} ({{ supplier.name }}), kami dari {{ company.company_name }} ingin menanyakan ketersediaan &amp; harga barang terbaru.', 'Hubungi Supplier via WhatsApp')">Chat WhatsApp</button>
+      {% endif %}
+    </div>
+  </div>
+  <div class="form-row" style="gap:14px;">
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Nama PIC</div>
+      <div style="font-weight:700;margin-top:2px;">{% if supplier.pic_name.is_empty() %}-{% else %}{{ supplier.pic_name }}{% endif %}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">No. Telepon / WA</div>
+      <div style="font-weight:700;margin-top:2px;">{% if supplier.phone.is_empty() %}-{% else %}{{ supplier.phone }}{% endif %}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Kota</div>
+      <div style="font-weight:600;margin-top:2px;">{% if supplier.city.is_empty() %}-{% else %}{{ supplier.city }}{% endif %}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Alamat</div>
+      <div style="margin-top:2px;">{% if supplier.address.is_empty() %}-{% else %}{{ supplier.address }}{% endif %}</div>
+    </div>
+  </div>
+  {% if !supplier.notes.is_empty() %}
+  <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+    <div class="muted" style="font-size:11.5px;text-transform:uppercase;font-weight:700;">Catatan Supplier</div>
+    <div style="margin-top:2px;" class="muted">{{ supplier.notes }}</div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Ringkasan KPI Transaksi Supplier -->
+<div class="grid grid-4" style="margin-bottom:16px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Total Pembelian</div>
+    <div class="kpi-val">{{ all_purchases.len() }}</div>
+    <div class="kpi-sub">{{ unpaid_purchases.len() }} nota masih ada sisa hutang</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Nilai Pembelian</div>
+    <div class="kpi-val" style="color:var(--primary);">{{ total_purchases_amt|idr }}</div>
+    <div class="kpi-sub">Akumulasi pembelian aktif</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sudah Dibayar</div>
+    <div class="kpi-val" style="color:#15803d;">{{ total_paid|idr }}</div>
+    <div class="kpi-sub">{{ payments.len() }} kali pembayaran keluar</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sisa Hutang Usaha (AP)</div>
+    <div class="kpi-val" style="color:{% if total_unpaid > 0 %}#dc2626{% else %}#15803d{% endif %};">{{ total_unpaid|idr }}</div>
+    <div class="kpi-sub">Saldo Buku Besar: {{ ledger_balance|idr }}</div>
+  </div>
+</div>
+
+<!-- Sub-Navigasi Transaksi Lengkap Supplier -->
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;border-bottom:2px solid var(--border);padding-bottom:10px;">
+  <a href="/suppliers/{{ supplier.id }}?tab=purchases" class="btn btn-sm {% if active_tab == "purchases" %}{% else %}btn-secondary{% endif %}">Semua Pembelian ({{ all_purchases.len() }})</a>
+  <a href="/suppliers/{{ supplier.id }}?tab=payables" class="btn btn-sm {% if active_tab == "payables" %}{% else %}btn-secondary{% endif %}">Hutang Belum Lunas ({{ unpaid_purchases.len() }})</a>
+  <a href="/suppliers/{{ supplier.id }}?tab=payments" class="btn btn-sm {% if active_tab == "payments" %}{% else %}btn-secondary{% endif %}">Pembayaran Keluar ({{ payments.len() }})</a>
+  <a href="/suppliers/{{ supplier.id }}?tab=quotes" class="btn btn-sm {% if active_tab == "quotes" %}{% else %}btn-secondary{% endif %}">Daftar Harga Toko ({{ quotes.len() }})</a>
+  <a href="/suppliers/{{ supplier.id }}?tab=ledger" class="btn btn-sm {% if active_tab == "ledger" %}{% else %}btn-secondary{% endif %}">Buku Besar Mutasi ({{ ledger.len() }})</a>
+</div>
+
+{% if active_tab == "purchases" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Semua Pembelian dari {{ supplier.name }} ({{ all_purchases.len() }})</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportExcel('supPurchTable','pembelian-{{ supplier.code }}')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('supPurchTable','Riwayat Pembelian {{ supplier.name }}')">Print (A4)</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="supPurchTable">
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No. Pembelian</th>
+          <th>No. Nota Supplier</th>
+          <th>Status</th>
+          <th class="num">Grand Total</th>
+          <th class="num">Dibayar</th>
+          <th class="num">Sisa Hutang</th>
+          <th class="no-export">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if all_purchases.is_empty() %}
+        <tr><td colspan="8" class="muted" style="text-align:center;padding:20px;">Belum ada transaksi pembelian dari supplier ini.</td></tr>
+        {% else %}
+        {% for p in all_purchases %}
+        <tr>
+          <td style="white-space:nowrap;">{{ p.purchase_date|date_id }}</td>
+          <td><a href="/purchases/{{ p.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ p.purchase_no }}</a></td>
+          <td class="muted">{{ p.supplier_invoice_no }}</td>
+          <td><span class="badge {% if p.status == "RECEIVED" %}b-ok{% else if p.status == "CANCELLED" %}b-cancel{% else %}b-wait{% endif %}">{{ p.status_label() }}</span></td>
+          <td class="num"><strong>{{ p.grand_total|idr }}</strong></td>
+          <td class="num" style="color:#15803d;">{{ p.paid_amount|idr }}</td>
+          <td class="num" style="color:{% if p.remaining_amount > 0 %}#dc2626{% else %}var(--muted){% endif %};">{{ p.remaining_amount|idr }}</td>
+          <td class="no-export"><a href="/purchases/{{ p.id }}" class="btn btn-secondary btn-sm">Buka Detail</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "payables" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Tagihan / Hutang Usaha Belum Lunas — {{ supplier.name }} ({{ unpaid_purchases.len() }})</strong></div>
+    <div><strong>Total Sisa Hutang: <span style="color:#dc2626;">{{ total_unpaid|idr }}</span></strong></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No. Pembelian</th>
+          <th>No. Nota Supplier</th>
+          <th class="num">Total Nota</th>
+          <th class="num">Sudah Dibayar</th>
+          <th class="num">Sisa Hutang</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if unpaid_purchases.is_empty() %}
+        <tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">Semua pembelian kepada supplier ini sudah lunas.</td></tr>
+        {% else %}
+        {% for p in unpaid_purchases %}
+        <tr>
+          <td style="white-space:nowrap;">{{ p.purchase_date|date_id }}</td>
+          <td><a href="/purchases/{{ p.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ p.purchase_no }}</a></td>
+          <td class="muted">{{ p.supplier_invoice_no }}</td>
+          <td class="num">{{ p.grand_total|idr }}</td>
+          <td class="num" style="color:#15803d;">{{ p.paid_amount|idr }}</td>
+          <td class="num"><strong style="color:#dc2626;">{{ p.remaining_amount|idr }}</strong></td>
+          <td><a href="/purchases/{{ p.id }}" class="btn btn-secondary btn-sm">Bayar / Detail</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "payments" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Riwayat Pembayaran Keluar ke {{ supplier.name }} ({{ payments.len() }})</strong></div>
+    <div><strong>Total Dibayar: <span style="color:#15803d;">{{ total_paid|idr }}</span></strong></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal Bayar</th>
+          <th>No. Pembelian</th>
+          <th>Metode</th>
+          <th>No. Referensi</th>
+          <th>Catatan</th>
+          <th class="num">Nominal Keluar</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if payments.is_empty() %}
+        <tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Belum ada pembayaran keluar tercatat ke supplier ini.</td></tr>
+        {% else %}
+        {% for py in payments %}
+        <tr>
+          <td style="white-space:nowrap;">{{ py.payment_date|date_id }}</td>
+          <td><a href="{{ py.doc_href }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ py.doc_no }}</a></td>
+          <td><span class="badge b-po">{{ py.method }}</span></td>
+          <td>{% if py.reference_no.is_empty() %}-{% else %}{{ py.reference_no }}{% endif %}</td>
+          <td class="muted" style="font-size:12px;">{{ py.notes }}</td>
+          <td class="num"><strong style="color:#15803d;">{{ py.amount|idr }}</strong></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "quotes" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Daftar Harga Penawaran &amp; Diskon Qty dari {{ supplier.name }} ({{ quotes.len() }})</strong></div>
+    {% if user.can_manage_products() %}
+    <a href="/purchases/compare" class="btn btn-sm">+ Kelola Perbandingan Harga</a>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Barang</th>
+          <th class="num">Harga Normal</th>
+          <th>Diskon Qty / Grosir</th>
+          <th class="num">Harga Setelah Diskon</th>
+          <th>Catatan</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if quotes.is_empty() %}
+        <tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Belum ada harga penawaran barang yang dicatat untuk supplier ini.</td></tr>
+        {% else %}
+        {% for q in quotes %}
+        <tr>
+          <td>
+            <a href="/purchases/compare?product_id={{ q.product_id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ q.product_name }}</a>
+            <div class="muted" style="font-size:11px;">{{ q.product_sku }} • {{ q.unit_code }}</div>
+          </td>
+          <td class="num"><strong>{{ q.unit_price|idr }}</strong></td>
+          <td>
+            {% if q.has_bulk_discount %}
+              <span class="badge b-po">{{ q.bulk_discount_label }}</span>
+            {% else %}
+              <span class="muted">-</span>
+            {% endif %}
+          </td>
+          <td class="num">
+            {% if q.has_bulk_discount %}
+              <strong style="color:#15803d;">{{ q.bulk_unit_price|idr }}</strong>
+            {% else %}
+              <span class="muted">{{ q.unit_price|idr }}</span>
+            {% endif %}
+          </td>
+          <td class="muted" style="font-size:12px;">{{ q.notes }}</td>
+          <td>
+            {% if user.can_manage_products() %}
+            <a href="/purchases/new?supplier_id={{ supplier.id }}&product_id={{ q.product_id }}&buy_price={{ q.effective_price }}" class="btn btn-secondary btn-sm">Beli Barang Ini</a>
+            {% else %}
+            <a href="/purchases/compare?product_id={{ q.product_id }}" class="btn btn-secondary btn-sm">Bandingkan</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "ledger" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Buku Besar Mutasi Hutang Usaha — {{ supplier.name }}</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportExcel('supLedgerTable','buku-besar-{{ supplier.code }}')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('supLedgerTable','Buku Besar {{ supplier.name }}')">Print (A4)</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="supLedgerTable">
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>Jenis Mutasi</th>
+          <th>No. Dokumen</th>
+          <th>Keterangan</th>
+          <th class="num">Debit (Pembelian)</th>
+          <th class="num">Kredit (Bayar)</th>
+          <th class="num">Saldo Hutang</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if ledger.is_empty() %}
+        <tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">Belum ada mutasi buku besar untuk supplier ini.</td></tr>
+        {% else %}
+        {% for row in ledger %}
+        <tr>
+          <td style="white-space:nowrap;">{{ row.tx_date|date_id }}</td>
+          <td><span class="badge {% if row.debit > 0 %}b-sent{% else %}b-po{% endif %}">{{ row.tx_type }}</span></td>
+          <td><a href="{{ row.doc_href }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ row.doc_no }}</a></td>
+          <td class="muted" style="font-size:12px;">{{ row.description }}</td>
+          <td class="num">{% if row.debit > 0 %}{{ row.debit|idr }}{% else %}-{% endif %}</td>
+          <td class="num" style="color:#15803d;">{% if row.credit > 0 %}{{ row.credit|idr }}{% else %}-{% endif %}</td>
+          <td class="num"><strong>{{ row.balance|idr }}</strong></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+      <tfoot>
+        <tr style="background:var(--surface-subtle);font-weight:700;">
+          <td colspan="4" style="text-align:right;">Total Mutasi &amp; Saldo Akhir Hutang</td>
+          <td class="num">{{ ledger_debit|idr }}</td>
+          <td class="num" style="color:#15803d;">{{ ledger_credit|idr }}</td>
+          <td class="num" style="color:{% if ledger_balance > 0 %}#dc2626{% else %}#15803d{% endif %};">{{ ledger_balance|idr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if user.can_manage_products() %}
+<!-- Modal Edit Profil Supplier -->
+<div class="modal-backdrop" id="editSupModal" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 style="margin:0;">Edit Profil Supplier: {{ supplier.name }}</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('editSupModal').classList.remove('open')">Tutup</button>
+    </div>
+    <form method="post" action="/suppliers">
+      <input type="hidden" name="id" value="{{ supplier.id }}">
+      <div class="form-row">
+        <div><label>Kode Supplier</label><input type="text" name="code" value="{{ supplier.code }}"></div>
+        <div><label>Nama Supplier *</label><input type="text" name="name" value="{{ supplier.name }}" required></div>
+      </div>
+      <div class="form-row">
+        <div><label>No. Telepon / WA</label><input type="text" name="phone" value="{{ supplier.phone }}"></div>
+        <div><label>Kota</label><input type="text" name="city" value="{{ supplier.city }}"></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>Alamat</label><input type="text" name="address" value="{{ supplier.address }}"></div>
+      <div class="form-row">
+        <div><label>Nama PIC</label><input type="text" name="pic_name" value="{{ supplier.pic_name }}"></div>
+        <div><label>Catatan</label><input type="text" name="notes" value="{{ supplier.notes }}"></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('editSupModal').classList.remove('open')">Batal</button>
+        <button type="submit" class="btn">Simpan Perubahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

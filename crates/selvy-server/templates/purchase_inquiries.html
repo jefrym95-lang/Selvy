@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Inquiry / Permintaan Harga Supplier (RFQ) — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Pembelian › Inquiry / Permintaan Harga Supplier (RFQ)</h1>
+    <div class="subtitle">Kirim permintaan harga online lewat link publik unik ke masing-masing supplier. Jawaban supplier otomatis masuk database &amp; Perbandingan Harga (khusus internal).</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user.can_manage_products() %}
+    <a href="/purchases/inquiries/new" class="btn btn-pill">+ Buat Inquiry / RFQ Baru</a>
+    {% endif %}
+    <a href="/purchases/compare" class="btn btn-secondary btn-pill">⚖ Perbandingan Harga Toko</a>
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Total: {{ inquiries.len() }} Inquiry / RFQ</strong></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>No. RFQ</th>
+          <th>Judul / Keperluan</th>
+          <th>Batas Waktu</th>
+          <th class="num">Jml Item</th>
+          <th>Respons Supplier</th>
+          <th>Status</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if inquiries.is_empty() %}
+        <tr>
+          <td colspan="8" class="muted" style="text-align:center;padding:28px;">
+            Belum ada permintaan harga online ke supplier.<br>
+            {% if user.can_manage_products() %}
+            <a href="/purchases/inquiries/new" class="btn btn-sm" style="margin-top:10px;">+ Buat Inquiry / RFQ Pertama</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {% for q in inquiries %}
+        <tr>
+          <td style="white-space:nowrap;">{{ q.inquiry_date|date_id }}</td>
+          <td class="mono" style="white-space:nowrap;">
+            <a href="/purchases/inquiries/{{ q.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ q.rfq_no }}</a>
+          </td>
+          <td>
+            <a href="/purchases/inquiries/{{ q.id }}" style="font-weight:700;color:var(--text);text-decoration:none;">{{ q.title }}</a>
+            {% if !q.notes.is_empty() %}<div class="muted" style="font-size:11.5px;">{{ q.notes }}</div>{% endif %}
+          </td>
+          <td style="white-space:nowrap;">{% if q.deadline_date.is_empty() %}-{% else %}{{ q.deadline_date|date_id }}{% endif %}</td>
+          <td class="num"><strong>{{ q.item_count }}</strong> item</td>
+          <td style="white-space:nowrap;">
+            <span class="badge {% if q.response_count > 0 %}b-ok{% else %}b-wait{% endif %}">
+              {{ q.response_count }} / {{ q.invite_count }} supplier menjawab
+            </span>
+          </td>
+          <td>
+            {% if q.status == "OPEN" %}
+            <span class="badge b-sent">Terbuka (Aktif)</span>
+            {% else %}
+            <span class="badge b-draft">Ditutup</span>
+            {% endif %}
+          </td>
+          <td style="white-space:nowrap;">
+            <a href="/purchases/inquiries/{{ q.id }}" class="btn btn-secondary btn-sm">Buka Link &amp; Bandingkan</a>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

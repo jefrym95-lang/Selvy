@@ -5,9 +5,10 @@ use axum::{
 };
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
-    Expense, Order, OrderDetail, PermissionMeta, Product, ProductPriceComparison, Purchase,
-    PurchaseDetail, RoleDefinition, SmartBusinessOverview, Supplier, SupplierMatrixRow, SyncLog,
-    Unit, User, format_bps_percent, format_idr,
+    Expense, Order, OrderDetail, PermissionMeta, Product, ProductPriceComparison, PublicRfqView,
+    Purchase, PurchaseDetail, RoleDefinition, SmartBusinessOverview, Supplier, SupplierInquiry,
+    SupplierInquiryDetail, SupplierMatrixRow, SupplierPriceQuote, SyncLog, Unit, User,
+    format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -345,6 +346,87 @@ pub struct SuppliersTemplate {
     pub flash: Option<String>,
 }
 
+pub struct ContactPaymentRow {
+    pub payment_date: String,
+    pub doc_no: String,
+    pub doc_href: String,
+    pub method: String,
+    pub reference_no: String,
+    pub notes: String,
+    pub amount: i64,
+}
+
+pub struct ContactDeliveryRow {
+    pub delivery_date: String,
+    pub delivered_at: String,
+    pub do_no: String,
+    pub order_id: String,
+    pub order_doc_no: String,
+    pub sender_name: String,
+    pub receiver_name: String,
+    pub batch_no: i32,
+}
+
+pub struct ContactLedgerRow {
+    pub tx_date: String,
+    pub tx_type: String,
+    pub doc_no: String,
+    pub doc_href: String,
+    pub description: String,
+    pub debit: i64,
+    pub credit: i64,
+    pub balance: i64,
+}
+
+#[derive(Template)]
+#[template(path = "customer_detail.html")]
+pub struct CustomerDetailTemplate {
+    pub active_nav: &'static str,
+    pub active_tab: String,
+    pub user: User,
+    pub company: CompanySettings,
+    pub customer: Customer,
+    pub products: Vec<Product>,
+    pub all_orders: Vec<Order>,
+    pub quote_orders: Vec<Order>,
+    pub invoice_orders: Vec<Order>,
+    pub deliveries: Vec<ContactDeliveryRow>,
+    pub payments: Vec<ContactPaymentRow>,
+    pub custom_prices: Vec<CustomerProductPrice>,
+    pub ledger: Vec<ContactLedgerRow>,
+    pub total_po_revenue: i64,
+    pub total_paid: i64,
+    pub total_unpaid: i64,
+    pub total_profit: i64,
+    pub can_view_profit: bool,
+    pub ledger_debit: i64,
+    pub ledger_credit: i64,
+    pub ledger_balance: i64,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "supplier_detail.html")]
+pub struct SupplierDetailTemplate {
+    pub active_nav: &'static str,
+    pub active_tab: String,
+    pub user: User,
+    pub company: CompanySettings,
+    pub supplier: Supplier,
+    pub all_purchases: Vec<Purchase>,
+    pub unpaid_purchases: Vec<Purchase>,
+    pub payments: Vec<ContactPaymentRow>,
+    pub quotes: Vec<SupplierPriceQuote>,
+    pub ledger: Vec<ContactLedgerRow>,
+    pub total_purchases_amt: i64,
+    pub total_paid: i64,
+    pub total_unpaid: i64,
+    pub ledger_debit: i64,
+    pub ledger_credit: i64,
+    pub ledger_balance: i64,
+    pub flash: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "expenses.html")]
 pub struct ExpensesTemplate {
@@ -517,4 +599,47 @@ pub struct NotificationsTemplate {
     pub activity_count: usize,
     pub overdue_total: i64,
     pub push_sub_count: i64,
+}
+
+#[derive(Template)]
+#[template(path = "purchase_inquiries.html")]
+pub struct PurchaseInquiriesTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub inquiries: Vec<SupplierInquiry>,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "purchase_inquiry_new.html")]
+pub struct PurchaseInquiryNewTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub suppliers: Vec<Supplier>,
+    pub catalog_json: String,
+    pub units_json: String,
+    pub today: String,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "purchase_inquiry_detail.html")]
+pub struct PurchaseInquiryDetailTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub detail: SupplierInquiryDetail,
+    pub uninvited_suppliers: Vec<Supplier>,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "public_rfq.html")]
+pub struct PublicRfqTemplate {
+    pub company: CompanySettings,
+    pub rfq: PublicRfqView,
+    pub submitted: bool,
+    pub error_msg: Option<String>,
 }

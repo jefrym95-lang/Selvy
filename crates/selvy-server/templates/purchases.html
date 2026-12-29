@@ -139,7 +139,12 @@
           </td>
           <td style="white-space:nowrap;">{{ p.purchase_date|date_id }}</td>
           <td style="white-space:nowrap;"><a href="/purchases/{{ p.id }}"><strong>{{ p.purchase_no }}</strong></a></td>
-          <td><strong>{{ p.supplier_name }}</strong></td>
+          <td>
+            {% match p.supplier_id %}
+              {% when Some with (sid) %}<a href="/suppliers/{{ sid }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ p.supplier_name }}</a>
+              {% when None %}<strong>{{ p.supplier_name }}</strong>
+            {% endmatch %}
+          </td>
           <td class="mono">{{ p.supplier_invoice_no }}</td>
           <td>
             {% if p.status == "RECEIVED" %}<span class="badge b-ok">{{ p.status_label() }}</span>

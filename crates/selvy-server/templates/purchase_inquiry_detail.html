@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% block title %}{{ detail.inquiry.rfq_no }} — Inquiry Supplier (Internal) — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">
+      <a href="/purchases/inquiries" style="color:var(--primary);text-decoration:none;font-weight:600;">← Daftar Inquiry Supplier</a> / <strong>{{ detail.inquiry.rfq_no }}</strong>
+    </div>
+    <h1>{{ detail.inquiry.rfq_no }} — {{ detail.inquiry.title }}</h1>
+    <div class="subtitle">
+      Tanggal: {{ detail.inquiry.inquiry_date|date_id }}
+      {% if !detail.inquiry.deadline_date.is_empty() %} • Batas Waktu: <strong>{{ detail.inquiry.deadline_date|date_id }}</strong>{% endif %}
+      • Status: <strong>{% if detail.inquiry.status == "OPEN" %}Terbuka (Menerima Penawaran){% else %}Ditutup{% endif %}</strong>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <a href="/purchases/compare" class="btn btn-secondary btn-pill">⚖ Perbandingan Harga Toko</a>
+    {% if user.can_manage_products() %}
+    <form method="post" action="/purchases/inquiries/{{ detail.inquiry.id }}/status" style="display:inline;">
+      {% if detail.inquiry.status == "OPEN" %}
+      <input type="hidden" name="status" value="CLOSED">
+      <button type="submit" class="btn btn-secondary btn-pill" onclick="return confirm('Tutup inquiry ini agar supplier tidak dapat mengubah penawaran lagi?')">Tutup Inquiry</button>
+      {% else %}
+      <input type="hidden" name="status" value="OPEN">
+      <button type="submit" class="btn btn-pill">Buka Kembali Inquiry</button>
+      {% endif %}
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<!-- KPI Ringkas -->
+<div class="grid grid-4" style="margin-bottom:16px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Jumlah Barang Diminta</div>
+    <div class="kpi-val">{{ detail.items.len() }}</div>
+    <div class="kpi-sub">Otomatis terhubung ke Master Barang</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Supplier Diundang</div>
+    <div class="kpi-val">{{ detail.invites.len() }}</div>
+    <div class="kpi-sub">Masing-masing mendapat link publik unik</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sudah Kirim Harga</div>
+    <div class="kpi-val" style="color:var(--ok);">{{ detail.inquiry.response_count }}</div>
+    <div class="kpi-sub">Otomatis tersinkron ke daftar harga</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Privasi Perbandingan</div>
+    <div class="kpi-val" style="font-size:16px;color:var(--primary);">🔒 INTERNAL ONLY</div>
+    <div class="kpi-sub">Supplier tidak bisa melihat harga toko lain</div>
+  </div>
+</div>
+
+<!-- 1. Daftar Link Publik Unik per Supplier -->
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+    <div>
+      <h2 style="margin:0;">1. Link Publik Unik per Supplier (Kirim Online / WhatsApp)</h2>
+      <div class="muted" style="font-size:12px;">Bagikan link masing-masing supplier. Saat supplier mengisi harga &amp; diskon qty, datanya langsung masuk database &amp; Perbandingan Harga internal.</div>
+    </div>
+    {% if user.can_manage_products() && !uninvited_suppliers.is_empty() %}
+    <form method="post" action="/purchases/inquiries/{{ detail.inquiry.id }}/invites" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+      <select name="supplier_id" required style="min-width:210px;">
+        <option value="">+ Undang Supplier Tambahan...</option>
+        {% for s in uninvited_suppliers %}
+        <option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm">+ Undang</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Supplier / Toko</th>
+          <th>Status Respons</th>
+          <th>PIC &amp; Catatan Supplier</th>
+          <th class="num">Total Paket Penawaran</th>
+          <th>Link Publik &amp; Kirim WA</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in detail.invites %}
+        <tr>
+          <td>
+            <a href="/suppliers/{{ v.supplier_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ v.supplier_name }}</a>
+            <div class="muted" style="font-size:11.5px;">{{ v.supplier_code }}{% if !v.supplier_city.is_empty() %} • {{ v.supplier_city }}{% endif %}{% if !v.supplier_phone.is_empty() %} • {{ v.supplier_phone }}{% endif %}</div>
+          </td>
+          <td style="white-space:nowrap;">
+            {% if v.status == "SUBMITTED" %}
+              <span class="badge b-ok">✓ Sudah Kirim Harga ({{ v.quoted_item_count }}/{{ detail.items.len() }})</span>
+              {% if !v.submitted_at.is_empty() %}<div class="muted" style="font-size:11px;margin-top:3px;">{{ v.submitted_at }}</div>{% endif %}
+            {% else %}
+              <span class="badge b-wait">Menunggu Jawaban</span>
+            {% endif %}
+          </td>
+          <td style="font-size:12px;">
+            {% if !v.supplier_pic_name.is_empty() %}<div><strong>PIC:</strong> {{ v.supplier_pic_name }}</div>{% endif %}
+            {% if !v.supplier_notes.is_empty() %}<div class="muted">{{ v.supplier_notes }}</div>{% else %}<span class="muted">-</span>{% endif %}
+          </td>
+          <td class="num" style="white-space:nowrap;">
+            {% if v.total_quoted_amount > 0 %}
+              <strong style="color:var(--primary);">{{ v.total_quoted_amount|idr }}</strong>
+            {% else %}
+              <span class="muted">-</span>
+            {% endif %}
+          </td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-sm" style="background:#16a34a;" onclick="openWaFromHref('{{ v.wa_url }}','{{ v.supplier_phone }}','','Kirim Link Inquiry WA — {{ v.supplier_name }}')">Kirim WA</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyRfqLink('{{ v.public_url }}', this)">Salin Link</button>
+              <a href="/rfq/{{ v.public_token }}" target="_blank" class="btn btn-secondary btn-sm">Preview Form</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 2. Perbandingan Harga Internal (Khusus Internal PT. SILEM DELAPAN JAYA) -->
+<div class="card" style="border-left:4px solid var(--primary);">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+    <div>
+      <h2 style="margin:0;">2. Perbandingan Harga Antar Supplier (🔒 Khusus Internal)</h2>
+      <div class="muted" style="font-size:12px;">Otomatis mengurutkan harga efektif termurah (termasuk diskon qty banyak yang dikirim supplier) untuk setiap barang pada inquiry ini.</div>
+    </div>
+  </div>
+
+  {% for comp in detail.comparisons %}
+  <div style="border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;background:var(--surface-subtle);">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <div>
+        <span class="badge b-sent">#{{ comp.item.line_no }}</span>
+        <strong style="font-size:14.5px;margin-left:6px;">{{ comp.item.product_name_snapshot }}</strong>
+        <span class="muted" style="font-size:12.5px;"> • Kebutuhan: <strong>{{ comp.item.requested_qty|qty_fmt }} {{ comp.item.unit_snapshot }}</strong></span>
+        {% if !comp.item.item_note.is_empty() %}<span class="muted" style="font-size:12px;"> ({{ comp.item.item_note }})</span>{% endif %}
+      </div>
+      {% match comp.cheapest_offer %}
+        {% when Some with (best) %}
+        <span class="badge b-ok">★ Termurah: {{ best.supplier_name }} — {{ best.effective_price|idr }}/{{ comp.item.unit_snapshot }}</span>
+        {% when None %}
+        <span class="badge b-draft">Belum ada penawaran masuk</span>
+      {% endmatch %}
+    </div>
+
+    {% if comp.offers.is_empty() %}
+    <div class="muted" style="font-size:12.5px;padding:8px 4px;">Belum ada supplier yang mengisi harga untuk item ini.</div>
+    {% else %}
+    <div class="table-wrap" style="background:var(--surface);border-radius:8px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Supplier / Toko</th>
+            <th class="num">Harga Normal</th>
+            <th>Diskon Qty Banyak</th>
+            <th class="num">Harga Efektif ({{ comp.item.requested_qty|qty_fmt }} {{ comp.item.unit_snapshot }})</th>
+            <th class="num">Subtotal Item</th>
+            <th>Catatan Supplier</th>
+            <th>Aksi Beli</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for off in comp.offers %}
+          <tr style="{% if off.is_cheapest %}background:#ecfdf5;{% endif %}">
+            <td>
+              <a href="/suppliers/{{ off.supplier_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ off.supplier_name }}</a>
+              {% if off.is_cheapest %}
+                <span class="badge b-ok" style="margin-left:6px;">★ Termurah</span>
+              {% else if off.diff_from_cheapest > 0 %}
+                <span class="badge b-draft" style="margin-left:6px;color:var(--danger);">+{{ off.diff_from_cheapest|idr }}</span>
+              {% endif %}
+            </td>
+            <td class="num">{{ off.unit_price|idr }}</td>
+            <td>
+              {% if off.has_bulk_discount %}
+                <span class="badge {% if off.bulk_applied %}b-ok{% else %}b-sent{% endif %}">{{ off.bulk_discount_label }}</span>
+              {% else %}
+                <span class="muted">-</span>
+              {% endif %}
+            </td>
+            <td class="num"><strong>{{ off.effective_price|idr }}</strong></td>
+            <td class="num"><strong style="color:var(--primary);">{{ off.effective_total|idr }}</strong></td>
+            <td class="muted" style="font-size:12px;">{% if off.notes.is_empty() %}-{% else %}{{ off.notes }}{% endif %}</td>
+            <td style="white-space:nowrap;">
+              {% if user.can_manage_products() %}
+                {% match comp.item.product_id %}
+                  {% when Some with (pid) %}
+                  <a href="/purchases/new?supplier_id={{ off.supplier_id }}&product_id={{ pid }}&buy_price={{ off.effective_price }}&qty={{ comp.item.requested_qty }}" class="btn btn-sm">+ Beli di Toko Ini</a>
+                  {% when None %}
+                  <a href="/purchases/new?supplier_id={{ off.supplier_id }}" class="btn btn-secondary btn-sm">+ Beli</a>
+                {% endmatch %}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<script>
+function copyRfqLink(url, btn) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(function() {
+      const old = btn.textContent;
+      btn.textContent = '✓ Tersalin!';
+      setTimeout(function() { btn.textContent = old; }, 1800);
+    });
+  } else {
+    prompt('Salin link publik supplier berikut:', url);
+  }
+}
+</script>
+{% endblock %}

@@ -1,9 +1,11 @@
 use anyhow::{Context, anyhow};
 use chrono::{NaiveDate, Utc};
 use selvy_domain::{
-    CreatePurchaseInput, CreatePurchaseItemInput, ProductPriceComparison, Purchase, PurchaseDetail,
-    PurchaseItem, PurchasePayment, RecordPurchasePaymentInput, Supplier, SupplierMatrixRow,
-    SupplierPriceQuote, compute_bulk_quote_metrics,
+    CreatePurchaseInput, CreatePurchaseItemInput, ProductPriceComparison, PublicRfqItemEntry,
+    PublicRfqView, Purchase, PurchaseDetail, PurchaseItem, PurchasePayment,
+    RecordPurchasePaymentInput, RfqItemComparison, Supplier, SupplierInquiry,
+    SupplierInquiryDetail, SupplierInquiryInvite, SupplierInquiryItem, SupplierInquiryResponseItem,
+    SupplierMatrixRow, SupplierPriceQuote, compute_bulk_quote_metrics,
 };
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
@@ -491,7 +493,7 @@ impl PurchaseRepo {
             .bind(&purchase_id)
             .bind(line_no)
             .bind(&it.product_id)
-            .bind(&it.product_name)
+            .bind(it.product_name.trim().to_uppercase())
             .bind(&it.unit_code)
             .bind(it.qty)
             .bind(it.unit_cost)
@@ -1065,5 +1067,929 @@ impl SupplierQuoteRepo {
         }
 
         Ok(grouped)
+    }
+
+    pub async fn list_by_supplier(
+        pool: &SqlitePool,
+        supplier_id: &str,
+    ) -> anyhow::Result<Vec<SupplierPriceQuote>> {
+        let rows = sqlx::query(
+            "SELECT q.id, q.product_id, p.name AS product_name, p.sku AS product_sku, p.unit_code,
+                    q.supplier_id, s.name AS supplier_name, q.unit_price,
+                    CAST(q.bulk_min_qty AS REAL) AS bulk_min_qty,
+                    q.bulk_discount_bps, q.bulk_discount_amount,
+                    q.notes, q.updated_by, q.updated_at
+             FROM supplier_price_quotes q
+             JOIN products p ON p.id = q.product_id
+             JOIN suppliers s ON s.id = q.supplier_id
+             WHERE q.supplier_id = ? AND p.is_active = 1
+             ORDER BY p.name ASC",
+        )
+        .bind(supplier_id)
+        .fetch_all(pool)
+        .await?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let unit_code: String = r.get("unit_code");
+            let unit_price: i64 = r.get("unit_price");
+            let bulk_min_qty: f64 = r.try_get::<f64, _>("bulk_min_qty").unwrap_or(0.0);
+            let bulk_discount_bps: i32 = r.get("bulk_discount_bps");
+            let bulk_discount_amount: i64 = r.get("bulk_discount_amount");
+            let (bulk_unit_price, has_bulk, label, _applied, eff_price, eff_total) =
+                compute_bulk_quote_metrics(
+                    unit_price,
+                    bulk_min_qty,
+                    bulk_discount_bps,
+                    bulk_discount_amount,
+                    &unit_code,
+                    1.0,
+                );
+            out.push(SupplierPriceQuote {
+                id: r.get("id"),
+                product_id: r.get("product_id"),
+                product_name: r.get("product_name"),
+                product_sku: r.get("product_sku"),
+                unit_code,
+                supplier_id: r.get("supplier_id"),
+                supplier_name: r.get("supplier_name"),
+                unit_price,
+                bulk_min_qty,
+                bulk_discount_bps,
+                bulk_discount_amount,
+                bulk_unit_price,
+                has_bulk_discount: has_bulk,
+                bulk_discount_label: label,
+                effective_price: eff_price,
+                effective_total: eff_total,
+                notes: r.get("notes"),
+                updated_by: r.get("updated_by"),
+                updated_at: r.get("updated_at"),
+                is_cheapest: false,
+                diff_from_cheapest: 0,
+            });
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CreateInquiryItemInput {
+    pub product_id: Option<String>,
+    pub product_name: String,
+    pub unit_code: String,
+    pub requested_qty: f64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct CreateInquiryInput {
+    pub title: String,
+    pub inquiry_date: String,
+    pub deadline_date: String,
+    pub notes: String,
+    pub items: Vec<CreateInquiryItemInput>,
+    pub supplier_ids: Vec<String>,
+    pub invite_all_suppliers: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubmitRfqItemInput {
+    pub inquiry_item_id: String,
+    pub unit_price: i64,
+    pub bulk_min_qty: f64,
+    pub bulk_discount_bps: i32,
+    pub bulk_discount_amount: i64,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubmitRfqResponseInput {
+    pub supplier_pic_name: String,
+    pub supplier_notes: String,
+    pub items: Vec<SubmitRfqItemInput>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubmittedRfqSummary {
+    pub inquiry_id: String,
+    pub rfq_no: String,
+    pub supplier_id: String,
+    pub supplier_name: String,
+    pub quoted_items_count: usize,
+    pub synced_quotes_count: usize,
+}
+
+fn clean_wa_phone_rfq(raw: &str) -> String {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        String::new()
+    } else if let Some(rest) = digits.strip_prefix('0') {
+        format!("62{rest}")
+    } else if digits.starts_with("62") {
+        digits
+    } else {
+        format!("62{digits}")
+    }
+}
+
+fn encode_wa_text_rfq(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
+}
+
+pub struct SupplierInquiryRepo;
+
+impl SupplierInquiryRepo {
+    pub async fn next_rfq_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
+        let prefix = format!("RFQ-{}-", date.format("%Y"));
+        let rows = sqlx::query("SELECT rfq_no FROM supplier_inquiries WHERE rfq_no LIKE ?")
+            .bind(format!("{prefix}%"))
+            .fetch_all(pool)
+            .await?;
+        let mut max_seq = 0i64;
+        for r in rows {
+            let no: String = r.get("rfq_no");
+            if let Some(tail) = no.strip_prefix(&prefix)
+                && let Ok(n) = tail.parse::<i64>()
+            {
+                max_seq = max_seq.max(n);
+            }
+        }
+        Ok(format!("{prefix}{:06}", max_seq + 1))
+    }
+
+    pub async fn create_inquiry(
+        pool: &SqlitePool,
+        input: CreateInquiryInput,
+        actor_name: &str,
+    ) -> anyhow::Result<String> {
+        let title = input.title.trim();
+        if title.is_empty() {
+            return Err(anyhow!("Judul permintaan harga (RFQ) wajib diisi"));
+        }
+        if input.items.is_empty() {
+            return Err(anyhow!("Minimal harus ada 1 item barang pada inquiry"));
+        }
+
+        let date = NaiveDate::parse_from_str(input.inquiry_date.trim(), "%Y-%m-%d")
+            .unwrap_or_else(|_| Utc::now().date_naive());
+        let rfq_no = Self::next_rfq_no(pool, date).await?;
+        let now = Utc::now().to_rfc3339();
+        let inquiry_id = Uuid::new_v4().to_string();
+
+        // Resolve supplier IDs to invite
+        let mut target_supplier_ids: Vec<String> = if input.invite_all_suppliers {
+            SupplierRepo::list(pool, None)
+                .await?
+                .into_iter()
+                .map(|s| s.id)
+                .collect()
+        } else {
+            input
+                .supplier_ids
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        };
+        target_supplier_ids.sort();
+        target_supplier_ids.dedup();
+        if target_supplier_ids.is_empty() {
+            return Err(anyhow!(
+                "Pilih minimal 1 supplier (atau centang Semua Supplier Aktif)"
+            ));
+        }
+
+        // Normalize / auto-create products in Master Barang (ALL CAPS) so submitted quotes sync directly
+        let existing_prods = ProductRepo::list(pool, None, 10_000).await?;
+        let mut prod_by_key: HashMap<String, (String, String)> = HashMap::new();
+        for p in existing_prods {
+            prod_by_key.insert(canonical_product_key(&p.name), (p.id, p.name));
+        }
+
+        let mut prepared_items: Vec<(i32, Option<String>, String, String, f64, String)> =
+            Vec::new();
+        for (idx, it) in input.items.into_iter().enumerate() {
+            let clean_name = clean_product_display_name(&it.product_name);
+            if clean_name.is_empty() {
+                continue;
+            }
+            let unit = SettingsRepo::ensure_unit(pool, &it.unit_code).await?;
+            let qty = if it.requested_qty > 0.0 {
+                it.requested_qty
+            } else {
+                1.0
+            };
+            let key = canonical_product_key(&clean_name);
+            let (pid, final_name) =
+                if let Some(ex_pid) = it.product_id.as_deref().filter(|s| !s.trim().is_empty()) {
+                    (Some(ex_pid.to_string()), clean_name)
+                } else if let Some((found_id, found_name)) = prod_by_key.get(&key) {
+                    (Some(found_id.clone()), found_name.clone())
+                } else {
+                    let created =
+                        ProductRepo::upsert(pool, None, None, &clean_name, &unit, 0, 0).await?;
+                    prod_by_key.insert(key, (created.id.clone(), created.name.clone()));
+                    (Some(created.id), created.name)
+                };
+            prepared_items.push((
+                idx as i32 + 1,
+                pid,
+                final_name,
+                unit,
+                qty,
+                it.item_note.trim().to_string(),
+            ));
+        }
+        if prepared_items.is_empty() {
+            return Err(anyhow!("Minimal harus ada 1 nama barang yang valid"));
+        }
+
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO supplier_inquiries (
+                id, rfq_no, title, inquiry_date, deadline_date, status, notes, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)",
+        )
+        .bind(&inquiry_id)
+        .bind(&rfq_no)
+        .bind(title)
+        .bind(date.format("%Y-%m-%d").to_string())
+        .bind(input.deadline_date.trim())
+        .bind(input.notes.trim())
+        .bind(actor_name)
+        .bind(&now)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        for (line_no, pid, pname, unit, qty, note) in prepared_items {
+            sqlx::query(
+                "INSERT INTO supplier_inquiry_items (
+                    id, inquiry_id, line_no, product_id, product_name_snapshot, unit_snapshot, requested_qty, item_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&inquiry_id)
+            .bind(line_no)
+            .bind(pid)
+            .bind(pname)
+            .bind(unit)
+            .bind(qty)
+            .bind(note)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for sid in target_supplier_ids {
+            let invite_id = Uuid::new_v4().to_string();
+            let token = Uuid::new_v4().simple().to_string();
+            sqlx::query(
+                "INSERT OR IGNORE INTO supplier_inquiry_invites (
+                    id, inquiry_id, supplier_id, public_token, status, submitted_at,
+                    supplier_pic_name, supplier_notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 'PENDING', '', '', '', ?, ?)",
+            )
+            .bind(&invite_id)
+            .bind(&inquiry_id)
+            .bind(&sid)
+            .bind(&token)
+            .bind(&now)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+        Ok(inquiry_id)
+    }
+
+    pub async fn add_invite(
+        pool: &SqlitePool,
+        inquiry_id: &str,
+        supplier_id: &str,
+    ) -> anyhow::Result<String> {
+        let now = Utc::now().to_rfc3339();
+        if let Some(existing) = sqlx::query_scalar::<_, String>(
+            "SELECT public_token FROM supplier_inquiry_invites WHERE inquiry_id = ? AND supplier_id = ?",
+        )
+        .bind(inquiry_id)
+        .bind(supplier_id)
+        .fetch_optional(pool)
+        .await?
+        {
+            return Ok(existing);
+        }
+        let invite_id = Uuid::new_v4().to_string();
+        let token = Uuid::new_v4().simple().to_string();
+        sqlx::query(
+            "INSERT INTO supplier_inquiry_invites (
+                id, inquiry_id, supplier_id, public_token, status, submitted_at,
+                supplier_pic_name, supplier_notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 'PENDING', '', '', '', ?, ?)",
+        )
+        .bind(&invite_id)
+        .bind(inquiry_id)
+        .bind(supplier_id)
+        .bind(&token)
+        .bind(&now)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+        Ok(token)
+    }
+
+    pub async fn set_status(
+        pool: &SqlitePool,
+        inquiry_id: &str,
+        status: &str,
+    ) -> anyhow::Result<()> {
+        let normalized = match status.trim().to_uppercase().as_str() {
+            "CLOSED" => "CLOSED",
+            _ => "OPEN",
+        };
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("UPDATE supplier_inquiries SET status = ?, updated_at = ? WHERE id = ?")
+            .bind(normalized)
+            .bind(&now)
+            .bind(inquiry_id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn list(pool: &SqlitePool) -> anyhow::Result<Vec<SupplierInquiry>> {
+        let rows = sqlx::query(
+            "SELECT q.id, q.rfq_no, q.title, q.inquiry_date, q.deadline_date, q.status,
+                    q.notes, q.created_by, q.created_at, q.updated_at,
+                    (SELECT COUNT(*) FROM supplier_inquiry_items i WHERE i.inquiry_id = q.id) AS item_count,
+                    (SELECT COUNT(*) FROM supplier_inquiry_invites v WHERE v.inquiry_id = q.id) AS invite_count,
+                    (SELECT COUNT(*) FROM supplier_inquiry_invites v WHERE v.inquiry_id = q.id AND v.status = 'SUBMITTED') AS response_count
+             FROM supplier_inquiries q
+             ORDER BY q.created_at DESC",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| SupplierInquiry {
+                id: r.get("id"),
+                rfq_no: r.get("rfq_no"),
+                title: r.get("title"),
+                inquiry_date: r.get("inquiry_date"),
+                deadline_date: r.get("deadline_date"),
+                status: r.get("status"),
+                notes: r.get("notes"),
+                created_by: r.get("created_by"),
+                item_count: r.get("item_count"),
+                invite_count: r.get("invite_count"),
+                response_count: r.get("response_count"),
+                created_at: r.get("created_at"),
+                updated_at: r.get("updated_at"),
+            })
+            .collect())
+    }
+
+    pub async fn get_detail(
+        pool: &SqlitePool,
+        inquiry_id: &str,
+        base_url: &str,
+        company_name: &str,
+    ) -> anyhow::Result<Option<SupplierInquiryDetail>> {
+        let row = sqlx::query(
+            "SELECT q.id, q.rfq_no, q.title, q.inquiry_date, q.deadline_date, q.status,
+                    q.notes, q.created_by, q.created_at, q.updated_at,
+                    (SELECT COUNT(*) FROM supplier_inquiry_items i WHERE i.inquiry_id = q.id) AS item_count,
+                    (SELECT COUNT(*) FROM supplier_inquiry_invites v WHERE v.inquiry_id = q.id) AS invite_count,
+                    (SELECT COUNT(*) FROM supplier_inquiry_invites v WHERE v.inquiry_id = q.id AND v.status = 'SUBMITTED') AS response_count
+             FROM supplier_inquiries q
+             WHERE q.id = ?",
+        )
+        .bind(inquiry_id)
+        .fetch_optional(pool)
+        .await?;
+
+        let Some(r) = row else {
+            return Ok(None);
+        };
+
+        let inquiry = SupplierInquiry {
+            id: r.get("id"),
+            rfq_no: r.get("rfq_no"),
+            title: r.get("title"),
+            inquiry_date: r.get("inquiry_date"),
+            deadline_date: r.get("deadline_date"),
+            status: r.get("status"),
+            notes: r.get("notes"),
+            created_by: r.get("created_by"),
+            item_count: r.get("item_count"),
+            invite_count: r.get("invite_count"),
+            response_count: r.get("response_count"),
+            created_at: r.get("created_at"),
+            updated_at: r.get("updated_at"),
+        };
+
+        let item_rows = sqlx::query(
+            "SELECT id, inquiry_id, line_no, product_id, product_name_snapshot, unit_snapshot,
+                    CAST(requested_qty AS REAL) AS requested_qty, item_note
+             FROM supplier_inquiry_items
+             WHERE inquiry_id = ?
+             ORDER BY line_no ASC",
+        )
+        .bind(inquiry_id)
+        .fetch_all(pool)
+        .await?;
+
+        let items: Vec<SupplierInquiryItem> = item_rows
+            .into_iter()
+            .map(|ir| SupplierInquiryItem {
+                id: ir.get("id"),
+                inquiry_id: ir.get("inquiry_id"),
+                line_no: ir.get("line_no"),
+                product_id: ir.get("product_id"),
+                product_name_snapshot: ir.get("product_name_snapshot"),
+                unit_snapshot: ir.get("unit_snapshot"),
+                requested_qty: ir.try_get::<f64, _>("requested_qty").unwrap_or(1.0),
+                item_note: ir.get("item_note"),
+            })
+            .collect();
+
+        let resp_rows = sqlx::query(
+            "SELECT r.id, r.invite_id, r.inquiry_item_id, v.supplier_id, s.name AS supplier_name,
+                    r.unit_price, CAST(r.bulk_min_qty AS REAL) AS bulk_min_qty,
+                    r.bulk_discount_bps, r.bulk_discount_amount, r.notes, r.updated_at
+             FROM supplier_inquiry_responses r
+             JOIN supplier_inquiry_invites v ON v.id = r.invite_id
+             JOIN suppliers s ON s.id = v.supplier_id
+             WHERE v.inquiry_id = ?",
+        )
+        .bind(inquiry_id)
+        .fetch_all(pool)
+        .await?;
+
+        let mut item_by_id: HashMap<String, &SupplierInquiryItem> = HashMap::new();
+        for it in &items {
+            item_by_id.insert(it.id.clone(), it);
+        }
+
+        let mut offers_by_item: HashMap<String, Vec<SupplierInquiryResponseItem>> = HashMap::new();
+        let mut total_by_invite: HashMap<String, (i64, usize)> = HashMap::new();
+
+        for rr in resp_rows {
+            let invite_id: String = rr.get("invite_id");
+            let item_id: String = rr.get("inquiry_item_id");
+            let unit_price: i64 = rr.get("unit_price");
+            if unit_price <= 0 {
+                continue;
+            }
+            let Some(item_ref) = item_by_id.get(&item_id) else {
+                continue;
+            };
+            let bulk_min_qty: f64 = rr.try_get::<f64, _>("bulk_min_qty").unwrap_or(0.0);
+            let bulk_discount_bps: i32 = rr.get("bulk_discount_bps");
+            let bulk_discount_amount: i64 = rr.get("bulk_discount_amount");
+            let (bulk_unit_price, has_bulk, label, bulk_applied, eff_price, eff_total) =
+                compute_bulk_quote_metrics(
+                    unit_price,
+                    bulk_min_qty,
+                    bulk_discount_bps,
+                    bulk_discount_amount,
+                    &item_ref.unit_snapshot,
+                    item_ref.requested_qty,
+                );
+            let pct_str = if bulk_discount_bps > 0 {
+                if bulk_discount_bps % 100 == 0 {
+                    format!("{}", bulk_discount_bps / 100)
+                } else {
+                    format!("{:.2}", bulk_discount_bps as f64 / 100.0)
+                }
+            } else {
+                String::new()
+            };
+            let entry = total_by_invite.entry(invite_id.clone()).or_insert((0, 0));
+            entry.0 += eff_total;
+            entry.1 += 1;
+
+            offers_by_item
+                .entry(item_id.clone())
+                .or_default()
+                .push(SupplierInquiryResponseItem {
+                    id: rr.get("id"),
+                    invite_id,
+                    inquiry_item_id: item_id,
+                    supplier_id: rr.get("supplier_id"),
+                    supplier_name: rr.get("supplier_name"),
+                    unit_price,
+                    bulk_min_qty,
+                    bulk_discount_bps,
+                    bulk_discount_pct_str: pct_str,
+                    bulk_discount_amount,
+                    bulk_unit_price,
+                    has_bulk_discount: has_bulk,
+                    bulk_discount_label: label,
+                    bulk_applied,
+                    effective_price: eff_price,
+                    effective_total: eff_total,
+                    is_cheapest: false,
+                    diff_from_cheapest: 0,
+                    notes: rr.get("notes"),
+                    updated_at: rr.get("updated_at"),
+                });
+        }
+
+        let mut comparisons = Vec::with_capacity(items.len());
+        for it in &items {
+            let mut offers = offers_by_item.remove(&it.id).unwrap_or_default();
+            offers.sort_by(|a, b| {
+                a.effective_price
+                    .cmp(&b.effective_price)
+                    .then_with(|| a.supplier_name.cmp(&b.supplier_name))
+            });
+            if let Some(min_eff) = offers.iter().map(|o| o.effective_price).min() {
+                for o in &mut offers {
+                    o.is_cheapest = o.effective_price == min_eff;
+                    o.diff_from_cheapest = (o.effective_price - min_eff).max(0);
+                }
+            }
+            let cheapest_offer = offers.first().cloned();
+            comparisons.push(RfqItemComparison {
+                item: it.clone(),
+                offers,
+                cheapest_offer,
+            });
+        }
+
+        let clean_base = base_url.trim_end_matches('/');
+        let items_summary: String = items
+            .iter()
+            .take(8)
+            .map(|it| {
+                let qtxt = if (it.requested_qty - it.requested_qty.round()).abs() < 0.001 {
+                    format!("{}", it.requested_qty.round() as i64)
+                } else {
+                    format!("{:.2}", it.requested_qty)
+                };
+                format!(
+                    "{}. {} ({} {})",
+                    it.line_no, it.product_name_snapshot, qtxt, it.unit_snapshot
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let inv_rows = sqlx::query(
+            "SELECT v.id, v.inquiry_id, v.supplier_id, s.code AS supplier_code, s.name AS supplier_name,
+                    s.phone AS supplier_phone, s.city AS supplier_city, v.public_token,
+                    v.status, v.submitted_at, v.supplier_pic_name, v.supplier_notes
+             FROM supplier_inquiry_invites v
+             JOIN suppliers s ON s.id = v.supplier_id
+             WHERE v.inquiry_id = ?
+             ORDER BY CASE WHEN v.status = 'SUBMITTED' THEN 0 ELSE 1 END, s.name ASC",
+        )
+        .bind(inquiry_id)
+        .fetch_all(pool)
+        .await?;
+
+        let invites: Vec<SupplierInquiryInvite> = inv_rows
+            .into_iter()
+            .map(|vr| {
+                let inv_id: String = vr.get("id");
+                let token: String = vr.get("public_token");
+                let sup_name: String = vr.get("supplier_name");
+                let sup_phone: String = vr.get("supplier_phone");
+                let public_url = format!("{clean_base}/rfq/{token}");
+                let (tot_amt, quoted_cnt) = total_by_invite.get(&inv_id).copied().unwrap_or((0, 0));
+                let deadline_line = if inquiry.deadline_date.trim().is_empty() {
+                    String::new()
+                } else {
+                    let dl_fmt = NaiveDate::parse_from_str(inquiry.deadline_date.trim(), "%Y-%m-%d")
+                        .map(selvy_domain::format_date_id)
+                        .unwrap_or_else(|_| inquiry.deadline_date.clone());
+                    format!("\nBatas waktu pengisian: {dl_fmt}")
+                };
+                let msg = format!(
+                    "Halo {sup_name},\n\nKami dari {company_name} mengundang Anda untuk memberikan penawaran harga resmi ({rfq_no} — {title}):\n\n{items_summary}{deadline_line}\n\nSilakan isi harga & diskon qty (jika ada) langsung melalui link online berikut:\n{public_url}\n\nTerima kasih atas kerja samanya.",
+                    rfq_no = inquiry.rfq_no,
+                    title = inquiry.title,
+                );
+                let wa_num = clean_wa_phone_rfq(&sup_phone);
+                let wa_url = if wa_num.is_empty() {
+                    format!("https://wa.me/?text={}", encode_wa_text_rfq(&msg))
+                } else {
+                    format!("https://wa.me/{wa_num}?text={}", encode_wa_text_rfq(&msg))
+                };
+                SupplierInquiryInvite {
+                    id: inv_id,
+                    inquiry_id: vr.get("inquiry_id"),
+                    supplier_id: vr.get("supplier_id"),
+                    supplier_code: vr.get("supplier_code"),
+                    supplier_name: sup_name,
+                    supplier_phone: sup_phone,
+                    supplier_city: vr.get("supplier_city"),
+                    public_token: token,
+                    public_url,
+                    status: vr.get("status"),
+                    submitted_at: vr.get("submitted_at"),
+                    supplier_pic_name: vr.get("supplier_pic_name"),
+                    supplier_notes: vr.get("supplier_notes"),
+                    total_quoted_amount: tot_amt,
+                    quoted_item_count: quoted_cnt,
+                    wa_url,
+                }
+            })
+            .collect();
+
+        Ok(Some(SupplierInquiryDetail {
+            inquiry,
+            items,
+            invites,
+            comparisons,
+        }))
+    }
+
+    /// Loads the isolated public supplier portal for a single unique supplier token.
+    /// NEVER queries or exposes any other supplier or internal price comparisons.
+    pub async fn get_public_by_token(
+        pool: &SqlitePool,
+        token: &str,
+    ) -> anyhow::Result<Option<PublicRfqView>> {
+        let tok = token.trim();
+        if tok.is_empty() {
+            return Ok(None);
+        }
+        let row = sqlx::query(
+            "SELECT v.id AS invite_id, v.inquiry_id, v.supplier_id, v.public_token,
+                    v.status AS invite_status, v.submitted_at, v.supplier_pic_name, v.supplier_notes,
+                    s.name AS supplier_name, s.city AS supplier_city,
+                    q.rfq_no, q.title, q.inquiry_date, q.deadline_date, q.status AS inq_status,
+                    q.notes AS inq_notes, q.created_by, q.created_at, q.updated_at
+             FROM supplier_inquiry_invites v
+             JOIN suppliers s ON s.id = v.supplier_id
+             JOIN supplier_inquiries q ON q.id = v.inquiry_id
+             WHERE v.public_token = ?
+             LIMIT 1",
+        )
+        .bind(tok)
+        .fetch_optional(pool)
+        .await?;
+
+        let Some(r) = row else {
+            return Ok(None);
+        };
+
+        let invite_id: String = r.get("invite_id");
+        let inquiry_id: String = r.get("inquiry_id");
+
+        let item_rows = sqlx::query(
+            "SELECT i.id AS inquiry_item_id, i.line_no, i.product_name_snapshot, i.unit_snapshot,
+                    CAST(i.requested_qty AS REAL) AS requested_qty, i.item_note,
+                    COALESCE(resp.unit_price, 0) AS unit_price,
+                    CAST(COALESCE(resp.bulk_min_qty, 0) AS REAL) AS bulk_min_qty,
+                    COALESCE(resp.bulk_discount_bps, 0) AS bulk_discount_bps,
+                    COALESCE(resp.bulk_discount_amount, 0) AS bulk_discount_amount,
+                    COALESCE(resp.notes, '') AS resp_notes
+             FROM supplier_inquiry_items i
+             LEFT JOIN supplier_inquiry_responses resp
+               ON resp.inquiry_item_id = i.id AND resp.invite_id = ?
+             WHERE i.inquiry_id = ?
+             ORDER BY i.line_no ASC",
+        )
+        .bind(&invite_id)
+        .bind(&inquiry_id)
+        .fetch_all(pool)
+        .await?;
+
+        let mut items = Vec::with_capacity(item_rows.len());
+        for ir in item_rows {
+            let bps: i32 = ir.get("bulk_discount_bps");
+            let pct_str = if bps > 0 {
+                if bps % 100 == 0 {
+                    format!("{}", bps / 100)
+                } else {
+                    format!("{:.2}", bps as f64 / 100.0)
+                }
+            } else {
+                String::new()
+            };
+            items.push(PublicRfqItemEntry {
+                inquiry_item_id: ir.get("inquiry_item_id"),
+                line_no: ir.get("line_no"),
+                product_name: ir.get("product_name_snapshot"),
+                unit_code: ir.get("unit_snapshot"),
+                requested_qty: ir.try_get::<f64, _>("requested_qty").unwrap_or(1.0),
+                item_note: ir.get("item_note"),
+                unit_price: ir.get("unit_price"),
+                bulk_min_qty: ir.try_get::<f64, _>("bulk_min_qty").unwrap_or(0.0),
+                bulk_discount_pct_str: pct_str,
+                bulk_discount_amount: ir.get("bulk_discount_amount"),
+                notes: ir.get("resp_notes"),
+            });
+        }
+
+        let inquiry = SupplierInquiry {
+            id: inquiry_id,
+            rfq_no: r.get("rfq_no"),
+            title: r.get("title"),
+            inquiry_date: r.get("inquiry_date"),
+            deadline_date: r.get("deadline_date"),
+            status: r.get("inq_status"),
+            notes: r.get("inq_notes"),
+            created_by: r.get("created_by"),
+            item_count: items.len() as i64,
+            invite_count: 1,
+            response_count: 0,
+            created_at: r.get("created_at"),
+            updated_at: r.get("updated_at"),
+        };
+
+        Ok(Some(PublicRfqView {
+            inquiry,
+            invite_id,
+            supplier_id: r.get("supplier_id"),
+            supplier_name: r.get("supplier_name"),
+            supplier_city: r.get("supplier_city"),
+            public_token: r.get("public_token"),
+            invite_status: r.get("invite_status"),
+            submitted_at: r.get("submitted_at"),
+            supplier_pic_name: r.get("supplier_pic_name"),
+            supplier_notes: r.get("supplier_notes"),
+            items,
+        }))
+    }
+
+    /// Saves a supplier's online price submission AND automatically syncs all quoted prices
+    /// (including bulk qty discounts) into `supplier_price_quotes` for internal comparison.
+    pub async fn submit_public_response(
+        pool: &SqlitePool,
+        token: &str,
+        input: SubmitRfqResponseInput,
+    ) -> anyhow::Result<SubmittedRfqSummary> {
+        let tok = token.trim();
+        let row = sqlx::query(
+            "SELECT v.id AS invite_id, v.inquiry_id, v.supplier_id, s.name AS supplier_name,
+                    q.rfq_no, q.status AS inq_status
+             FROM supplier_inquiry_invites v
+             JOIN suppliers s ON s.id = v.supplier_id
+             JOIN supplier_inquiries q ON q.id = v.inquiry_id
+             WHERE v.public_token = ?
+             LIMIT 1",
+        )
+        .bind(tok)
+        .fetch_optional(pool)
+        .await?
+        .context("Link permintaan harga tidak valid atau tidak ditemukan")?;
+
+        let inq_status: String = row.get("inq_status");
+        if inq_status != "OPEN" {
+            return Err(anyhow!(
+                "Permintaan harga ini sudah ditutup dan tidak menerima penawaran baru"
+            ));
+        }
+
+        let invite_id: String = row.get("invite_id");
+        let inquiry_id: String = row.get("inquiry_id");
+        let supplier_id: String = row.get("supplier_id");
+        let supplier_name: String = row.get("supplier_name");
+        let rfq_no: String = row.get("rfq_no");
+
+        let valid_items =
+            sqlx::query("SELECT id, product_id FROM supplier_inquiry_items WHERE inquiry_id = ?")
+                .bind(&inquiry_id)
+                .fetch_all(pool)
+                .await?;
+        let mut prod_by_item: HashMap<String, Option<String>> = HashMap::new();
+        for vr in valid_items {
+            prod_by_item.insert(vr.get("id"), vr.get("product_id"));
+        }
+
+        let now = Utc::now().to_rfc3339();
+        let mut quoted_items_count = 0usize;
+        let mut to_sync: Vec<(String, i64, f64, i32, i64, String)> = Vec::new();
+
+        let mut tx = pool.begin().await?;
+        for it in input.items {
+            let Some(opt_pid) = prod_by_item.get(&it.inquiry_item_id) else {
+                continue;
+            };
+            let price = it.unit_price.max(0);
+            let min_qty = if it.bulk_min_qty > 0.0 {
+                it.bulk_min_qty
+            } else {
+                0.0
+            };
+            let disc_bps = it.bulk_discount_bps.clamp(0, 10_000);
+            let disc_amt = it.bulk_discount_amount.max(0);
+            let clean_note = it.notes.trim().to_string();
+
+            if price > 0 {
+                quoted_items_count += 1;
+                if let Some(pid) = opt_pid {
+                    to_sync.push((
+                        pid.clone(),
+                        price,
+                        min_qty,
+                        disc_bps,
+                        disc_amt,
+                        clean_note.clone(),
+                    ));
+                }
+            }
+
+            sqlx::query(
+                "INSERT INTO supplier_inquiry_responses (
+                    id, invite_id, inquiry_item_id, unit_price,
+                    bulk_min_qty, bulk_discount_bps, bulk_discount_amount, notes, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(invite_id, inquiry_item_id) DO UPDATE SET
+                    unit_price = excluded.unit_price,
+                    bulk_min_qty = excluded.bulk_min_qty,
+                    bulk_discount_bps = excluded.bulk_discount_bps,
+                    bulk_discount_amount = excluded.bulk_discount_amount,
+                    notes = excluded.notes,
+                    updated_at = excluded.updated_at",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&invite_id)
+            .bind(&it.inquiry_item_id)
+            .bind(price)
+            .bind(min_qty)
+            .bind(disc_bps)
+            .bind(disc_amt)
+            .bind(&clean_note)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        if quoted_items_count == 0 {
+            return Err(anyhow!(
+                "Harap isi minimal 1 harga barang sebelum mengirim penawaran"
+            ));
+        }
+
+        sqlx::query(
+            "UPDATE supplier_inquiry_invites
+             SET status = 'SUBMITTED', submitted_at = ?, supplier_pic_name = ?,
+                 supplier_notes = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(&now)
+        .bind(input.supplier_pic_name.trim())
+        .bind(input.supplier_notes.trim())
+        .bind(&now)
+        .bind(&invite_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+
+        // Automatically sync submitted supplier prices & bulk qty discounts into internal price comparison DB
+        let updated_by = format!("Portal Supplier ({supplier_name})");
+        let mut synced_quotes_count = 0usize;
+        for (pid, price, min_qty, disc_bps, disc_amt, note) in to_sync {
+            let sync_note = if note.is_empty() {
+                format!("Dari {rfq_no}")
+            } else {
+                format!("{note} ({rfq_no})")
+            };
+            if SupplierQuoteRepo::upsert_with_bulk(
+                pool,
+                &pid,
+                Some(&supplier_id),
+                &supplier_name,
+                price,
+                min_qty,
+                disc_bps,
+                disc_amt,
+                &sync_note,
+                &updated_by,
+            )
+            .await
+            .is_ok()
+            {
+                synced_quotes_count += 1;
+            }
+        }
+
+        Ok(SubmittedRfqSummary {
+            inquiry_id,
+            rfq_no,
+            supplier_id,
+            supplier_name,
+            quoted_items_count,
+            synced_quotes_count,
+        })
     }
 }

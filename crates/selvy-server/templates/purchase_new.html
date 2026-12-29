@@ -209,7 +209,7 @@ addRow();
     const sel = document.getElementById('supSelect');
     if (sel) {
       sel.value = supId;
-      if (typeof onSupChange === 'function') onSupChange();
+      sel.dispatchEvent(new Event('change'));
     }
   }
   const prodId = params.get('product_id');

@@ -37,6 +37,7 @@
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <a href="/purchases" class="btn btn-secondary btn-pill">← Daftar Pembelian</a>
     {% if user.can_manage_products() %}
+    <a href="/purchases/inquiries" class="btn btn-secondary btn-pill">✉ Inquiry Online (RFQ)</a>
     <a href="/suppliers?action=new" class="btn btn-secondary btn-pill">+ Master Toko</a>
     <a href="/purchases/new" class="btn btn-pill">+ Input Pembelian Baru</a>
     {% endif %}
@@ -156,7 +157,7 @@
           {% for row in supplier_matrix %}
           <tr class="cmp-m-row {% if row.is_cheapest %}cmp-best-row{% else if row.unit_price == 0 %}cmp-empty-row{% endif %}" data-sup-id="{{ row.supplier_id }}">
             <td>
-              <div style="font-weight:700;">{{ row.supplier_name }}</div>
+              <div style="font-weight:700;"><a href="/suppliers/{{ row.supplier_id }}" style="color:var(--text);text-decoration:none;border-bottom:1px dashed var(--primary);">{{ row.supplier_name }}</a></div>
               <div class="muted" style="font-size:11.5px;">{{ row.supplier_code }}{% if !row.supplier_city.is_empty() %} • {{ row.supplier_city }}{% endif %}</div>
               {% if row.is_cheapest %}
               <span class="badge b-ok" style="margin-top:4px;">★ Termurah</span>
@@ -314,7 +315,7 @@
         {% for q in comp.quotes %}
         <tr {% if q.is_cheapest %}class="cmp-best-row"{% endif %}>
           <td>
-            <strong>{{ q.supplier_name }}</strong>
+            <a href="/suppliers/{{ q.supplier_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ q.supplier_name }}</a>
             {% if q.is_cheapest %}
             <span class="badge b-ok" style="margin-left:6px;">★ Termurah</span>
             {% endif %}

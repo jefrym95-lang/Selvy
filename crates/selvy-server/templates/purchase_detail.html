@@ -3,7 +3,13 @@
 {% block content %}
 <div class="topbar">
   <div>
-    <h1>{{ detail.purchase.purchase_no }} — {{ detail.purchase.supplier_name }}</h1>
+    <h1>
+      {{ detail.purchase.purchase_no }} —
+      {% match detail.purchase.supplier_id %}
+        {% when Some with (sid) %}<a href="/suppliers/{{ sid }}" style="color:var(--primary);text-decoration:none;border-bottom:2px dashed var(--primary);">{{ detail.purchase.supplier_name }}</a>
+        {% when None %}{{ detail.purchase.supplier_name }}
+      {% endmatch %}
+    </h1>
     <div class="subtitle">
       Tanggal: {{ detail.purchase.purchase_date|date_id }} •
       No. Nota Supplier: <strong>{% if detail.purchase.supplier_invoice_no.is_empty() %}-{% else %}{{ detail.purchase.supplier_invoice_no }}{% endif %}</strong>

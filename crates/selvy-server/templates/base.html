@@ -409,6 +409,7 @@
       outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(3, 105, 161, 0.14);
     }
     input[data-ribuan="1"] { font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: 0.01em; }
+    input[data-uppercase="1"], input.f-name, input.it-name, input.ei-name { text-transform: uppercase; }
     table td input[type="number"] { padding: 8px 6px; min-width: 78px; font-variant-numeric: tabular-nums; }
 
     /* Harmonious Document Action Groups (WA / PDF / Print) */
@@ -825,7 +826,7 @@
         </button>
         <div class="nav-sub">
           <a href="/customers" class="{% if active_nav == "customers" %}sub-active{% endif %}">Daftar Customer</a>
-          <a href="/suppliers" class="{% if active_nav == "suppliers" %}sub-active{% endif %}">Daftar Supplier</a>
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.can_view_reports() %}<a href="/suppliers" class="{% if active_nav == "suppliers" %}sub-active{% endif %}">Daftar Supplier</a>{% endif %}
           {% if user.can_manage_pricing() %}<a href="/customers#pricing">Harga Khusus Customer</a>{% endif %}
         </div>
       </div>
@@ -844,7 +845,8 @@
         </div>
       </div>
 
-      <div class="nav-group {% if active_nav == "purchases" || active_nav == "purchases_compare" %}active open{% endif %}">
+      {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.can_view_reports() %}
+      <div class="nav-group {% if active_nav == "purchases" || active_nav == "purchases_compare" || active_nav == "purchases_inquiries" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
           <span class="nav-label">Pembelian</span>
@@ -853,10 +855,12 @@
         <div class="nav-sub">
           <a href="/purchases" class="{% if active_nav == "purchases" %}sub-active{% endif %}">Daftar Pembelian</a>
           {% if user.can_manage_products() %}<a href="/purchases/new">Tambah Pembelian Baru</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_reports() %}<a href="/purchases/inquiries" class="{% if active_nav == "purchases_inquiries" %}sub-active{% endif %}">Inquiry / RFQ Supplier</a>{% endif %}
           {% if user.can_manage_products() || user.can_view_reports() %}<a href="/purchases/compare" class="{% if active_nav == "purchases_compare" %}sub-active{% endif %}">Perbandingan Harga Toko</a>{% endif %}
-          {% if user.can_view_reports() %}<a href="/reports?mode=payables">Hutang Pembelian (AP)</a>{% endif %}
+          {% if user.can_view_reports() && (user.can_manage_products() || user.can_view_cost_and_profit()) %}<a href="/reports?mode=payables">Hutang Pembelian (AP)</a>{% endif %}
         </div>
       </div>
+      {% endif %}
 
       <div class="nav-group {% if active_nav == "orders" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
@@ -913,18 +917,18 @@
           {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=profit_loss">Laporan Laba / Rugi</a>{% endif %}
           {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=buy_sell">Pembelian &amp; Penjualan</a>{% endif %}
           {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=tax">Laporan Pajak (PPN)</a>{% endif %}
-          <a href="/reports?mode=contact_ledger">Laporan Pemasok &amp; Pelanggan</a>
-          <a href="/reports?mode=stock">Laporan Stok &amp; Katalog</a>
-          <a href="/reports?mode=top_products">Produk Terlaris</a>
-          <a href="/reports?mode=item_report">Laporan Item</a>
-          <a href="/reports?mode=purchase_items">Laporan Pembelian Produk</a>
-          <a href="/reports?mode=sell_items">Laporan Penjualan Produk</a>
-          <a href="/reports?mode=purchase_payments">Laporan Pembayaran Pembelian</a>
-          <a href="/reports?mode=sell_payments">Laporan Pembayaran Penjualan</a>
+          {% if user.can_manage_customers() || user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=contact_ledger">Laporan Pemasok &amp; Pelanggan</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=stock">Laporan Stok &amp; Katalog</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=top_products">Produk Terlaris</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=item_report">Laporan Item</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=purchase_items">Laporan Pembelian Produk</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=sell_items">Laporan Penjualan Produk</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=purchase_payments">Laporan Pembayaran Pembelian</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=sell_payments">Laporan Pembayaran Penjualan</a>{% endif %}
           {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=expenses_report">Laporan Biaya</a>{% endif %}
-          <a href="/reports?mode=sales_rep">Laporan Sales Representative</a>
-          <a href="/reports?mode=unpaid">Buku Besar Piutang (AR)</a>
-          <a href="/reports?mode=payables">Buku Besar Hutang (AP)</a>
+          {% if user.can_access_settings_panel() %}<a href="/reports?mode=sales_rep">Laporan Sales Representative</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=unpaid">Buku Besar Piutang (AR)</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=payables">Buku Besar Hutang (AP)</a>{% endif %}
           {% if user.can_manage_settings() || user.can_manage_users() %}<a href="/reports?mode=activity_log">Log Aktivitas (Audit)</a>{% endif %}
         </div>
       </div>
@@ -1471,6 +1475,21 @@ window.addEventListener('pageshow', function() {
     if (inp.value !== '') inp.value = window.formatRibuan(inp.value);
   });
 });
+
+// Auto-CAPSLOCK for all product name inputs (preserves cursor & mobile keyboard stability)
+document.addEventListener('input', function(e) {
+  const el = e.target;
+  if (!el || el.tagName !== 'INPUT') return;
+  if (el.dataset.uppercase === '1' || el.classList.contains('f-name') || el.classList.contains('it-name') || el.classList.contains('ei-name')) {
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const upper = el.value.toUpperCase();
+    if (el.value !== upper) {
+      el.value = upper;
+      try { if (start !== null && end !== null) el.setSelectionRange(start, end); } catch (_) {}
+    }
+  }
+}, true);
 
 document.addEventListener('click', function(e) {
   if (!e.target.closest('.top-right-ctrl')) {

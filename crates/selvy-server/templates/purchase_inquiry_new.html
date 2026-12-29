@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}Buat Inquiry / Permintaan Harga Supplier — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Buat Inquiry / Permintaan Harga Supplier (RFQ Online)</h1>
+    <div class="subtitle">Sistem otomatis membuat link publik unik untuk setiap supplier terpilih. Supplier hanya melihat form pengisian miliknya sendiri (tidak bisa melihat harga toko lain).</div>
+  </div>
+  <a href="/purchases/inquiries" class="btn btn-secondary">← Daftar Inquiry</a>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<form method="post" action="/purchases/inquiries/new" id="rfqForm">
+  <div class="card">
+    <h2>1. Informasi Permintaan Harga (RFQ)</h2>
+    <div class="form-row">
+      <div style="flex:2;">
+        <label>Judul / Keperluan Permintaan Harga *</label>
+        <input type="text" name="title" required placeholder="Contoh: Permintaan Harga Oli &amp; Sparepart Proyek Q1">
+      </div>
+      <div>
+        <label>Tanggal Inquiry *</label>
+        <input type="date" name="inquiry_date" value="{{ today }}" required>
+      </div>
+      <div>
+        <label>Batas Waktu Pengisian (Opsional)</label>
+        <input type="date" name="deadline_date">
+      </div>
+    </div>
+    <div>
+      <label>Catatan / Syarat untuk Supplier (Opsional)</label>
+      <input type="text" name="notes" placeholder="Contoh: Mohon cantumkan harga termasuk ongkir ke Samarinda &amp; estimasi pengiriman">
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div>
+        <h2 style="margin:0;">2. Daftar Barang yang Diminta Harganya</h2>
+        <div class="muted" style="font-size:12px;">Barang baru otomatis masuk Master Barang (ALL CAPS) agar jawaban harga supplier langsung terhubung ke Perbandingan Harga Toko.</div>
+      </div>
+      <button type="button" class="btn btn-sm" onclick="addRfqRow()">+ Tambah Baris Barang</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="min-width:260px;">Nama Barang (Ketik / Pilih — Otomatis ALL CAPS)</th>
+            <th style="width:110px;">Satuan</th>
+            <th style="width:120px;">Qty Rencana Beli</th>
+            <th style="min-width:180px;">Spesifikasi / Catatan Item</th>
+            <th style="width:56px;"></th>
+          </tr>
+        </thead>
+        <tbody id="rfqItemsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div>
+        <h2 style="margin:0;">3. Pilih Supplier Penerima Link Publik</h2>
+        <div class="muted" style="font-size:12px;">Setiap supplier yang dicentang mendapat link publik uniknya sendiri yang siap dikirim via WhatsApp.</div>
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;color:var(--primary);margin:0;">
+        <input type="checkbox" id="chkAllSup" name="invite_all_suppliers" value="1" onchange="toggleAllSuppliers(this.checked)" style="width:18px;height:18px;">
+        Undang Semua Supplier Aktif ({{ suppliers.len() }})
+      </label>
+    </div>
+
+    {% if suppliers.is_empty() %}
+    <div class="muted" style="padding:14px;background:var(--surface-subtle);border-radius:8px;">
+      Belum ada supplier terdaftar. Tambahkan dulu di menu <a href="/suppliers">Daftar Supplier</a>.
+    </div>
+    {% else %}
+    <div style="margin-bottom:10px;">
+      <input type="text" id="supSearchFilter" placeholder="Cari nama / kota supplier..." oninput="filterSupplierCards(this.value)" style="max-width:340px;">
+    </div>
+    <div id="supGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;max-height:320px;overflow-y:auto;padding:4px;">
+      {% for s in suppliers %}
+      <label class="sup-pick-card" data-search="{{ s.name|lower }} {{ s.city|lower }} {{ s.code|lower }}" style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);cursor:pointer;margin:0;">
+        <input type="checkbox" class="sup-chk" value="{{ s.id }}" style="width:18px;height:18px;margin-top:2px;">
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:13px;">{{ s.name }}</div>
+          <div class="muted" style="font-size:11.5px;">{{ s.code }}{% if !s.city.is_empty() %} • {{ s.city }}{% endif %}{% if !s.phone.is_empty() %} • {{ s.phone }}{% endif %}</div>
+        </div>
+      </label>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <input type="hidden" name="items_json" id="rfqItemsJson">
+    <input type="hidden" name="supplier_ids_json" id="rfqSupplierIdsJson">
+    <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;">
+      <a href="/purchases/inquiries" class="btn btn-secondary">Batal</a>
+      <button type="submit" class="btn" onclick="return submitRfqForm()">Buat Inquiry &amp; Terbitkan Link Publik</button>
+    </div>
+  </div>
+</form>
+
+<div id="rfqItemDrop" class="item-dropdown"></div>
+
+<script>
+const CATALOG = {{ catalog_json|safe }};
+const UNITS = {{ units_json|safe }};
+let activeRfqInp = null;
+
+function buildUnitOpts(sel) {
+  const s = (sel || 'PCS').toUpperCase();
+  let html = '';
+  let found = false;
+  for (const u of UNITS) {
+    const c = (u.code || '').toUpperCase();
+    if (c === s) found = true;
+    html += `<option value="${c}" ${c === s ? 'selected' : ''}>${c}</option>`;
+  }
+  if (!found) html = `<option value="${s}" selected>${s}</option>` + html;
+  return html;
+}
+
+function addRfqRow() {
+  const tb = document.getElementById('rfqItemsBody');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td>
+      <input type="hidden" class="it-pid" value="">
+      <input type="text" class="it-name" data-uppercase="1" placeholder="Ketik nama barang atau pilih..." autocomplete="off" oninput="filterRfqDrop(this)" onfocus="filterRfqDrop(this)">
+    </td>
+    <td><select class="it-unit">${buildUnitOpts('PCS')}</select></td>
+    <td><input type="number" step="0.01" min="0.01" class="it-qty" value="1"></td>
+    <td><input type="text" class="it-note" placeholder="Merk / spesifikasi / kemasan"></td>
+    <td><button type="button" class="btn btn-secondary btn-sm" onclick="this.closest('tr').remove()">✕</button></td>
+  `;
+  tb.appendChild(tr);
+}
+
+function filterRfqDrop(inp) {
+  activeRfqInp = inp;
+  const q = inp.value.trim().toLowerCase();
+  const dd = document.getElementById('rfqItemDrop');
+  const matches = CATALOG.filter(p => !q || (p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)).slice(0, 25);
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  const rect = inp.getBoundingClientRect();
+  dd.style.left = rect.left + 'px';
+  dd.style.top = (rect.bottom + window.scrollY + 2) + 'px';
+  dd.style.width = Math.max(rect.width, 300) + 'px';
+  dd.innerHTML = matches.map(p => `
+    <div class="item-opt" onmousedown="pickRfqProd('${p.id}')">
+      <div><strong>${p.name}</strong> <span class="muted">(${p.unit_code})</span></div>
+      <div class="muted" style="font-size:11px;">SKU: ${p.sku}</div>
+    </div>
+  `).join('');
+  dd.style.display = 'block';
+}
+
+function pickRfqProd(pid) {
+  const p = CATALOG.find(x => x.id === pid);
+  if (!p || !activeRfqInp) return;
+  const tr = activeRfqInp.closest('tr');
+  tr.querySelector('.it-pid').value = p.id;
+  tr.querySelector('.it-name').value = (p.name || '').toUpperCase();
+  tr.querySelector('.it-unit').value = p.unit_code || 'PCS';
+  document.getElementById('rfqItemDrop').style.display = 'none';
+}
+
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('#rfqItemDrop') && !e.target.classList.contains('it-name')) {
+    document.getElementById('rfqItemDrop').style.display = 'none';
+  }
+});
+
+function toggleAllSuppliers(checked) {
+  document.querySelectorAll('.sup-chk').forEach(cb => { cb.checked = checked; });
+}
+
+function filterSupplierCards(q) {
+  const term = (q || '').trim().toLowerCase();
+  document.querySelectorAll('.sup-pick-card').forEach(card => {
+    card.style.display = (!term || (card.dataset.search || '').includes(term)) ? 'flex' : 'none';
+  });
+}
+
+function submitRfqForm() {
+  const items = [];
+  document.querySelectorAll('#rfqItemsBody tr').forEach(tr => {
+    const name = tr.querySelector('.it-name').value.trim().toUpperCase();
+    const qty = parseFloat(tr.querySelector('.it-qty').value) || 0;
+    if (!name || qty <= 0) return;
+    items.push({
+      product_id: tr.querySelector('.it-pid').value || null,
+      product_name: name,
+      unit_code: tr.querySelector('.it-unit').value || 'PCS',
+      requested_qty: qty,
+      item_note: tr.querySelector('.it-note').value.trim()
+    });
+  });
+  if (!items.length) {
+    alert('Minimal masukkan 1 nama barang dengan qty > 0.');
+    return false;
+  }
+  const allChecked = document.getElementById('chkAllSup') && document.getElementById('chkAllSup').checked;
+  const supIds = [];
+  document.querySelectorAll('.sup-chk:checked').forEach(cb => supIds.push(cb.value));
+  if (!allChecked && !supIds.length) {
+    alert('Pilih minimal 1 supplier (atau centang Undang Semua Supplier Aktif).');
+    return false;
+  }
+  document.getElementById('rfqItemsJson').value = JSON.stringify(items);
+  document.getElementById('rfqSupplierIdsJson').value = JSON.stringify(supIds);
+  return true;
+}
+
+addRfqRow();
+</script>
+{% endblock %}

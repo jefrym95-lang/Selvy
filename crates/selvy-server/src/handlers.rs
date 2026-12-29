@@ -15,11 +15,12 @@ use selvy_domain::{
     RecordPurchasePaymentInput, format_date_id, format_idr, parse_percent_to_bps,
 };
 use selvy_infra::{
-    AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter,
-    OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, PushRepo, RoleRepo, SettingsRepo,
-    SmartAiRepo, SupplierQuoteRepo, SupplierRepo, SyncLogRepo, export_orders_xlsx_filtered,
-    generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf,
-    sync_backup_to_google_sheets,
+    AuditRepo, AuthRepo, CreateInquiryInput, CreateInquiryItemInput, CustomerPriceRepo,
+    CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter, OrderRepo, ProductRepo, PurchaseFilter,
+    PurchaseRepo, PushRepo, RoleRepo, SettingsRepo, SmartAiRepo, SubmitRfqItemInput,
+    SubmitRfqResponseInput, SupplierInquiryRepo, SupplierQuoteRepo, SupplierRepo, SyncLogRepo,
+    export_orders_xlsx_filtered, generate_delivery_order_pdf, generate_invoice_pdf,
+    generate_quotation_pdf, sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
 
@@ -2015,6 +2016,414 @@ pub struct CustomerPriceForm {
     pub notes: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct ContactDetailQuery {
+    pub tab: Option<String>,
+    pub flash: Option<String>,
+}
+
+pub async fn customer_detail_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ContactDetailQuery>,
+) -> Response {
+    use sqlx::Row;
+
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(customer) = CustomerRepo::get_by_id(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Customer tidak ditemukan").into_response();
+    };
+
+    let active_tab = match q.tab.as_deref() {
+        Some("quotes") => "quotes",
+        Some("invoices") => "invoices",
+        Some("deliveries") => "deliveries",
+        Some("payments") => "payments",
+        Some("pricing") => "pricing",
+        Some("ledger") => "ledger",
+        _ => "orders",
+    }
+    .to_string();
+
+    let all_orders = OrderRepo::list_orders(
+        &state.pool,
+        &OrderFilter {
+            customer_id: Some(id.clone()),
+            limit: Some(5_000),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_or_default();
+
+    let quote_orders: Vec<_> = all_orders
+        .iter()
+        .filter(|o| !o.status.has_po())
+        .cloned()
+        .collect();
+    let invoice_orders: Vec<_> = all_orders
+        .iter()
+        .filter(|o| o.status.has_po() && o.status != selvy_domain::OrderStatus::Cancelled)
+        .cloned()
+        .collect();
+
+    let total_po_revenue: i64 = invoice_orders.iter().map(|o| o.grand_total).sum();
+    let total_paid: i64 = invoice_orders.iter().map(|o| o.paid_amount).sum();
+    let total_unpaid: i64 = invoice_orders.iter().map(|o| o.remaining_amount).sum();
+    let can_view_profit = user.can_view_cost_and_profit();
+    let total_profit: i64 = if can_view_profit {
+        invoice_orders.iter().map(|o| o.total_profit).sum()
+    } else {
+        0
+    };
+
+    // Deliveries (partial delivery_orders + order-level DO fallback)
+    let do_rows = sqlx::query(
+        "SELECT d.delivery_date, COALESCE(d.delivered_at, '') AS delivered_at, d.do_no,
+                d.order_id, COALESCE(o.invoice_no, o.quotation_no) AS order_doc_no,
+                d.sender_name, d.receiver_name, d.batch_no
+         FROM delivery_orders d
+         JOIN orders o ON o.id = d.order_id
+         WHERE o.customer_id = ?
+         ORDER BY d.delivery_date DESC, d.batch_no DESC",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let mut deliveries: Vec<ContactDeliveryRow> = do_rows
+        .into_iter()
+        .map(|r| ContactDeliveryRow {
+            delivery_date: r.get("delivery_date"),
+            delivered_at: r.get("delivered_at"),
+            do_no: r.get("do_no"),
+            order_id: r.get("order_id"),
+            order_doc_no: r.get("order_doc_no"),
+            sender_name: r.get("sender_name"),
+            receiver_name: r.get("receiver_name"),
+            batch_no: r.get("batch_no"),
+        })
+        .collect();
+
+    // Include orders that have an order-level do_no without partial delivery_orders rows
+    let do_order_ids: std::collections::HashSet<String> =
+        deliveries.iter().map(|d| d.order_id.clone()).collect();
+    for o in &invoice_orders {
+        if let Some(ref dn) = o.do_no
+            && !dn.trim().is_empty()
+            && !do_order_ids.contains(&o.id)
+        {
+            deliveries.push(ContactDeliveryRow {
+                delivery_date: o
+                    .delivery_date
+                    .clone()
+                    .unwrap_or_else(|| o.order_date.clone()),
+                delivered_at: o.delivered_at.clone().unwrap_or_default(),
+                do_no: dn.clone(),
+                order_id: o.id.clone(),
+                order_doc_no: o
+                    .invoice_no
+                    .clone()
+                    .unwrap_or_else(|| o.quotation_no.clone()),
+                sender_name: o.sender_name.clone(),
+                receiver_name: o.receiver_name.clone(),
+                batch_no: 1,
+            });
+        }
+    }
+
+    // Payments received from this customer
+    let pay_rows = sqlx::query(
+        "SELECT py.payment_date, o.id AS oid, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                py.method, py.reference_no, py.notes, py.amount
+         FROM payments py
+         JOIN orders o ON o.id = py.order_id
+         WHERE o.customer_id = ?
+         ORDER BY py.payment_date DESC, py.created_at DESC",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let payments: Vec<ContactPaymentRow> = pay_rows
+        .into_iter()
+        .map(|r| {
+            let oid: String = r.get("oid");
+            ContactPaymentRow {
+                payment_date: r.get("payment_date"),
+                doc_no: r.get("doc_no"),
+                doc_href: format!("/orders/{oid}"),
+                method: r.get("method"),
+                reference_no: r.get("reference_no"),
+                notes: r.get("notes"),
+                amount: r.get("amount"),
+            }
+        })
+        .collect();
+
+    // Custom prices for this customer
+    let custom_prices = CustomerPriceRepo::list(&state.pool, Some(&id))
+        .await
+        .unwrap_or_default();
+
+    let products = ProductRepo::list(&state.pool, None, 2_000)
+        .await
+        .unwrap_or_default();
+
+    // Chronological Ledger (Debit = Invoice/PO, Kredit = Pembayaran)
+    let mut raw_entries: Vec<(String, String, String, String, String, i64, i64)> = Vec::new();
+    for o in &invoice_orders {
+        raw_entries.push((
+            o.invoice_date
+                .clone()
+                .unwrap_or_else(|| o.order_date.clone()),
+            "Tagihan Invoice".to_string(),
+            o.invoice_no
+                .clone()
+                .unwrap_or_else(|| o.quotation_no.clone()),
+            format!("/orders/{}", o.id),
+            if o.po_number.is_empty() {
+                "Penjualan PO".to_string()
+            } else {
+                format!("PO: {}", o.po_number)
+            },
+            o.grand_total,
+            0,
+        ));
+    }
+    for py in &payments {
+        raw_entries.push((
+            py.payment_date.clone(),
+            "Pembayaran Masuk".to_string(),
+            py.doc_no.clone(),
+            py.doc_href.clone(),
+            format!("{} {}", py.method, py.reference_no)
+                .trim()
+                .to_string(),
+            0,
+            py.amount,
+        ));
+    }
+    raw_entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut ledger = Vec::with_capacity(raw_entries.len());
+    let mut bal = 0i64;
+    let mut ledger_debit = 0i64;
+    let mut ledger_credit = 0i64;
+    for (tx_date, tx_type, doc_no, doc_href, description, debit, credit) in raw_entries {
+        bal += debit - credit;
+        ledger_debit += debit;
+        ledger_credit += credit;
+        ledger.push(ContactLedgerRow {
+            tx_date,
+            tx_type,
+            doc_no,
+            doc_href,
+            description,
+            debit,
+            credit,
+            balance: bal,
+        });
+    }
+
+    HtmlTemplate(CustomerDetailTemplate {
+        active_nav: "customers",
+        active_tab,
+        user,
+        company,
+        customer,
+        products,
+        all_orders,
+        quote_orders,
+        invoice_orders,
+        deliveries,
+        payments,
+        custom_prices,
+        ledger,
+        total_po_revenue,
+        total_paid,
+        total_unpaid,
+        total_profit,
+        can_view_profit,
+        ledger_debit,
+        ledger_credit,
+        ledger_balance: bal,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+pub async fn supplier_detail_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ContactDetailQuery>,
+) -> Response {
+    use sqlx::Row;
+
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(supplier) = SupplierRepo::get_by_id(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Supplier tidak ditemukan").into_response();
+    };
+
+    let active_tab = match q.tab.as_deref() {
+        Some("payables") => "payables",
+        Some("payments") => "payments",
+        Some("quotes") => "quotes",
+        Some("ledger") => "ledger",
+        _ => "purchases",
+    }
+    .to_string();
+
+    let all_purchases: Vec<_> = PurchaseRepo::list(
+        &state.pool,
+        &PurchaseFilter {
+            limit: 5_000,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|p| p.supplier_id.as_deref() == Some(id.as_str()))
+    .collect();
+
+    let active_purchases: Vec<_> = all_purchases
+        .iter()
+        .filter(|p| p.status != "CANCELLED")
+        .cloned()
+        .collect();
+    let unpaid_purchases: Vec<_> = active_purchases
+        .iter()
+        .filter(|p| p.remaining_amount > 0)
+        .cloned()
+        .collect();
+
+    let total_purchases_amt: i64 = active_purchases.iter().map(|p| p.grand_total).sum();
+    let total_paid: i64 = active_purchases.iter().map(|p| p.paid_amount).sum();
+    let total_unpaid: i64 = active_purchases.iter().map(|p| p.remaining_amount).sum();
+
+    let pay_rows = sqlx::query(
+        "SELECT pp.payment_date, p.id AS pid, p.purchase_no, pp.method, pp.reference_no, pp.notes, pp.amount
+         FROM purchase_payments pp
+         JOIN purchases p ON p.id = pp.purchase_id
+         WHERE p.supplier_id = ?
+         ORDER BY pp.payment_date DESC, pp.created_at DESC",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let payments: Vec<ContactPaymentRow> = pay_rows
+        .into_iter()
+        .map(|r| {
+            let pid: String = r.get("pid");
+            ContactPaymentRow {
+                payment_date: r.get("payment_date"),
+                doc_no: r.get("purchase_no"),
+                doc_href: format!("/purchases/{pid}"),
+                method: r.get("method"),
+                reference_no: r.get("reference_no"),
+                notes: r.get("notes"),
+                amount: r.get("amount"),
+            }
+        })
+        .collect();
+
+    let quotes = SupplierQuoteRepo::list_by_supplier(&state.pool, &id)
+        .await
+        .unwrap_or_default();
+
+    // Chronological Ledger (Debit = Pembelian/Hutang, Kredit = Pembayaran ke Supplier)
+    let mut raw_entries: Vec<(String, String, String, String, String, i64, i64)> = Vec::new();
+    for p in &active_purchases {
+        raw_entries.push((
+            p.purchase_date.clone(),
+            "Pembelian (PO)".to_string(),
+            p.purchase_no.clone(),
+            format!("/purchases/{}", p.id),
+            if p.supplier_invoice_no.is_empty() {
+                p.status_label().to_string()
+            } else {
+                format!("Nota: {}", p.supplier_invoice_no)
+            },
+            p.grand_total,
+            0,
+        ));
+    }
+    for py in &payments {
+        raw_entries.push((
+            py.payment_date.clone(),
+            "Pembayaran Keluar".to_string(),
+            py.doc_no.clone(),
+            py.doc_href.clone(),
+            format!("{} {}", py.method, py.reference_no)
+                .trim()
+                .to_string(),
+            0,
+            py.amount,
+        ));
+    }
+    raw_entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut ledger = Vec::with_capacity(raw_entries.len());
+    let mut bal = 0i64;
+    let mut ledger_debit = 0i64;
+    let mut ledger_credit = 0i64;
+    for (tx_date, tx_type, doc_no, doc_href, description, debit, credit) in raw_entries {
+        bal += debit - credit;
+        ledger_debit += debit;
+        ledger_credit += credit;
+        ledger.push(ContactLedgerRow {
+            tx_date,
+            tx_type,
+            doc_no,
+            doc_href,
+            description,
+            debit,
+            credit,
+            balance: bal,
+        });
+    }
+
+    HtmlTemplate(SupplierDetailTemplate {
+        active_nav: "suppliers",
+        active_tab,
+        user,
+        company,
+        supplier,
+        all_purchases,
+        unpaid_purchases,
+        payments,
+        quotes,
+        ledger,
+        total_purchases_amt,
+        total_paid,
+        total_unpaid,
+        ledger_debit,
+        ledger_credit,
+        ledger_balance: bal,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
 pub async fn customer_price_save(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
@@ -2382,6 +2791,52 @@ pub async fn reports_page(
         return (
             StatusCode::FORBIDDEN,
             "Hanya Owner/Admin Sistem yang dapat membuka Log Aktivitas Audit",
+        )
+            .into_response();
+    }
+    if mode == "sales_rep" && !user.can_access_settings_panel() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Owner/Superuser yang dapat membuka Laporan Sales Representative",
+        )
+            .into_response();
+    }
+    if matches!(
+        mode.as_str(),
+        "payables" | "purchases" | "purchase_items" | "purchase_payments" | "stock"
+    ) && !user.can_manage_products()
+        && !user.can_view_cost_and_profit()
+        && user.role_code != "VIEWER"
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka laporan Pembelian / Stok ini",
+        )
+            .into_response();
+    }
+    if matches!(
+        mode.as_str(),
+        "top_products" | "item_report" | "sell_items" | "sell_payments" | "unpaid" | "po"
+    ) && !user.can_manage_orders()
+        && !user.can_record_payment()
+        && !user.can_view_cost_and_profit()
+        && user.role_code != "VIEWER"
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka laporan Penjualan / Piutang ini",
+        )
+            .into_response();
+    }
+    if mode == "contact_ledger"
+        && !user.can_manage_customers()
+        && !user.can_manage_products()
+        && !user.can_view_cost_and_profit()
+        && user.role_code != "VIEWER"
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Laporan Pemasok & Pelanggan",
         )
             .into_response();
     }
@@ -3071,7 +3526,7 @@ pub async fn reports_page(
                 "Nominal".into(),
             ];
             let rows = sqlx::query(
-                "SELECT pp.payment_date, p.id AS pid, p.purchase_no, p.supplier_name, pp.method, pp.reference_no, pp.amount
+                "SELECT pp.payment_date, p.id AS pid, p.purchase_no, p.supplier_id, p.supplier_name, pp.method, pp.reference_no, pp.amount
                  FROM purchase_payments pp JOIN purchases p ON p.id = pp.purchase_id
                  WHERE pp.payment_date >= ? AND pp.payment_date <= ? ORDER BY pp.payment_date DESC",
             ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
@@ -3079,6 +3534,7 @@ pub async fn reports_page(
                 let amt: i64 = r.get("amount");
                 cash_out += amt;
                 let pid: String = r.get("pid");
+                let sid: Option<String> = r.get("supplier_id");
                 all_generic_rows.push(ReportTableRow {
                     cells: vec![
                         rcell(r.get::<String, _>("payment_date"), false, None),
@@ -3087,7 +3543,12 @@ pub async fn reports_page(
                             false,
                             Some(format!("/purchases/{pid}")),
                         ),
-                        rcell(r.get::<String, _>("supplier_name"), false, None),
+                        rcell(
+                            r.get::<String, _>("supplier_name"),
+                            false,
+                            sid.filter(|s| !s.is_empty())
+                                .map(|s| format!("/suppliers/{s}")),
+                        ),
                         rcell(r.get::<String, _>("method"), false, None),
                         rcell(r.get::<String, _>("reference_no"), false, None),
                         rcell(format_idr(amt), true, None),
@@ -3113,7 +3574,7 @@ pub async fn reports_page(
                 "Nominal".into(),
             ];
             let rows = sqlx::query(
-                "SELECT py.payment_date, o.id AS oid, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS cname, py.method, py.reference_no, py.amount
+                "SELECT py.payment_date, o.id AS oid, o.customer_id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS cname, py.method, py.reference_no, py.amount
                  FROM payments py JOIN orders o ON o.id = py.order_id JOIN customers c ON c.id = o.customer_id
                  WHERE py.payment_date >= ? AND py.payment_date <= ? ORDER BY py.payment_date DESC",
             ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
@@ -3121,6 +3582,7 @@ pub async fn reports_page(
                 let amt: i64 = r.get("amount");
                 cash_in += amt;
                 let oid: String = r.get("oid");
+                let cid: String = r.get("customer_id");
                 all_generic_rows.push(ReportTableRow {
                     cells: vec![
                         rcell(r.get::<String, _>("payment_date"), false, None),
@@ -3129,7 +3591,11 @@ pub async fn reports_page(
                             false,
                             Some(format!("/orders/{oid}")),
                         ),
-                        rcell(r.get::<String, _>("cname"), false, None),
+                        rcell(
+                            r.get::<String, _>("cname"),
+                            false,
+                            Some(format!("/customers/{cid}")),
+                        ),
                         rcell(r.get::<String, _>("method"), false, None),
                         rcell(r.get::<String, _>("reference_no"), false, None),
                         rcell(format_idr(amt), true, None),
@@ -6906,5 +7372,431 @@ pub async fn api_push_test(AuthUser(user): AuthUser, State(state): State<AppStat
             Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
         )
             .into_response(),
+    }
+}
+
+// ============================================================================
+// ONLINE SUPPLIER INQUIRY / RFQ PORTAL (Internal Management + Isolated Public Form)
+// ============================================================================
+
+fn resolve_public_base_url(headers: &HeaderMap) -> String {
+    if let Ok(base) = std::env::var("SELVY_PUBLIC_BASE_URL")
+        && !base.trim().is_empty()
+    {
+        return base.trim_end_matches('/').to_string();
+    }
+    let proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("http");
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("localhost:8080");
+    format!("{proto}://{host}")
+}
+
+#[derive(Deserialize)]
+pub struct FlashOnlyQuery {
+    pub flash: Option<String>,
+}
+
+pub async fn purchase_inquiries_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<FlashOnlyQuery>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_view_reports() && !user.can_view_cost_and_profit() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Inquiry / Permintaan Harga Supplier",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let inquiries = SupplierInquiryRepo::list(&state.pool)
+        .await
+        .unwrap_or_default();
+
+    HtmlTemplate(PurchaseInquiriesTemplate {
+        active_nav: "purchases_inquiries",
+        user,
+        company,
+        inquiries,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+pub async fn purchase_inquiry_new_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<FlashOnlyQuery>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuat Inquiry / Permintaan Harga Supplier",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let suppliers = SupplierRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default();
+    let products = ProductRepo::list(&state.pool, None, 2_000)
+        .await
+        .unwrap_or_default();
+    let units = SettingsRepo::list_units(&state.pool)
+        .await
+        .unwrap_or_default();
+    let catalog_json = serde_json::to_string(&products).unwrap_or_else(|_| "[]".to_string());
+    let units_json = serde_json::to_string(&units).unwrap_or_else(|_| "[]".to_string());
+    let today = Utc::now().format("%Y-%m-%d").to_string();
+
+    HtmlTemplate(PurchaseInquiryNewTemplate {
+        active_nav: "purchases_inquiries",
+        user,
+        company,
+        suppliers,
+        catalog_json,
+        units_json,
+        today,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct CreateInquiryItemJson {
+    pub product_id: Option<String>,
+    pub product_name: String,
+    pub unit_code: String,
+    pub requested_qty: f64,
+    #[serde(default)]
+    pub item_note: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateInquiryForm {
+    pub title: String,
+    pub inquiry_date: String,
+    #[serde(default)]
+    pub deadline_date: String,
+    #[serde(default)]
+    pub notes: String,
+    pub items_json: String,
+    #[serde(default)]
+    pub supplier_ids_json: String,
+    #[serde(default)]
+    pub invite_all_suppliers: Option<String>,
+}
+
+pub async fn purchase_inquiry_create(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<CreateInquiryForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuat Inquiry / Permintaan Harga Supplier",
+        )
+            .into_response();
+    }
+
+    let parsed_items: Vec<CreateInquiryItemJson> = match serde_json::from_str(&f.items_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                format!("Format item tidak valid: {e}"),
+            )
+                .into_response();
+        }
+    };
+    let supplier_ids: Vec<String> = serde_json::from_str(&f.supplier_ids_json).unwrap_or_default();
+    let invite_all = f
+        .invite_all_suppliers
+        .as_deref()
+        .map(|s| matches!(s, "1" | "true" | "on" | "yes"))
+        .unwrap_or(false);
+
+    let input = CreateInquiryInput {
+        title: f.title,
+        inquiry_date: f.inquiry_date,
+        deadline_date: f.deadline_date,
+        notes: f.notes,
+        items: parsed_items
+            .into_iter()
+            .map(|it| CreateInquiryItemInput {
+                product_id: it.product_id,
+                product_name: it.product_name,
+                unit_code: it.unit_code,
+                requested_qty: it.requested_qty,
+                item_note: it.item_note,
+            })
+            .collect(),
+        supplier_ids,
+        invite_all_suppliers: invite_all,
+    };
+
+    match SupplierInquiryRepo::create_inquiry(&state.pool, input, &user.full_name).await {
+        Ok(id) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "INQUIRY",
+                &id,
+                "CREATE_INQUIRY",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "id": id }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/purchases/inquiries/{id}?flash=Inquiry+berhasil+dibuat.+Bagikan+link+publik+masing-masing+supplier+di+bawah."
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/purchases/inquiries/new?flash={}",
+            wa_percent_encode(&format!("Gagal membuat inquiry: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn purchase_inquiry_detail_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<FlashOnlyQuery>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_view_reports() && !user.can_view_cost_and_profit() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka detail Inquiry Supplier",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let base_url = resolve_public_base_url(&headers);
+    let Some(detail) =
+        SupplierInquiryRepo::get_detail(&state.pool, &id, &base_url, &company.company_name)
+            .await
+            .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Inquiry tidak ditemukan").into_response();
+    };
+
+    let invited_ids: std::collections::HashSet<String> = detail
+        .invites
+        .iter()
+        .map(|v| v.supplier_id.clone())
+        .collect();
+    let uninvited_suppliers: Vec<_> = SupplierRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| !invited_ids.contains(&s.id))
+        .collect();
+
+    HtmlTemplate(PurchaseInquiryDetailTemplate {
+        active_nav: "purchases_inquiries",
+        user,
+        company,
+        detail,
+        uninvited_suppliers,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct AddInquiryInviteForm {
+    pub supplier_id: String,
+}
+
+pub async fn purchase_inquiry_add_invite(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<AddInquiryInviteForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (StatusCode::FORBIDDEN, "Tidak memiliki izin").into_response();
+    }
+    if f.supplier_id.trim().is_empty() {
+        return Redirect::to(&format!("/purchases/inquiries/{id}")).into_response();
+    }
+    match SupplierInquiryRepo::add_invite(&state.pool, &id, f.supplier_id.trim()).await {
+        Ok(_) => Redirect::to(&format!(
+            "/purchases/inquiries/{id}?flash=Supplier+berhasil+ditambahkan+dan+link+publik+dibuat"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/purchases/inquiries/{id}?flash={}",
+            wa_percent_encode(&format!("Gagal menambahkan supplier: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SetInquiryStatusForm {
+    pub status: String,
+}
+
+pub async fn purchase_inquiry_set_status(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<SetInquiryStatusForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (StatusCode::FORBIDDEN, "Tidak memiliki izin").into_response();
+    }
+    let _ = SupplierInquiryRepo::set_status(&state.pool, &id, &f.status).await;
+    let msg = if f.status.eq_ignore_ascii_case("CLOSED") {
+        "Inquiry+ditutup+(link+publik+supplier+tidak+menerima+edit+lagi)"
+    } else {
+        "Inquiry+dibuka+kembali"
+    };
+    Redirect::to(&format!("/purchases/inquiries/{id}?flash={msg}")).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct PublicRfqQuery {
+    pub submitted: Option<String>,
+    pub err: Option<String>,
+}
+
+/// Public isolated supplier form — NO authentication required, NEVER exposes other suppliers or comparisons.
+pub async fn public_rfq_page(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Query(q): Query<PublicRfqQuery>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(rfq) = SupplierInquiryRepo::get_public_by_token(&state.pool, &token)
+        .await
+        .unwrap_or(None)
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            "Link permintaan harga (RFQ) tidak ditemukan atau tidak valid.",
+        )
+            .into_response();
+    };
+
+    HtmlTemplate(PublicRfqTemplate {
+        company,
+        rfq,
+        submitted: q.submitted.as_deref() == Some("1"),
+        error_msg: q.err,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct PublicRfqItemJson {
+    pub inquiry_item_id: String,
+    #[serde(default)]
+    pub unit_price: i64,
+    #[serde(default)]
+    pub bulk_min_qty: f64,
+    #[serde(default)]
+    pub bulk_discount_pct: String,
+    #[serde(default)]
+    pub bulk_discount_amount: i64,
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Deserialize)]
+pub struct PublicRfqSubmitForm {
+    #[serde(default)]
+    pub supplier_pic_name: String,
+    #[serde(default)]
+    pub supplier_notes: String,
+    pub responses_json: String,
+}
+
+pub async fn public_rfq_submit(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Form(f): Form<PublicRfqSubmitForm>,
+) -> Response {
+    let parsed: Vec<PublicRfqItemJson> = match serde_json::from_str(&f.responses_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return Redirect::to(&format!(
+                "/rfq/{token}?err={}",
+                wa_percent_encode(&format!("Format data harga tidak valid: {e}"))
+            ))
+            .into_response();
+        }
+    };
+
+    let input = SubmitRfqResponseInput {
+        supplier_pic_name: f.supplier_pic_name,
+        supplier_notes: f.supplier_notes,
+        items: parsed
+            .into_iter()
+            .map(|r| SubmitRfqItemInput {
+                inquiry_item_id: r.inquiry_item_id,
+                unit_price: r.unit_price,
+                bulk_min_qty: r.bulk_min_qty,
+                bulk_discount_bps: parse_percent_to_bps(&r.bulk_discount_pct),
+                bulk_discount_amount: r.bulk_discount_amount,
+                notes: r.notes,
+            })
+            .collect(),
+    };
+
+    match SupplierInquiryRepo::submit_public_response(&state.pool, &token, input).await {
+        Ok(summary) => {
+            // Emit internal notification + background Web Push (anti-spam per inquiry+supplier+count)
+            let dedup_key = format!(
+                "rfq_submit:{}:{}:{}",
+                summary.inquiry_id,
+                summary.supplier_id,
+                Utc::now().format("%Y%m%d%H%M")
+            );
+            let _ = PushRepo::emit_event(
+                &state.pool,
+                &dedup_key,
+                "rfq_response",
+                "info",
+                &format!("Penawaran Harga Masuk: {}", summary.supplier_name),
+                &format!(
+                    "{} mengisi {} item pada {} (otomatis masuk Perbandingan Harga Toko).",
+                    summary.supplier_name, summary.quoted_items_count, summary.rfq_no
+                ),
+                &format!("/purchases/inquiries/{}", summary.inquiry_id),
+                &summary.supplier_name,
+            )
+            .await;
+
+            Redirect::to(&format!("/rfq/{token}?submitted=1")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/rfq/{token}?err={}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
     }
 }

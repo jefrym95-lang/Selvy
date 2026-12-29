@@ -36,6 +36,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/logout", post(handlers::logout))
         .route("/q/{token}", get(handlers::public_quotation_page))
+        .route(
+            "/rfq/{token}",
+            get(handlers::public_rfq_page).post(handlers::public_rfq_submit),
+        )
         // Dashboard & Dedicated Notifications Page
         .route("/", get(handlers::dashboard_page))
         .route("/notifications", get(handlers::notifications_page))
@@ -114,6 +118,7 @@ pub fn build_router(state: AppState) -> Router {
             "/customers",
             get(handlers::customers_page).post(handlers::customer_save),
         )
+        .route("/customers/{id}", get(handlers::customer_detail_page))
         .route("/customers/{id}/delete", post(handlers::customer_delete))
         .route("/customers/prices", post(handlers::customer_price_save))
         .route(
@@ -140,6 +145,26 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::purchases_compare_delete),
         )
         .route(
+            "/purchases/inquiries",
+            get(handlers::purchase_inquiries_page),
+        )
+        .route(
+            "/purchases/inquiries/new",
+            get(handlers::purchase_inquiry_new_page).post(handlers::purchase_inquiry_create),
+        )
+        .route(
+            "/purchases/inquiries/{id}",
+            get(handlers::purchase_inquiry_detail_page),
+        )
+        .route(
+            "/purchases/inquiries/{id}/invites",
+            post(handlers::purchase_inquiry_add_invite),
+        )
+        .route(
+            "/purchases/inquiries/{id}/status",
+            post(handlers::purchase_inquiry_set_status),
+        )
+        .route(
             "/purchases/new",
             get(handlers::purchase_new_page).post(handlers::purchase_create_submit),
         )
@@ -154,6 +179,7 @@ pub fn build_router(state: AppState) -> Router {
             "/suppliers",
             get(handlers::suppliers_page).post(handlers::supplier_save),
         )
+        .route("/suppliers/{id}", get(handlers::supplier_detail_page))
         .route("/suppliers/{id}/delete", post(handlers::supplier_delete))
         // Biaya Operasional & Akun Pembayaran
         .route(

@@ -368,5 +368,16 @@ document.getElementById('orderForm').addEventListener('submit', function(e) {
 });
 
 addRow();
+(function prefillCustomerFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const cid = params.get('customer_id');
+  if (cid) {
+    const sel = document.querySelector('select[name="customer_id"]');
+    if (sel) {
+      sel.value = cid;
+      sel.dispatchEvent(new Event('change'));
+    }
+  }
+})();
 </script>
 {% endblock %}

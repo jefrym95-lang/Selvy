@@ -253,7 +253,12 @@
         <tr>
           <td style="white-space:nowrap;">{{ p.purchase_date|date_id }}</td>
           <td><a href="/purchases/{{ p.id }}"><strong>{{ p.purchase_no }}</strong></a></td>
-          <td>{{ p.supplier_name }}</td>
+          <td>
+            {% match p.supplier_id %}
+              {% when Some with (sid) %}<a href="/suppliers/{{ sid }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ p.supplier_name }}</a>
+              {% when None %}{{ p.supplier_name }}
+            {% endmatch %}
+          </td>
           <td>{{ p.status_label() }}</td>
           <td>{{ p.payment_label() }}</td>
           <td class="num">{{ p.grand_total|idr }}</td>
@@ -284,7 +289,7 @@
         <tr>
           <td style="white-space:nowrap;">{{ o.order_date|date_id }}</td>
           <td><a href="/orders/{{ o.id }}"><strong>{{ o.invoice_no.as_deref().unwrap_or(o.quotation_no.as_str()) }}</strong></a></td>
-          <td>{{ o.customer_name }}</td>
+          <td><a href="/customers/{{ o.customer_id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ o.customer_name }}</a></td>
           <td>{{ o.status.label_id() }}</td>
           <td>{{ o.payment_status.label_id() }}</td>
           <td class="num">{{ o.grand_total|idr }}</td>

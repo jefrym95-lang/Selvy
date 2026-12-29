@@ -72,6 +72,7 @@
             <div class="row-actions">
               <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
               <div class="row-menu">
+                <a href="/suppliers/{{ s.id }}"><strong>Buka Profil &amp; Transaksi</strong></a>
                 {% if user.can_view_reports() %}<a href="/reports?mode=contact_ledger&supplier_id={{ s.id }}">Buku Besar Supplier</a>{% endif %}
                 <button type="button"
                   data-id="{{ s.id }}" data-code="{{ s.code }}" data-name="{{ s.name }}"
@@ -86,8 +87,8 @@
               </div>
             </div>
           </td>
-          <td><strong>{{ s.code }}</strong></td>
-          <td><strong>{{ s.name }}</strong></td>
+          <td><strong><a href="/suppliers/{{ s.id }}" style="color:var(--primary);text-decoration:none;">{{ s.code }}</a></strong></td>
+          <td><a href="/suppliers/{{ s.id }}" style="color:var(--text);text-decoration:none;font-weight:700;border-bottom:1px dashed var(--primary);">{{ s.name }}</a></td>
           <td><div>{{ s.city }}</div><div class="muted" style="font-size:11px;">{{ s.address }}</div></td>
           <td>{{ s.pic_name }}</td>
           <td>{{ s.phone }}</td>

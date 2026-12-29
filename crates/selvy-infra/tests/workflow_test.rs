@@ -602,7 +602,7 @@ async fn test_auto_add_new_item_to_master_and_deduplicate_products() {
     let prods = ProductRepo::list(&pool, None, 100).await.unwrap();
     assert_eq!(prods.len(), 1);
     assert_eq!(prods[0].id, auto_prod_id);
-    assert_eq!(prods[0].name, "Seal Kit Excavator PC200 Baru");
+    assert_eq!(prods[0].name, "SEAL KIT EXCAVATOR PC200 BARU");
     assert_eq!(prods[0].sell_price, 850_000);
 
     // 2. Creating a second order with a spacing/casing variant must reuse the exact same product_id
@@ -698,7 +698,7 @@ async fn test_auto_add_new_item_to_master_and_deduplicate_products() {
     let active_after = ProductRepo::list(&pool, Some("15W-40"), 50).await.unwrap();
     assert_eq!(active_after.len(), 1);
     assert_eq!(active_after[0].sell_price, 7_200_000);
-    assert_eq!(active_after[0].name, "Oli 15W-40 Engine");
+    assert_eq!(active_after[0].name, "OLI 15W-40 ENGINE");
 
     let refreshed_order3 = OrderRepo::get_detail(&pool, &order3.order.id)
         .await
@@ -1608,4 +1608,211 @@ async fn test_auto_po_edit_history_and_revise_paid_order() {
     assert_eq!(revised.order.remaining_amount, 46_000);
     assert_eq!(revised.order.payment_status, PaymentStatus::Partial);
     assert_eq!(revised.order.status, OrderStatus::PoReceived);
+}
+
+#[tokio::test]
+async fn test_online_supplier_inquiry_rfq_and_password_persistence() {
+    use selvy_infra::{
+        AuthRepo, CreateInquiryInput, CreateInquiryItemInput, SubmitRfqItemInput,
+        SubmitRfqResponseInput, SupplierInquiryRepo, SupplierQuoteRepo, SupplierRepo,
+    };
+
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    // 1. Password persistence across simulated upgrade/restart
+    AuthRepo::ensure_default_owner(&pool, "admin", "InitialPass123!", "Owner")
+        .await
+        .unwrap();
+    let owner = AuthRepo::authenticate(&pool, "admin", "InitialPass123!")
+        .await
+        .unwrap()
+        .expect("initial login ok");
+    AuthRepo::change_password(
+        &pool,
+        &owner.id,
+        "InitialPass123!",
+        "CustomNewPass99!",
+        None,
+    )
+    .await
+    .unwrap();
+    // Simulate app upgrade/restart running startup seeding again with old .env password
+    let reseeded = AuthRepo::ensure_default_owner(&pool, "admin", "InitialPass123!", "Owner")
+        .await
+        .unwrap();
+    assert!(!reseeded, "Startup must NOT overwrite existing admin");
+    assert!(
+        AuthRepo::authenticate(&pool, "admin", "CustomNewPass99!")
+            .await
+            .unwrap()
+            .is_some(),
+        "Updated password MUST persist after upgrade/restart"
+    );
+    assert!(
+        AuthRepo::authenticate(&pool, "admin", "InitialPass123!")
+            .await
+            .unwrap()
+            .is_none(),
+        "Old initial password must no longer work"
+    );
+
+    // 2. Online Supplier Inquiry (RFQ) with 2 suppliers + ALL CAPS product auto-creation
+    let sup_a = SupplierRepo::upsert(
+        &pool,
+        None,
+        None,
+        "Toko Sumber Jaya",
+        "08111111111",
+        "Samarinda",
+        "Jl. A",
+        "Pak A",
+        "",
+    )
+    .await
+    .unwrap();
+    let sup_b = SupplierRepo::upsert(
+        &pool,
+        None,
+        None,
+        "Toko Makmur Abadi",
+        "08222222222",
+        "Balikpapan",
+        "Jl. B",
+        "Ibu B",
+        "",
+    )
+    .await
+    .unwrap();
+
+    let inq_id = SupplierInquiryRepo::create_inquiry(
+        &pool,
+        CreateInquiryInput {
+            title: "RFQ Oli Alat Berat".into(),
+            inquiry_date: "2026-12-29".into(),
+            deadline_date: "2027-01-05".into(),
+            notes: "Mohon kirim harga terbaik".into(),
+            items: vec![CreateInquiryItemInput {
+                product_id: None,
+                product_name: "oli hidrolik iso vg 46".into(),
+                unit_code: "DRUM".into(),
+                requested_qty: 10.0,
+                item_note: "Drum 200L".into(),
+            }],
+            supplier_ids: vec![sup_a.id.clone(), sup_b.id.clone()],
+            invite_all_suppliers: false,
+        },
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    let detail = SupplierInquiryRepo::get_detail(
+        &pool,
+        &inq_id,
+        "https://app.ptsilemdelapanjaya.com",
+        "PT. SILEM DELAPAN JAYA",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(detail.inquiry.rfq_no, "RFQ-2026-000001");
+    assert_eq!(detail.items.len(), 1);
+    assert_eq!(
+        detail.items[0].product_name_snapshot,
+        "OLI HIDROLIK ISO VG 46"
+    );
+    assert_eq!(detail.invites.len(), 2);
+
+    let inv_a = detail
+        .invites
+        .iter()
+        .find(|v| v.supplier_id == sup_a.id)
+        .unwrap();
+    let inv_b = detail
+        .invites
+        .iter()
+        .find(|v| v.supplier_id == sup_b.id)
+        .unwrap();
+    assert_ne!(inv_a.public_token, inv_b.public_token);
+
+    // 3. Isolated public view for Supplier A only exposes Supplier A
+    let pub_a = SupplierInquiryRepo::get_public_by_token(&pool, &inv_a.public_token)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pub_a.supplier_name, "Toko Sumber Jaya");
+    assert_eq!(pub_a.items.len(), 1);
+
+    // Supplier A submits normal price 5_000_000 without bulk discount
+    let item_id = detail.items[0].id.clone();
+    let sum_a = SupplierInquiryRepo::submit_public_response(
+        &pool,
+        &inv_a.public_token,
+        SubmitRfqResponseInput {
+            supplier_pic_name: "Pak A".into(),
+            supplier_notes: "Ready stock".into(),
+            items: vec![SubmitRfqItemInput {
+                inquiry_item_id: item_id.clone(),
+                unit_price: 5_000_000,
+                bulk_min_qty: 0.0,
+                bulk_discount_bps: 0,
+                bulk_discount_amount: 0,
+                notes: "Franco gudang".into(),
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a.synced_quotes_count, 1);
+
+    // Supplier B submits 5_100_000 normal, BUT 10% bulk discount for qty >= 10 -> effective 4_590_000!
+    let sum_b = SupplierInquiryRepo::submit_public_response(
+        &pool,
+        &inv_b.public_token,
+        SubmitRfqResponseInput {
+            supplier_pic_name: "Ibu B".into(),
+            supplier_notes: "Diskon grosir aktif".into(),
+            items: vec![SubmitRfqItemInput {
+                inquiry_item_id: item_id.clone(),
+                unit_price: 5_100_000,
+                bulk_min_qty: 10.0,
+                bulk_discount_bps: 1_000, // 10%
+                bulk_discount_amount: 0,
+                notes: "Gratis ongkir".into(),
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b.synced_quotes_count, 1);
+
+    // 4. Verify internal comparison matrix picks Supplier B as cheapest at requested_qty = 10
+    let detail_after = SupplierInquiryRepo::get_detail(
+        &pool,
+        &inq_id,
+        "https://app.ptsilemdelapanjaya.com",
+        "PT. SILEM DELAPAN JAYA",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(detail_after.inquiry.response_count, 2);
+    let best = detail_after.comparisons[0]
+        .cheapest_offer
+        .as_ref()
+        .expect("cheapest offer must exist");
+    assert_eq!(best.supplier_id, sup_b.id);
+    assert_eq!(best.effective_price, 4_590_000);
+    assert!(best.bulk_applied);
+
+    // 5. Verify both supplier prices + bulk discount auto-synced into `supplier_price_quotes` (/purchases/compare)
+    let comps = SupplierQuoteRepo::list_comparisons_for_qty(&pool, Some("ISO VG 46"), 10.0)
+        .await
+        .unwrap();
+    assert_eq!(comps.len(), 1);
+    assert_eq!(comps[0].quotes.len(), 2);
+    assert_eq!(
+        comps[0].cheapest_quote.as_ref().unwrap().effective_price,
+        4_590_000
+    );
 }
