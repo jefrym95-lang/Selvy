@@ -81,22 +81,25 @@
     .top-bar {
       position: sticky; top: 0; z-index: 50; height: 54px;
       background: var(--primary); color: #ffffff;
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 0 14px 0 0; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+    }
+    .top-left-wrap {
+      display: flex; align-items: center; height: 100%; flex: 1 1 auto; min-width: 0; overflow: hidden;
     }
     .top-brand {
       width: 260px; height: 100%; padding: 0 14px; flex-shrink: 0;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
       border-right: 1px solid rgba(255, 255, 255, 0.16);
     }
     .top-brand-name {
       font-family: var(--font-display); font-weight: 800; font-size: 14px;
       color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      display: flex; align-items: center; gap: 7px;
+      display: flex; align-items: center; gap: 7px; min-width: 0; width: 100%;
     }
     .status-dot { width: 8px; height: 8px; border-radius: 999px; background: #22c55e; flex-shrink: 0; box-shadow: 0 0 0 2px rgba(34,197,94,0.28); }
-    .top-left-ctrl { display: flex; align-items: center; gap: 8px; padding-left: 10px; }
-    .top-right-ctrl { display: flex; align-items: center; gap: 6px; position: relative; }
+    .top-left-ctrl { display: flex; align-items: center; gap: 8px; padding-left: 10px; flex-shrink: 0; }
+    .top-right-ctrl { display: flex; align-items: center; gap: 6px; position: relative; flex-shrink: 0; }
     .hdr-btn {
       display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px;
       border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.22);
@@ -579,7 +582,14 @@
     }
     .show-sm { display: none; }
     @media (max-width: 960px) {
-      .top-brand { width: auto; max-width: 195px; border-right: none; }
+      .top-bar { padding: 0 10px; gap: 8px; }
+      .top-left-wrap { gap: 8px; }
+      .top-left-ctrl { order: -1; padding-left: 0; }
+      .top-brand {
+        width: auto; max-width: none; flex: 1 1 auto; flex-shrink: 1;
+        padding: 0; border-right: none;
+      }
+      .top-brand-name { font-size: 13.5px; }
       .sidebar { position: fixed; left: 0; top: 54px; bottom: 0; height: calc(100vh - 54px); transform: translateX(-100%); }
       .sidebar.open { transform: translateX(0); }
       .sidebar.collapsed { width: 260px; }
@@ -590,12 +600,17 @@
       .settings-shell { grid-template-columns: 1fr; }
       .settings-nav { position: static; flex-direction: row; overflow-x: auto; white-space: nowrap; }
       .settings-nav a { flex-shrink: 0; }
-      .hide-sm { display: none; }
+      .hide-sm { display: none !important; }
       .show-sm { display: inline; }
     }
     @media (max-width: 560px) {
-      .top-brand { max-width: 145px; padding: 0 8px; }
-      .top-right-ctrl { gap: 4px; }
+      .top-bar { padding: 0 8px; gap: 6px; }
+      .top-left-wrap { gap: 6px; }
+      .top-brand-name { font-size: 13px; }
+      .top-right-ctrl { gap: 5px; }
+      .hdr-btn { height: 32px; padding: 0 8px; font-size: 12px; }
+      .hdr-icon-btn, .menu-btn { width: 32px; height: 32px; }
+      .hide-xs { display: none !important; }
       .grid-5, .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .topbar { flex-direction: column; align-items: stretch; }
       .card { padding: 14px; }
@@ -660,7 +675,7 @@
 <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(true)"></div>
 
 <header class="top-bar">
-  <div style="display:flex;align-items:center;height:100%;min-width:0;">
+  <div class="top-left-wrap">
     <div class="top-brand">
       <a href="/" class="top-brand-name" style="text-decoration:none;">
         <span class="status-dot" title="Sistem Aktif"></span>
@@ -712,7 +727,7 @@
     </div>
 
     {% if user.can_manage_orders() %}
-    <a href="/orders/new" class="hdr-btn" title="Buat Penawaran Cepat">
+    <a href="/orders/new" class="hdr-btn hide-xs" title="Buat Penawaran Cepat">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
       <span>Penawaran</span>
     </a>
