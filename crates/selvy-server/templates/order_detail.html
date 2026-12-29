@@ -403,6 +403,15 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     </script>
     {% endif %}
 
+    {% if !detail.order.status.has_po() && (user.can_manage_orders() || user.can_approve_quotation() || user.can_manage_settings()) %}
+    <div style="margin-bottom:14px;padding:10px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="font-size:12px;color:#991b1b;">Salah input penawaran (belum ada PO/pembayaran)? Anda bisa menghapus penawaran ini secara permanen.</div>
+      <form method="post" action="/orders/{{ detail.order.id }}/delete" onsubmit="return confirm('Hapus permanen penawaran {{ detail.order.quotation_no }}?');" style="margin:0;">
+        <button type="submit" class="btn btn-danger btn-sm">🗑 Hapus Penawaran</button>
+      </form>
+    </div>
+    {% endif %}
+
     {% if detail.order.status.as_str() != "CANCELLED" && (user.can_approve_quotation() || user.can_manage_settings()) %}
     <form method="post" action="/orders/{{ detail.order.id }}/terms" style="margin-bottom:14px;padding:12px;background:#f8fafc;border-radius:8px;">
       <h3>Ubah Pengaturan PPN &amp; DP Order Ini</h3>

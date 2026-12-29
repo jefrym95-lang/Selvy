@@ -1,8 +1,8 @@
 use anyhow::{Context, anyhow};
 use chrono::{NaiveDate, Utc};
 use selvy_domain::{
-    CreatePurchaseInput, CreatePurchaseItemInput, Purchase, PurchaseDetail, PurchaseItem,
-    PurchasePayment, RecordPurchasePaymentInput, Supplier,
+    CreatePurchaseInput, CreatePurchaseItemInput, ProductPriceComparison, Purchase, PurchaseDetail,
+    PurchaseItem, PurchasePayment, RecordPurchasePaymentInput, Supplier, SupplierPriceQuote,
 };
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
@@ -657,5 +657,186 @@ fn row_to_purchase(r: sqlx::sqlite::SqliteRow) -> Purchase {
         created_by: r.get("created_by"),
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
+    }
+}
+
+pub struct SupplierQuoteRepo;
+
+impl SupplierQuoteRepo {
+    pub async fn upsert(
+        pool: &SqlitePool,
+        product_id: &str,
+        supplier_id: Option<&str>,
+        supplier_name: &str,
+        unit_price: i64,
+        notes: &str,
+        updated_by: &str,
+    ) -> anyhow::Result<()> {
+        let pid = product_id.trim();
+        if pid.is_empty() {
+            return Err(anyhow!("Barang wajib dipilih"));
+        }
+        if unit_price <= 0 {
+            return Err(anyhow!("Harga beli dari toko/supplier harus lebih dari 0"));
+        }
+        let prod_exists: Option<String> =
+            sqlx::query_scalar("SELECT id FROM products WHERE id = ? AND is_active = 1")
+                .bind(pid)
+                .fetch_optional(pool)
+                .await?;
+        if prod_exists.is_none() {
+            return Err(anyhow!("Produk tidak ditemukan atau tidak aktif"));
+        }
+
+        let resolved_sup_id = if let Some(sid) =
+            supplier_id.map(|s| s.trim()).filter(|s| !s.is_empty())
+        {
+            let exists: Option<String> =
+                sqlx::query_scalar("SELECT id FROM suppliers WHERE id = ?")
+                    .bind(sid)
+                    .fetch_optional(pool)
+                    .await?;
+            exists.context("Supplier tidak ditemukan")?
+        } else {
+            let sname = supplier_name.trim();
+            if sname.is_empty() {
+                return Err(anyhow!("Pilih toko/supplier atau ketik nama toko baru"));
+            }
+            let existing: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1",
+            )
+            .bind(sname)
+            .fetch_optional(pool)
+            .await?;
+            if let Some(eid) = existing {
+                eid
+            } else {
+                let sup = SupplierRepo::upsert(pool, None, None, sname, "", "", "", "", "").await?;
+                sup.id
+            }
+        };
+
+        let now = Utc::now().to_rfc3339();
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO supplier_price_quotes
+             (id, product_id, supplier_id, unit_price, notes, updated_by, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(product_id, supplier_id) DO UPDATE SET
+                unit_price = excluded.unit_price,
+                notes = excluded.notes,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at",
+        )
+        .bind(&id)
+        .bind(pid)
+        .bind(&resolved_sup_id)
+        .bind(unit_price)
+        .bind(notes.trim())
+        .bind(updated_by.trim())
+        .bind(&now)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM supplier_price_quotes WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn list_comparisons(
+        pool: &SqlitePool,
+        search: Option<&str>,
+    ) -> anyhow::Result<Vec<ProductPriceComparison>> {
+        let q_str = search.map(|s| s.trim()).filter(|s| !s.is_empty());
+        let rows = if let Some(s) = q_str {
+            let pat = format!("%{s}%");
+            sqlx::query(
+                "SELECT q.id, q.product_id, p.name AS product_name, p.sku AS product_sku, p.unit_code,
+                        q.supplier_id, s.name AS supplier_name, q.unit_price, q.notes, q.updated_by, q.updated_at
+                 FROM supplier_price_quotes q
+                 JOIN products p ON p.id = q.product_id
+                 JOIN suppliers s ON s.id = q.supplier_id
+                 WHERE p.is_active = 1
+                   AND (p.name LIKE ? OR p.sku LIKE ? OR s.name LIKE ?)
+                 ORDER BY p.name ASC, q.unit_price ASC, s.name ASC",
+            )
+            .bind(&pat)
+            .bind(&pat)
+            .bind(&pat)
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT q.id, q.product_id, p.name AS product_name, p.sku AS product_sku, p.unit_code,
+                        q.supplier_id, s.name AS supplier_name, q.unit_price, q.notes, q.updated_by, q.updated_at
+                 FROM supplier_price_quotes q
+                 JOIN products p ON p.id = q.product_id
+                 JOIN suppliers s ON s.id = q.supplier_id
+                 WHERE p.is_active = 1
+                 ORDER BY p.name ASC, q.unit_price ASC, s.name ASC",
+            )
+            .fetch_all(pool)
+            .await?
+        };
+
+        let mut grouped: Vec<ProductPriceComparison> = Vec::new();
+        let mut idx_map: HashMap<String, usize> = HashMap::new();
+
+        for r in rows {
+            let pid: String = r.get("product_id");
+            let quote = SupplierPriceQuote {
+                id: r.get("id"),
+                product_id: pid.clone(),
+                product_name: r.get("product_name"),
+                product_sku: r.get("product_sku"),
+                unit_code: r.get("unit_code"),
+                supplier_id: r.get("supplier_id"),
+                supplier_name: r.get("supplier_name"),
+                unit_price: r.get("unit_price"),
+                notes: r.get("notes"),
+                updated_by: r.get("updated_by"),
+                updated_at: r.get("updated_at"),
+                is_cheapest: false,
+                diff_from_cheapest: 0,
+            };
+            if let Some(&idx) = idx_map.get(&pid) {
+                grouped[idx].quotes.push(quote);
+            } else {
+                let idx = grouped.len();
+                idx_map.insert(pid.clone(), idx);
+                grouped.push(ProductPriceComparison {
+                    product_id: pid,
+                    product_name: quote.product_name.clone(),
+                    product_sku: quote.product_sku.clone(),
+                    unit_code: quote.unit_code.clone(),
+                    quotes: vec![quote],
+                    cheapest_quote: None,
+                    highest_price: 0,
+                    potential_savings: 0,
+                });
+            }
+        }
+
+        for comp in &mut grouped {
+            if let (Some(min_q), Some(max_q)) = (
+                comp.quotes.iter().map(|q| q.unit_price).min(),
+                comp.quotes.iter().map(|q| q.unit_price).max(),
+            ) {
+                for q in &mut comp.quotes {
+                    q.is_cheapest = q.unit_price == min_q;
+                    q.diff_from_cheapest = (q.unit_price - min_q).max(0);
+                }
+                comp.cheapest_quote = comp.quotes.first().cloned();
+                comp.highest_price = max_q;
+                comp.potential_savings = (max_q - min_q).max(0);
+            }
+        }
+
+        Ok(grouped)
     }
 }

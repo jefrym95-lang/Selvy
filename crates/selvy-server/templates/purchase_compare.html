@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Perbandingan Harga Toko / Supplier{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Perbandingan Harga Toko (Supplier)</h1>
+    <div class="subtitle">Bandingkan harga beli per barang antar Toko A, Toko B, Toko C sebelum membuat Purchase Order</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a href="/purchases" class="btn btn-secondary btn-pill">← Daftar Pembelian</a>
+    {% if user.can_manage_products() %}
+    <a href="/purchases/new" class="btn btn-pill">+ Input Pembelian Baru</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if let Some(msg) = flash %}
+<div class="flash">{{ msg }}</div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="kpi">
+    <div class="kpi-label">Barang Dibandingkan</div>
+    <div class="kpi-value">{{ total_products_compared }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Total Penawaran Harga Toko</div>
+    <div class="kpi-value">{{ total_quotes }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Potensi Penghematan / Unit</div>
+    <div class="kpi-value" style="color:var(--ok);">{{ total_potential_savings|idr }}</div>
+  </div>
+</div>
+
+{% if user.can_manage_products() %}
+<div class="card">
+  <div class="card-title">Input / Update Harga Toko (Toko A / Toko B / Toko C)</div>
+  <form method="post" action="/purchases/compare" onsubmit="return syncCompareSupplier();">
+    <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:end;">
+      <div class="field">
+        <label>Pilih Barang *</label>
+        <select name="product_id" id="cmpProduct" required>
+          <option value="">-- Pilih Barang --</option>
+          {% for p in products %}
+          <option value="{{ p.id }}">{{ p.name }} ({{ p.sku }} • {{ p.unit_code }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Pilih Toko / Supplier Tersimpan</label>
+        <select name="supplier_id" id="cmpSupSelect" onchange="onCmpSupChange()">
+          <option value="">+ Ketik Nama Toko Baru (Toko A/B/C)...</option>
+          {% for s in suppliers %}
+          <option value="{{ s.id }}">{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field" id="cmpSupNameWrap">
+        <label>Nama Toko Baru *</label>
+        <input type="text" name="supplier_name" id="cmpSupName" placeholder="Misal: Toko A Jaya / Toko B Makmur">
+      </div>
+      <div class="field">
+        <label>Harga Beli / Unit (Rp) *</label>
+        <input type="text" inputmode="numeric" data-ribuan="1" name="unit_price" required placeholder="0">
+      </div>
+      <div class="field">
+        <label>Catatan (Min. Order / Tempo / Ongkir)</label>
+        <input type="text" name="notes" placeholder="Misal: Min 10 pcs, free ongkir">
+      </div>
+      <div class="field">
+        <button type="submit" class="btn btn-pill" style="width:100%;">Simpan Harga Toko</button>
+      </div>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <form method="get" action="/purchases/compare" class="filter-bar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+    <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama barang, SKU, atau nama toko..." style="flex:1;min-width:220px;">
+    <button type="submit" class="btn btn-secondary">Cari</button>
+    {% if !search_query.is_empty() %}
+    <a href="/purchases/compare" class="btn btn-secondary">Reset</a>
+    {% endif %}
+  </form>
+</div>
+
+{% if comparisons.is_empty() %}
+<div class="card">
+  <div style="text-align:center;padding:32px 16px;color:var(--muted);">
+    Belum ada data perbandingan harga toko. Gunakan form di atas untuk mengisi harga dari Toko A, Toko B, Toko C.
+  </div>
+</div>
+{% endif %}
+
+{% for comp in comparisons %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+    <div>
+      <strong style="font-size:15px;">{{ comp.product_name }}</strong>
+      <span class="badge" style="margin-left:6px;">{{ comp.product_sku }} • {{ comp.unit_code }}</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      {% if let Some(best) = comp.cheapest_quote %}
+      <span class="badge badge-ok">★ Termurah: {{ best.supplier_name }} ({{ best.unit_price|idr }})</span>
+      {% if comp.potential_savings > 0 %}
+      <span class="badge" style="background:rgba(16,185,129,.12);color:#047857;">Hemat {{ comp.potential_savings|idr }}/{{ comp.unit_code }}</span>
+      {% endif %}
+      {% if user.can_manage_products() %}
+      <a href="/purchases/new?supplier_id={{ best.supplier_id }}&product_id={{ comp.product_id }}&buy_price={{ best.unit_price }}" class="btn btn-sm btn-pill">+ Beli di Termurah</a>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Toko / Supplier</th>
+          <th class="num">Harga / {{ comp.unit_code }}</th>
+          <th class="num">Selisih vs Termurah</th>
+          <th>Catatan</th>
+          <th>Diinput Oleh</th>
+          {% if user.can_manage_products() %}
+          <th>Aksi</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for q in comp.quotes %}
+        <tr>
+          <td>
+            <strong>{{ q.supplier_name }}</strong>
+            {% if q.is_cheapest %}
+            <span class="badge badge-ok" style="margin-left:6px;">★ Termurah</span>
+            {% endif %}
+          </td>
+          <td class="num"><strong>{{ q.unit_price|idr }}</strong></td>
+          <td class="num">
+            {% if q.is_cheapest %}
+            <span style="color:var(--ok);font-weight:600;">Terbaik</span>
+            {% else %}
+            <span style="color:var(--danger);">+{{ q.diff_from_cheapest|idr }}</span>
+            {% endif %}
+          </td>
+          <td>{{ q.notes }}</td>
+          <td><span class="muted" style="font-size:12px;">{{ q.updated_by }}</span></td>
+          {% if user.can_manage_products() %}
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <a href="/purchases/new?supplier_id={{ q.supplier_id }}&product_id={{ comp.product_id }}&buy_price={{ q.unit_price }}" class="btn btn-secondary btn-sm">Beli</a>
+              <form method="post" action="/purchases/compare/{{ q.id }}/delete" onsubmit="return confirm('Hapus harga dari {{ q.supplier_name }}?');" style="display:inline;">
+                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+              </form>
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+
+<script>
+function onCmpSupChange() {
+  const sel = document.getElementById('cmpSupSelect');
+  const wrap = document.getElementById('cmpSupNameWrap');
+  const inp = document.getElementById('cmpSupName');
+  if (!sel || !wrap || !inp) return;
+  if (sel.value) {
+    wrap.style.opacity = '0.5';
+    inp.required = false;
+  } else {
+    wrap.style.opacity = '1';
+    inp.required = true;
+  }
+}
+function syncCompareSupplier() {
+  const sel = document.getElementById('cmpSupSelect');
+  const inp = document.getElementById('cmpSupName');
+  if (sel && !sel.value && inp && !inp.value.trim()) {
+    alert('Pilih toko tersimpan atau ketik nama toko baru (misal: Toko A).');
+    inp.focus();
+    return false;
+  }
+  return true;
+}
+onCmpSupChange();
+</script>
+{% endblock %}

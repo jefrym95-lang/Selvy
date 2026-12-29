@@ -865,3 +865,32 @@ pub struct RecordPurchasePaymentInput {
     pub reference_no: String,
     pub notes: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierPriceQuote {
+    pub id: String,
+    pub product_id: String,
+    pub product_name: String,
+    pub product_sku: String,
+    pub unit_code: String,
+    pub supplier_id: String,
+    pub supplier_name: String,
+    pub unit_price: i64,
+    pub notes: String,
+    pub updated_by: String,
+    pub updated_at: String,
+    pub is_cheapest: bool,
+    pub diff_from_cheapest: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProductPriceComparison {
+    pub product_id: String,
+    pub product_name: String,
+    pub product_sku: String,
+    pub unit_code: String,
+    pub quotes: Vec<SupplierPriceQuote>,
+    pub cheapest_quote: Option<SupplierPriceQuote>,
+    pub highest_price: i64,
+    pub potential_savings: i64,
+}

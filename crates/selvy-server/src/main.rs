@@ -90,6 +90,10 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::order_record_payment),
         )
         .route("/orders/{id}/cancel", post(handlers::order_cancel))
+        .route(
+            "/orders/{id}/delete",
+            post(handlers::order_delete_quotation),
+        )
         // PDF & A4 Print Views
         .route("/orders/{id}/pdf/{kind}", get(handlers::order_pdf))
         .route(
@@ -117,8 +121,16 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::products_page).post(handlers::product_save),
         )
         .route("/products/{id}/delete", post(handlers::product_delete))
-        // Pembelian Barang & Supplier
+        // Pembelian Barang, Perbandingan Harga Toko & Supplier
         .route("/purchases", get(handlers::purchases_page))
+        .route(
+            "/purchases/compare",
+            get(handlers::purchases_compare_page).post(handlers::purchases_compare_save),
+        )
+        .route(
+            "/purchases/compare/{id}/delete",
+            post(handlers::purchases_compare_delete),
+        )
         .route(
             "/purchases/new",
             get(handlers::purchase_new_page).post(handlers::purchase_create_submit),

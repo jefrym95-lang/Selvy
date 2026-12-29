@@ -17,8 +17,9 @@ use selvy_domain::{
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter,
     OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, PushRepo, RoleRepo, SettingsRepo,
-    SmartAiRepo, SupplierRepo, SyncLogRepo, export_orders_xlsx, generate_delivery_order_pdf,
-    generate_invoice_pdf, generate_quotation_pdf, sync_backup_to_google_sheets,
+    SmartAiRepo, SupplierQuoteRepo, SupplierRepo, SyncLogRepo, export_orders_xlsx,
+    generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf,
+    sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
 
@@ -1262,6 +1263,32 @@ pub async fn order_cancel(
     }
 }
 
+pub async fn order_delete_quotation(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_orders() && !user.can_approve_quotation() && !user.can_manage_settings() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus penawaran",
+        )
+            .into_response();
+    }
+    match OrderRepo::delete_quotation(&state.pool, &id, Some(&user.id), &user.full_name).await {
+        Ok(qno) => Redirect::to(&format!(
+            "/orders?flash=Penawaran+{}+berhasil+dihapus",
+            wa_percent_encode(&qno)
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct QuotationStatusForm {
     pub quotation_status: String,
@@ -2244,7 +2271,8 @@ pub async fn reports_page(
 ) -> Response {
     use sqlx::Row;
 
-    if !user.can_view_reports() {
+    let allow_stock_for_staff = q.mode.as_deref() == Some("stock") && user.can_manage_products();
+    if !user.can_view_reports() && !allow_stock_for_staff {
         return (
             StatusCode::FORBIDDEN,
             "Role Anda tidak memiliki izin membuka Laporan & Buku Besar",
@@ -2725,18 +2753,30 @@ pub async fn reports_page(
             ];
         }
         "stock" => {
-            generic_headers = vec![
-                "SKU".into(),
-                "Nama Barang".into(),
-                "Unit".into(),
-                "Harga Jual".into(),
-                "Harga Beli (HPP)".into(),
-                "Qty Terjual".into(),
-                "Total Omzet".into(),
-            ];
+            let show_cost = user.can_view_cost_and_profit();
+            generic_headers = if show_cost {
+                vec![
+                    "SKU".into(),
+                    "Nama Barang".into(),
+                    "Unit".into(),
+                    "Harga Jual".into(),
+                    "Harga Beli (HPP)".into(),
+                    "Qty Terjual".into(),
+                    "Total Omzet".into(),
+                ]
+            } else {
+                vec![
+                    "SKU".into(),
+                    "Nama Barang".into(),
+                    "Unit".into(),
+                    "Harga Jual".into(),
+                    "Qty Terjual".into(),
+                    "Total Omzet".into(),
+                ]
+            };
             let rows = sqlx::query(
                 "SELECT p.sku, p.name, p.unit_code, p.sell_price, p.buy_price,
-                        COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.qty ELSE 0 END), 0) AS qty_sold,
+                        CAST(COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.qty ELSE 0.0 END), 0.0) AS REAL) AS qty_sold,
                         COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.line_total ELSE 0 END), 0) AS rev
                  FROM products p
                  LEFT JOIN order_items oi ON oi.product_id = p.id
@@ -2747,27 +2787,40 @@ pub async fn reports_page(
             for r in rows {
                 let rev: i64 = r.get("rev");
                 total_revenue += rev;
-                all_generic_rows.push(ReportTableRow {
-                    cells: vec![
-                        rcell(r.get::<String, _>("sku"), false, None),
-                        rcell(r.get::<String, _>("name"), false, None),
-                        rcell(r.get::<String, _>("unit_code"), false, None),
-                        rcell(format_idr(r.get("sell_price")), true, None),
-                        rcell(format_idr(r.get("buy_price")), true, None),
-                        rcell(format!("{:.2}", r.get::<f64, _>("qty_sold")), true, None),
-                        rcell(format_idr(rev), true, None),
-                    ],
-                });
+                let mut cells = vec![
+                    rcell(r.get::<String, _>("sku"), false, None),
+                    rcell(r.get::<String, _>("name"), false, None),
+                    rcell(r.get::<String, _>("unit_code"), false, None),
+                    rcell(format_idr(r.get("sell_price")), true, None),
+                ];
+                if show_cost {
+                    cells.push(rcell(format_idr(r.get("buy_price")), true, None));
+                }
+                let qty_sold: f64 = r.try_get::<f64, _>("qty_sold").unwrap_or(0.0);
+                cells.push(rcell(format!("{qty_sold:.2}"), true, None));
+                cells.push(rcell(format_idr(rev), true, None));
+                all_generic_rows.push(ReportTableRow { cells });
             }
-            generic_totals = vec![
-                rcell("TOTAL KATALOG", false, None),
-                rcell("", false, None),
-                rcell("", false, None),
-                rcell("", true, None),
-                rcell("", true, None),
-                rcell("", true, None),
-                rcell(format_idr(total_revenue), true, None),
-            ];
+            generic_totals = if show_cost {
+                vec![
+                    rcell("TOTAL KATALOG", false, None),
+                    rcell("", false, None),
+                    rcell("", false, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_revenue), true, None),
+                ]
+            } else {
+                vec![
+                    rcell("TOTAL KATALOG", false, None),
+                    rcell("", false, None),
+                    rcell("", false, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_revenue), true, None),
+                ]
+            };
         }
         "top_products" | "sell_items" | "item_report" => {
             generic_headers = if mode == "top_products" {
@@ -3474,6 +3527,7 @@ pub async fn smart_ai_page(
         Some("crm") => "crm",
         Some("products") => "products",
         Some("finance") => "finance",
+        Some("strategy") => "strategy",
         _ => "overview",
     }
     .to_string();
@@ -5107,6 +5161,149 @@ pub async fn purchases_page(
         flash: q.flash,
     })
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct PurchaseCompareQuery {
+    pub q: Option<String>,
+    pub flash: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PurchaseQuoteForm {
+    pub product_id: String,
+    pub supplier_id: Option<String>,
+    pub supplier_name: Option<String>,
+    pub unit_price: String,
+    pub notes: Option<String>,
+}
+
+fn parse_rupiah_input(raw: &str) -> i64 {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    digits.parse::<i64>().unwrap_or(0)
+}
+
+pub async fn purchases_compare_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<PurchaseCompareQuery>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_view_reports() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Perbandingan Harga Toko",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let search_query = q.q.unwrap_or_default();
+    let products = ProductRepo::list(&state.pool, None, 2_000)
+        .await
+        .unwrap_or_default();
+    let suppliers = SupplierRepo::list(&state.pool, None)
+        .await
+        .unwrap_or_default();
+    let comparisons = SupplierQuoteRepo::list_comparisons(
+        &state.pool,
+        if search_query.trim().is_empty() {
+            None
+        } else {
+            Some(search_query.as_str())
+        },
+    )
+    .await
+    .unwrap_or_default();
+
+    let total_products_compared = comparisons.len();
+    let total_quotes: usize = comparisons.iter().map(|c| c.quotes.len()).sum();
+    let total_potential_savings: i64 = comparisons.iter().map(|c| c.potential_savings).sum();
+
+    HtmlTemplate(PurchaseCompareTemplate {
+        active_nav: "purchases_compare",
+        user,
+        company,
+        products,
+        suppliers,
+        comparisons,
+        search_query,
+        total_products_compared,
+        total_quotes,
+        total_potential_savings,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+pub async fn purchases_compare_save(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(form): Form<PurchaseQuoteForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengisi harga perbandingan toko",
+        )
+            .into_response();
+    }
+    let unit_price = parse_rupiah_input(&form.unit_price);
+    let sup_name = form.supplier_name.as_deref().unwrap_or("");
+    let notes = form.notes.as_deref().unwrap_or("");
+    match SupplierQuoteRepo::upsert(
+        &state.pool,
+        &form.product_id,
+        form.supplier_id.as_deref(),
+        sup_name,
+        unit_price,
+        notes,
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "SUPPLIER_PRICE_QUOTE",
+                &form.product_id,
+                "UPSERT_SUPPLIER_QUOTE",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "unit_price": unit_price, "supplier": sup_name }),
+            )
+            .await;
+            Redirect::to("/purchases/compare?flash=Harga+toko+berhasil+disimpan").into_response()
+        }
+        Err(e) => Redirect::to(&format!("/purchases/compare?flash=Error:+{e}")).into_response(),
+    }
+}
+
+pub async fn purchases_compare_delete(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus harga perbandingan toko",
+        )
+            .into_response();
+    }
+    let _ = SupplierQuoteRepo::delete(&state.pool, &id).await;
+    let _ = AuditRepo::log(
+        &state.pool,
+        "SUPPLIER_PRICE_QUOTE",
+        &id,
+        "DELETE_SUPPLIER_QUOTE",
+        Some(&user.id),
+        &user.full_name,
+        serde_json::json!({ "deleted": true }),
+    )
+    .await;
+    Redirect::to("/purchases/compare?flash=Data+harga+toko+dihapus").into_response()
 }
 
 pub async fn purchase_new_page(

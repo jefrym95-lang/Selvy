@@ -160,9 +160,11 @@ async function onCustomerChange(customerId) {
   }
 }
 
-function applyProductToRow(tr, p) {
+function applyProductToRow(tr, p, overwriteName) {
   tr.querySelector('.f-pid').value = p.product_id || '';
-  tr.querySelector('.f-name').value = p.name || '';
+  if (overwriteName !== false) {
+    tr.querySelector('.f-name').value = p.name || '';
+  }
   tr.querySelector('.f-unit').value = p.unit_code || 'PCS';
   setRibuanInput(tr.querySelector('.f-price'), p.effective_price || 0);
   setRibuanInput(tr.querySelector('.f-cost'), p.buy_price || 0);
@@ -277,14 +279,15 @@ function addRow(prefill) {
   inp.addEventListener('focus', () => { comboActiveIdx = -1; renderDropdown(inp); });
   inp.addEventListener('input', () => {
     comboActiveIdx = -1;
-    const exact = PROD_BY_NAME[inp.value.trim().toLowerCase()];
+    const rawVal = inp.value;
+    const exact = !rawVal.endsWith(' ') ? PROD_BY_NAME[rawVal.trim().toLowerCase()] : null;
     if (exact) {
-      applyProductToRow(tr, exact);
+      applyProductToRow(tr, exact, false);
       recalc();
     } else {
       tr.querySelector('.f-pid').value = '';
       const tag = tr.querySelector('.f-price-tag');
-      if (tag && inp.value.trim()) tag.innerHTML = '<span class="badge b-draft" style="margin-top:4px;">Ketik Bebas</span>';
+      if (tag && rawVal.trim()) tag.innerHTML = '<span class="badge b-draft" style="margin-top:4px;">Ketik Bebas</span>';
     }
     renderDropdown(inp);
   });

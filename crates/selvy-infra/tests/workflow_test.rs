@@ -1220,3 +1220,203 @@ async fn test_web_push_vapid_and_anti_spam_deduplication() {
         .unwrap();
     assert_eq!(recent.len(), 1);
 }
+
+#[tokio::test]
+async fn test_delete_quotation_before_and_after_po() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT Pelanggan Uji",
+        "Jl. Uji",
+        "Kec. Uji",
+        "Kota Uji",
+        "08123456789",
+        "Budi",
+        "08123456789",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        None,
+        "Barang Uji Hapus",
+        "PCS",
+        100_000,
+        70_000,
+    )
+    .await
+    .unwrap();
+
+    let created = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-29".to_string(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "Salah input".to_string(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: prod.unit_code.clone(),
+                qty: 2.0,
+                unit_price: 100_000,
+                unit_cost: 70_000,
+                item_note: String::new(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    // Deleting a quotation before PO should succeed
+    OrderRepo::delete_quotation(&pool, &created.order.id, None, "Staff Admin")
+        .await
+        .expect("should delete wrong quotation before PO");
+    assert!(
+        OrderRepo::get_detail(&pool, &created.order.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Create another quotation, advance to PO, and verify deletion is blocked
+    let created2 = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id,
+            order_date: "2026-12-29".to_string(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: String::new(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id),
+                product_name: prod.name,
+                unit_code: prod.unit_code,
+                qty: 1.0,
+                unit_price: 100_000,
+                unit_cost: 70_000,
+                item_note: String::new(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    OrderRepo::record_po_received(
+        &pool,
+        &created2.order.id,
+        "PO-001",
+        "2026-12-29",
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    let blocked = OrderRepo::delete_quotation(&pool, &created2.order.id, None, "Owner").await;
+    assert!(blocked.is_err(), "cannot delete order once PO is recorded");
+}
+
+#[tokio::test]
+async fn test_supplier_quote_comparison_multi_store() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        None,
+        "Pipa Besi 2 Inch",
+        "BTG",
+        250_000,
+        180_000,
+    )
+    .await
+    .unwrap();
+
+    selvy_infra::SupplierQuoteRepo::upsert(
+        &pool,
+        &prod.id,
+        None,
+        "Toko A Jaya",
+        195_000,
+        "Free ongkir",
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    selvy_infra::SupplierQuoteRepo::upsert(
+        &pool,
+        &prod.id,
+        None,
+        "Toko B Makmur",
+        175_000,
+        "Min 5 btg",
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    selvy_infra::SupplierQuoteRepo::upsert(
+        &pool,
+        &prod.id,
+        None,
+        "Toko C Sentosa",
+        210_000,
+        "",
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    let comps = selvy_infra::SupplierQuoteRepo::list_comparisons(&pool, Some("Pipa"))
+        .await
+        .unwrap();
+    assert_eq!(comps.len(), 1);
+    let c = &comps[0];
+    assert_eq!(c.quotes.len(), 3);
+    assert_eq!(c.quotes[0].supplier_name, "Toko B Makmur");
+    assert!(c.quotes[0].is_cheapest);
+    assert_eq!(c.quotes[0].diff_from_cheapest, 0);
+    assert_eq!(c.quotes[1].supplier_name, "Toko A Jaya");
+    assert!(!c.quotes[1].is_cheapest);
+    assert_eq!(c.quotes[1].diff_from_cheapest, 20_000);
+    assert_eq!(c.potential_savings, 35_000);
+
+    // Update Toko A Jaya to be cheaper than Toko B Makmur
+    selvy_infra::SupplierQuoteRepo::upsert(
+        &pool,
+        &prod.id,
+        Some(&c.quotes[1].supplier_id),
+        "",
+        165_000,
+        "Promo",
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    let comps2 = selvy_infra::SupplierQuoteRepo::list_comparisons(&pool, None)
+        .await
+        .unwrap();
+    assert_eq!(comps2[0].quotes[0].supplier_name, "Toko A Jaya");
+    assert_eq!(comps2[0].quotes[0].unit_price, 165_000);
+
+    // Delete one quote
+    let del_id = comps2[0].quotes[2].id.clone();
+    selvy_infra::SupplierQuoteRepo::delete(&pool, &del_id)
+        .await
+        .unwrap();
+    let comps3 = selvy_infra::SupplierQuoteRepo::list_comparisons(&pool, None)
+        .await
+        .unwrap();
+    assert_eq!(comps3[0].quotes.len(), 2);
+}

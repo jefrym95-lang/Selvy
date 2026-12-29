@@ -31,5 +31,5 @@ pub use repo_master::{
     AuditRepo, CustomerPriceRepo, CustomerRepo, ProductRepo, SettingsRepo, SyncLogRepo,
 };
 pub use repo_orders::{OrderFilter, OrderRepo};
-pub use repo_purchases::{PurchaseFilter, PurchaseRepo, SupplierRepo};
+pub use repo_purchases::{PurchaseFilter, PurchaseRepo, SupplierQuoteRepo, SupplierRepo};
 pub use repo_smart_ai::SmartAiRepo;

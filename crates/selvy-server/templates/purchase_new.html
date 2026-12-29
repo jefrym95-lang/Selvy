@@ -202,5 +202,29 @@ function prepareSubmit() {
 }
 
 addRow();
+(function prefillFromCompare() {
+  const params = new URLSearchParams(window.location.search);
+  const supId = params.get('supplier_id');
+  if (supId) {
+    const sel = document.getElementById('supSelect');
+    if (sel) {
+      sel.value = supId;
+      if (typeof onSupChange === 'function') onSupChange();
+    }
+  }
+  const prodId = params.get('product_id');
+  const buyPrice = parseInt(params.get('buy_price') || '0', 10);
+  if (prodId) {
+    const p = CATALOG.find(x => x.id === prodId);
+    const firstRow = document.querySelector('#itemsBody tr');
+    if (p && firstRow) {
+      firstRow.querySelector('.it-pid').value = p.id;
+      firstRow.querySelector('.it-name').value = p.name;
+      firstRow.querySelector('.it-unit').value = p.unit_code;
+      setRibuanInput(firstRow.querySelector('.it-cost'), buyPrice > 0 ? buyPrice : (p.buy_price > 0 ? p.buy_price : p.sell_price));
+      recalcTotals();
+    }
+  }
+})();
 </script>
 {% endblock %}

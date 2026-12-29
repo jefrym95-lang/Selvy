@@ -7,6 +7,7 @@
     <div class="subtitle">Catat pembelian barang ke supplier, update HPP otomatis, dan pantau hutang pembelian (AP).</div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a href="/purchases/compare" class="btn btn-secondary btn-pill">⚖ Perbandingan Harga Toko</a>
     {% if user.can_manage_products() %}
     <a href="/purchases/new" class="btn btn-pill">+ Input Pembelian Baru</a>
     {% endif %}

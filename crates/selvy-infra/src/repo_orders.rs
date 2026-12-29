@@ -1093,6 +1093,62 @@ impl OrderRepo {
             .context("Order tidak ditemukan")
     }
 
+    /// Permanently deletes a wrong quotation that has NOT received a PO and has no payments/deliveries.
+    pub async fn delete_quotation(
+        pool: &SqlitePool,
+        order_id: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<String> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Penawaran tidak ditemukan")?;
+        if detail.order.status.has_po() {
+            return Err(anyhow!(
+                "Order yang sudah menerima PO / terbit Invoice tidak dapat dihapus. Gunakan menu Batalkan Order."
+            ));
+        }
+        if detail.order.paid_amount > 0 || !detail.payments.is_empty() {
+            return Err(anyhow!(
+                "Order yang sudah memiliki pembayaran tidak dapat dihapus."
+            ));
+        }
+        if !detail.deliveries.is_empty() {
+            return Err(anyhow!(
+                "Order yang sudah memiliki Surat Jalan tidak dapat dihapus."
+            ));
+        }
+
+        let qno = detail.order.quotation_no.clone();
+        let cname = detail.order.customer_name.clone();
+        let mut tx = pool.begin().await?;
+        sqlx::query("DELETE FROM order_items WHERE order_id = ?")
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM orders WHERE id = ?")
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "DELETE_QUOTATION",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "quotation_no": qno,
+                "customer": cname,
+            }),
+        )
+        .await;
+
+        Ok(qno)
+    }
+
     pub async fn list_orders(
         pool: &SqlitePool,
         filter: &OrderFilter,
