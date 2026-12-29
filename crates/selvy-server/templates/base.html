@@ -1027,6 +1027,40 @@ function toggleNavGroup(btn) {
   }
   grp.classList.toggle('open');
 }
+(function highlightActiveSubNav() {
+  const curPath = window.location.pathname;
+  const curParams = new URLSearchParams(window.location.search);
+  let bestLink = null;
+  let bestScore = -1;
+  document.querySelectorAll('#sidebarNav .nav-sub a[href]').forEach(function(a) {
+    const rawHref = a.getAttribute('href') || '';
+    if (!rawHref || rawHref.startsWith('#')) return;
+    let url;
+    try { url = new URL(rawHref, window.location.origin); } catch (e) { return; }
+    if (url.pathname !== curPath) return;
+    const linkParams = new URLSearchParams(url.search);
+    let ok = true;
+    let score = 1;
+    linkParams.forEach(function(val, key) {
+      if (curParams.get(key) !== val) ok = false;
+      else score += 10;
+    });
+    if (ok && score > bestScore) {
+      bestScore = score;
+      bestLink = a;
+    }
+  });
+  if (bestLink) {
+    document.querySelectorAll('#sidebarNav .nav-sub a.sub-active').forEach(function(el) {
+      el.classList.remove('sub-active');
+    });
+    bestLink.classList.add('sub-active');
+    const grp = bestLink.closest('.nav-group');
+    if (grp) {
+      grp.classList.add('active', 'open');
+    }
+  }
+})();
 function filterSidebarMenu(q) {
   const term = String(q || '').trim().toLowerCase();
   const nav = document.getElementById('sidebarNav');
