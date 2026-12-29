@@ -192,31 +192,55 @@ impl DashboardRepo {
             })
             .collect();
 
-        // Overdue Receivables (Aging Piutang)
+        // Overdue Receivables (Aging Piutang) using each customer's own payment_terms_days (fallback to global default)
         let today = Utc::now().date_naive();
+        let default_terms: i32 = sqlx::query_scalar::<_, i32>(
+            "SELECT payment_terms_days FROM company_settings WHERE id = 1",
+        )
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or(14);
+
         let ar_rows = sqlx::query(
             "SELECT o.id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
                     c.name AS customer_name,
                     COALESCE(o.invoice_date, o.order_date) AS ref_date,
-                    o.remaining_amount AS amount
+                    o.remaining_amount AS amount,
+                    c.payment_terms_days AS cust_terms
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
              WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
                AND o.payment_status != 'PAID'
                AND o.remaining_amount > 0
-             ORDER BY ref_date ASC
-             LIMIT 20",
+             ORDER BY ref_date ASC",
         )
         .fetch_all(pool)
         .await?;
 
-        let overdue_receivables = ar_rows
+        let mut overdue_invoice_count = 0i64;
+        let mut overdue_invoice_total = 0i64;
+        let mut overdue_receivables: Vec<AgingSummaryRow> = ar_rows
             .into_iter()
             .map(|r| {
                 let ref_date: String = r.get("ref_date");
-                let days = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d")
-                    .map(|d| (today - d).num_days().max(0))
-                    .unwrap_or(0);
+                let amount: i64 = r.get("amount");
+                let terms_days: i32 = r
+                    .try_get::<Option<i32>, _>("cust_terms")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(default_terms)
+                    .max(0);
+                let parsed = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d").ok();
+                let days = parsed.map(|d| (today - d).num_days().max(0)).unwrap_or(0);
+                let due_dt = parsed.map(|d| d + chrono::Duration::days(terms_days as i64));
+                let due_date = due_dt
+                    .map(|d| d.format("%Y-%m-%d").to_string())
+                    .unwrap_or_else(|| "-".to_string());
+                let days_overdue = due_dt.map(|d| (today - d).num_days().max(0)).unwrap_or(0);
+                if days_overdue > 0 {
+                    overdue_invoice_count += 1;
+                    overdue_invoice_total += amount;
+                }
                 AgingSummaryRow {
                     order_id: r.get("id"),
                     doc_no: r.get("doc_no"),
@@ -224,10 +248,19 @@ impl DashboardRepo {
                     ref_date,
                     days,
                     bucket: aging_bucket(days).to_string(),
-                    amount: r.get("amount"),
+                    amount,
+                    due_date,
+                    terms_days,
+                    days_overdue,
                 }
             })
             .collect();
+        overdue_receivables.sort_by(|a, b| {
+            b.days_overdue
+                .cmp(&a.days_overdue)
+                .then_with(|| b.amount.cmp(&a.amount))
+        });
+        overdue_receivables.truncate(20);
 
         // Aging Prospects (Belum Terima PO)
         let prosp_rows = sqlx::query(
@@ -257,6 +290,9 @@ impl DashboardRepo {
                     days,
                     bucket: aging_bucket(days).to_string(),
                     amount: r.get("amount"),
+                    due_date: String::new(),
+                    terms_days: 0,
+                    days_overdue: 0,
                 }
             })
             .collect();
@@ -265,7 +301,7 @@ impl DashboardRepo {
         let month_mm = format!("{:02}", today.month());
         let bday_rows = sqlx::query(
             "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone,
-                    pic_birthday, birthday_note, is_active, created_at, updated_at
+                    pic_birthday, birthday_note, payment_terms_days, is_active, created_at, updated_at
              FROM customers
              WHERE is_active = 1 AND pic_birthday IS NOT NULL AND pic_birthday != ''
                AND (substr(pic_birthday, 6, 2) = ? OR substr(pic_birthday, 4, 2) = ?)
@@ -291,6 +327,7 @@ impl DashboardRepo {
                 alt_phone: r.try_get("alt_phone").unwrap_or_default(),
                 pic_birthday: r.get("pic_birthday"),
                 birthday_note: r.get("birthday_note"),
+                payment_terms_days: r.try_get("payment_terms_days").ok().flatten(),
                 is_active: true,
                 created_at: r.get("created_at"),
                 updated_at: r.get("updated_at"),
@@ -323,6 +360,8 @@ impl DashboardRepo {
                 growth_pct: compute_growth_percent(curr_profit, prev_profit),
             },
             total_unpaid_ar,
+            overdue_invoice_count,
+            overdue_invoice_total,
             monthly_performance,
             annual_tx_count,
             annual_revenue,

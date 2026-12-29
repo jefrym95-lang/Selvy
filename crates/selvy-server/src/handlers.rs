@@ -1120,6 +1120,7 @@ pub async fn order_update_items(
 pub struct DeliveryForm {
     pub delivery_date: Option<String>,
     pub delivered_at: Option<String>,
+    pub sender_name: Option<String>,
     pub receiver_name: Option<String>,
     pub delivery_notes: Option<String>,
 }
@@ -1138,6 +1139,7 @@ pub async fn order_update_delivery(
         &id,
         form.delivery_date.as_deref(),
         form.delivered_at.as_deref(),
+        form.sender_name.as_deref().unwrap_or(""),
         form.receiver_name.as_deref().unwrap_or(""),
         form.delivery_notes.as_deref().unwrap_or(""),
         Some(&user.id),
@@ -1592,6 +1594,7 @@ fn build_partial_delivery_order_detail(
     order.do_no = Some(batch.delivery.do_no.clone());
     order.delivery_date = Some(batch.delivery.delivery_date.clone());
     order.delivered_at = batch.delivery.delivered_at.clone();
+    order.sender_name = batch.delivery.sender_name.clone();
     order.receiver_name = batch.delivery.receiver_name.clone();
     order.delivery_notes = if batch.delivery.notes.trim().is_empty() {
         format!("Pengiriman Parsial (Tahap #{})", batch.delivery.batch_no)
@@ -1635,6 +1638,7 @@ fn build_partial_delivery_order_detail(
 pub struct PartialDeliveryForm {
     pub delivery_date: String,
     pub delivered_at: Option<String>,
+    pub sender_name: Option<String>,
     pub receiver_name: Option<String>,
     pub notes: Option<String>,
     pub items_json: String,
@@ -1674,6 +1678,7 @@ pub async fn order_create_partial_delivery(
     let input = selvy_domain::CreatePartialDeliveryInput {
         delivery_date: form.delivery_date,
         delivered_at: form.delivered_at,
+        sender_name: form.sender_name.unwrap_or_default(),
         receiver_name: form.receiver_name.unwrap_or_default(),
         notes: form.notes.unwrap_or_default(),
         items: raw_items
@@ -1980,6 +1985,7 @@ pub struct CustomerForm {
     pub alt_phone: Option<String>,
     pub pic_birthday: Option<String>,
     pub birthday_note: Option<String>,
+    pub payment_terms_days: Option<String>,
 }
 
 pub async fn customer_save(
@@ -2013,6 +2019,18 @@ pub async fn customer_save(
         Ok(c) => {
             if let Some(alt) = f.alt_phone.as_deref() {
                 let _ = CustomerRepo::set_alt_phone(&state.pool, &c.id, alt).await;
+            }
+            if let Some(raw_terms) = f.payment_terms_days.as_deref() {
+                let parsed = if raw_terms.trim().is_empty() {
+                    None
+                } else {
+                    raw_terms
+                        .trim()
+                        .parse::<i32>()
+                        .ok()
+                        .map(|d| d.clamp(0, 365))
+                };
+                let _ = CustomerRepo::set_payment_terms(&state.pool, &c.id, parsed).await;
             }
             let _ = AuditRepo::log(
                 &state.pool,
@@ -4396,6 +4414,9 @@ fn build_order_wa_url(
                 "• Tanggal Kirim: {}",
                 selvy_domain::format_ddmmyyyy(o.delivery_date.as_deref().unwrap_or(&o.order_date))
             ));
+            if !o.sender_name.trim().is_empty() {
+                lines.push(format!("• Pengirim / Supir: {}", o.sender_name.trim()));
+            }
             if !o.receiver_name.trim().is_empty() {
                 lines.push(format!("• Penerima: {}", o.receiver_name));
             }
@@ -5599,18 +5620,76 @@ pub async fn api_header_notifications(
     AuthUser(_user): AuthUser,
     State(state): State<AppState>,
 ) -> Response {
+    use sqlx::Row;
+
+    let today = Utc::now().date_naive();
+    let default_terms: i32 = sqlx::query_scalar::<_, i32>(
+        "SELECT payment_terms_days FROM company_settings WHERE id = 1",
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(14);
+
     let pending_acc: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM orders WHERE status IN ('DRAFT','QUOTATION_SENT') AND approval_status = 'PENDING'",
+        "SELECT COUNT(*) FROM orders WHERE status IN ('DRAFT','QUOTATION_SENT') AND approval_status IN ('PENDING','PENDING_OWNER')",
     )
     .fetch_one(&state.pool)
     .await
     .unwrap_or(0);
-    let unpaid_inv: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM orders WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND payment_status != 'PAID'",
+
+    let unpaid_rows = sqlx::query(
+        "SELECT o.id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                c.name AS customer_name,
+                COALESCE(o.invoice_date, o.order_date) AS ref_date,
+                o.remaining_amount AS amount,
+                c.payment_terms_days AS cust_terms
+         FROM orders o
+         JOIN customers c ON c.id = o.customer_id
+         WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+           AND o.payment_status != 'PAID'
+           AND o.remaining_amount > 0",
     )
-    .fetch_one(&state.pool)
+    .fetch_all(&state.pool)
     .await
-    .unwrap_or(0);
+    .unwrap_or_default();
+
+    let mut overdue_count: i64 = 0;
+    let mut overdue_total: i64 = 0;
+    let mut unpaid_not_due: i64 = 0;
+    let mut overdue_alerts: Vec<(i64, i64, String, String, String)> = Vec::new();
+    for r in unpaid_rows {
+        let ref_date: String = r.get("ref_date");
+        let amount: i64 = r.get("amount");
+        let terms_days: i32 = r
+            .try_get::<Option<i32>, _>("cust_terms")
+            .ok()
+            .flatten()
+            .unwrap_or(default_terms)
+            .max(0);
+        let days_late = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d")
+            .map(|d| {
+                let due = d + chrono::Duration::days(terms_days as i64);
+                (today - due).num_days().max(0)
+            })
+            .unwrap_or(0);
+        if days_late > 0 {
+            overdue_count += 1;
+            overdue_total += amount;
+            overdue_alerts.push((
+                days_late,
+                amount,
+                r.get("id"),
+                r.get("doc_no"),
+                r.get("customer_name"),
+            ));
+        } else {
+            unpaid_not_due += 1;
+        }
+    }
+    overdue_alerts.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
     let unpaid_ap: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM purchases WHERE status != 'CANCELLED' AND payment_status != 'PAID'",
     )
@@ -5619,24 +5698,509 @@ pub async fn api_header_notifications(
     .unwrap_or(0);
 
     let mut items = Vec::new();
-    if pending_acc > 0 {
+    if overdue_count > 0 {
         items.push(serde_json::json!({
-            "label": format!("{pending_acc} penawaran menunggu ACC Owner"),
-            "url": "/orders?stage=quotation"
+            "kind": "overdue",
+            "label": format!("{overdue_count} invoice TERLAMBAT BAYAR ({})", format_idr(overdue_total)),
+            "url": "/notifications?tab=overdue"
         }));
     }
-    if unpaid_inv > 0 {
+    for (days_late, amount, oid, doc_no, cname) in overdue_alerts.into_iter().take(5) {
         items.push(serde_json::json!({
-            "label": format!("{unpaid_inv} invoice customer belum lunas"),
-            "url": "/reports?mode=unpaid"
+            "kind": "overdue_item",
+            "label": format!("{doc_no} — {cname} (Telat {days_late} hari • {})", format_idr(amount)),
+            "url": format!("/orders/{oid}")
+        }));
+    }
+    if pending_acc > 0 {
+        items.push(serde_json::json!({
+            "kind": "approval",
+            "label": format!("{pending_acc} penawaran menunggu ACC Owner"),
+            "url": "/notifications?tab=approval"
+        }));
+    }
+    if unpaid_not_due > 0 {
+        items.push(serde_json::json!({
+            "kind": "unpaid",
+            "label": format!("{unpaid_not_due} invoice customer belum lunas"),
+            "url": "/notifications?tab=unpaid"
         }));
     }
     if unpaid_ap > 0 {
         items.push(serde_json::json!({
+            "kind": "payables",
             "label": format!("{unpaid_ap} tagihan supplier belum lunas"),
-            "url": "/reports?mode=payables"
+            "url": "/notifications?tab=payables"
         }));
     }
-    let total = pending_acc + unpaid_inv + unpaid_ap;
-    Json(serde_json::json!({ "total": total, "items": items })).into_response()
+    let total = overdue_count + pending_acc + unpaid_not_due + unpaid_ap;
+    Json(serde_json::json!({
+        "total": total,
+        "overdue_count": overdue_count,
+        "overdue_total": overdue_total,
+        "pending_acc": pending_acc,
+        "unpaid_inv": unpaid_not_due,
+        "unpaid_ap": unpaid_ap,
+        "items": items
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct NotificationsQuery {
+    pub tab: Option<String>,
+}
+
+pub async fn notifications_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<NotificationsQuery>,
+) -> Response {
+    use sqlx::Row;
+
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let active_tab = match q.tab.as_deref().unwrap_or("all") {
+        "overdue" => "overdue",
+        "approval" => "approval",
+        "unpaid" => "unpaid",
+        "payables" => "payables",
+        "birthday" => "birthday",
+        _ => "all",
+    }
+    .to_string();
+
+    let today = Utc::now().date_naive();
+    let default_terms = company.payment_terms_days.max(0);
+
+    // 1. Unpaid Customer Invoices (split into Overdue vs Running based on each customer's payment_terms_days)
+    let inv_rows = sqlx::query(
+        "SELECT o.id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
+                o.po_number, c.name AS customer_name, c.pic_name,
+                COALESCE(NULLIF(c.pic_phone,''), c.phone) AS primary_phone,
+                COALESCE(c.alt_phone, '') AS alt_phone,
+                COALESCE(o.invoice_date, o.order_date) AS ref_date,
+                o.remaining_amount AS amount,
+                c.payment_terms_days AS cust_terms
+         FROM orders o
+         JOIN customers c ON c.id = o.customer_id
+         WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+           AND o.payment_status != 'PAID'
+           AND o.remaining_amount > 0
+         ORDER BY ref_date ASC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let mut overdue_items: Vec<(i64, NotificationRow)> = Vec::new();
+    let mut unpaid_items: Vec<(i64, NotificationRow)> = Vec::new();
+    let mut overdue_total: i64 = 0;
+
+    for r in inv_rows {
+        let oid: String = r.get("id");
+        let doc_no: String = r.get("doc_no");
+        let po_no: String = r.get("po_number");
+        let cname: String = r.get("customer_name");
+        let pic_name: String = r.get("pic_name");
+        let primary_phone: String = r.get("primary_phone");
+        let alt_phone: String = r.get("alt_phone");
+        let ref_date: String = r.get("ref_date");
+        let amount: i64 = r.get("amount");
+        let cust_terms: Option<i32> = r.try_get("cust_terms").ok().flatten();
+        let terms_days = cust_terms.unwrap_or(default_terms).max(0);
+        let terms_lbl = if terms_days <= 0 {
+            "COD / Tunai".to_string()
+        } else {
+            format!("NET {terms_days} Hari")
+        };
+
+        let parsed = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d").ok();
+        let due_dt = parsed.map(|d| d + chrono::Duration::days(terms_days as i64));
+        let due_str_id = due_dt
+            .map(|d| d.format("%d-%m-%Y").to_string())
+            .unwrap_or_else(|| "-".to_string());
+        let diff_days = due_dt.map(|d| (today - d).num_days()).unwrap_or(0);
+        let ref_id = selvy_domain::format_ddmmyyyy(&ref_date);
+        let greet = if pic_name.trim().is_empty() {
+            format!("Halo Bapak/Ibu {cname},")
+        } else {
+            format!("Halo Bapak/Ibu {} ({cname}),", pic_name.trim())
+        };
+
+        if diff_days > 0 {
+            overdue_total += amount;
+            let wa_msg = format!(
+                "{greet}\n\nKami dari *{}* mengingatkan bahwa tagihan Invoice *{doc_no}* (PO: {po_no}) sebesar *{}* telah melewati jatuh tempo pada tanggal *{due_str_id}* (terlambat *{diff_days} hari*, termin {terms_lbl}).\n\nMohon konfirmasi jadwal pembayarannya. Terima kasih atas kerjasamanya.",
+                company.company_name,
+                format_idr(amount)
+            );
+            overdue_items.push((
+                diff_days,
+                NotificationRow {
+                    category: "overdue".into(),
+                    severity: "danger".into(),
+                    badge: format!("TERLAMBAT {diff_days} HARI"),
+                    title: format!("{doc_no} — {cname}"),
+                    subtitle: format!(
+                        "Jatuh tempo: {due_str_id} ({terms_lbl}) • Tgl Invoice: {ref_id}"
+                    ),
+                    meta: if po_no.is_empty() {
+                        String::new()
+                    } else {
+                        format!("No. PO: {po_no}")
+                    },
+                    amount_label: format_idr(amount),
+                    href: format!("/orders/{oid}"),
+                    action_label: "Buka Invoice".into(),
+                    wa_phone: primary_phone,
+                    wa_alt_phone: alt_phone,
+                    wa_message: wa_msg,
+                },
+            ));
+        } else {
+            let days_left = (-diff_days).max(0);
+            let wa_msg = format!(
+                "{greet}\n\nKami dari *{}* menginformasikan status tagihan Invoice *{doc_no}* sebesar *{}* dengan jatuh tempo *{due_str_id}* ({terms_lbl}). Terima kasih.",
+                company.company_name,
+                format_idr(amount)
+            );
+            let badge = if days_left == 0 {
+                "Jatuh Tempo Hari Ini".to_string()
+            } else {
+                format!("Jatuh Tempo H-{days_left}")
+            };
+            unpaid_items.push((
+                days_left,
+                NotificationRow {
+                    category: "unpaid".into(),
+                    severity: if days_left <= 3 {
+                        "warn".into()
+                    } else {
+                        "info".into()
+                    },
+                    badge,
+                    title: format!("{doc_no} — {cname}"),
+                    subtitle: format!(
+                        "Jatuh tempo: {due_str_id} ({terms_lbl}) • Tgl Invoice: {ref_id}"
+                    ),
+                    meta: if po_no.is_empty() {
+                        String::new()
+                    } else {
+                        format!("No. PO: {po_no}")
+                    },
+                    amount_label: format_idr(amount),
+                    href: format!("/orders/{oid}"),
+                    action_label: "Lihat Order".into(),
+                    wa_phone: primary_phone,
+                    wa_alt_phone: alt_phone,
+                    wa_message: wa_msg,
+                },
+            ));
+        }
+    }
+    overdue_items.sort_by_key(|a| std::cmp::Reverse(a.0));
+    unpaid_items.sort_by_key(|a| a.0);
+
+    // 2. Pending Owner Approvals
+    let acc_rows = sqlx::query(
+        "SELECT o.id, o.quotation_no, o.order_date, o.grand_total, c.name AS customer_name
+         FROM orders o
+         JOIN customers c ON c.id = o.customer_id
+         WHERE o.status IN ('DRAFT','QUOTATION_SENT')
+           AND o.approval_status IN ('PENDING','PENDING_OWNER')
+         ORDER BY o.order_date DESC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let approval_items: Vec<NotificationRow> = acc_rows
+        .into_iter()
+        .map(|r| {
+            let oid: String = r.get("id");
+            let qno: String = r.get("quotation_no");
+            let odate: String = r.get("order_date");
+            let grand: i64 = r.get("grand_total");
+            let cname: String = r.get("customer_name");
+            NotificationRow {
+                category: "approval".into(),
+                severity: "warn".into(),
+                badge: "MENUNGGU ACC OWNER".into(),
+                title: format!("{qno} — {cname}"),
+                subtitle: format!(
+                    "Penawaran tanggal {} menunggu persetujuan Owner agar resmi.",
+                    selvy_domain::format_ddmmyyyy(&odate)
+                ),
+                meta: String::new(),
+                amount_label: format_idr(grand),
+                href: format!("/orders/{oid}"),
+                action_label: "Review & ACC".into(),
+                wa_phone: String::new(),
+                wa_alt_phone: String::new(),
+                wa_message: String::new(),
+            }
+        })
+        .collect();
+
+    // 3. Unpaid Supplier Purchases (AP) — only visible if user can view reports/purchases
+    let mut payable_items: Vec<NotificationRow> = Vec::new();
+    if user.can_view_reports() || user.can_manage_products() {
+        let ap_rows = sqlx::query(
+            "SELECT id, purchase_no, supplier_name, purchase_date, remaining_amount
+             FROM purchases
+             WHERE status != 'CANCELLED' AND payment_status != 'PAID' AND remaining_amount > 0
+             ORDER BY purchase_date ASC LIMIT 30",
+        )
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+        for r in ap_rows {
+            let pid: String = r.get("id");
+            let pno: String = r.get("purchase_no");
+            let sname: String = r.get("supplier_name");
+            let pdate: String = r.get("purchase_date");
+            let rem: i64 = r.get("remaining_amount");
+            payable_items.push(NotificationRow {
+                category: "payables".into(),
+                severity: "warn".into(),
+                badge: "HUTANG SUPPLIER".into(),
+                title: format!("{pno} — {sname}"),
+                subtitle: format!(
+                    "Pembelian tanggal {} masih memiliki sisa kewajiban pembayaran.",
+                    selvy_domain::format_ddmmyyyy(&pdate)
+                ),
+                meta: String::new(),
+                amount_label: format_idr(rem),
+                href: format!("/purchases/{pid}"),
+                action_label: "Buka Pembelian".into(),
+                wa_phone: String::new(),
+                wa_alt_phone: String::new(),
+                wa_message: String::new(),
+            });
+        }
+    }
+
+    // 4. Upcoming PIC Birthdays (current month)
+    let month_mm = format!("{:02}", today.month());
+    let bday_rows = sqlx::query(
+        "SELECT name, pic_name, COALESCE(NULLIF(pic_phone,''), phone) AS primary_phone,
+                COALESCE(alt_phone,'') AS alt_phone, pic_birthday
+         FROM customers
+         WHERE is_active = 1 AND pic_birthday IS NOT NULL AND pic_birthday != ''
+           AND (substr(pic_birthday, 6, 2) = ? OR substr(pic_birthday, 4, 2) = ?)
+         ORDER BY name ASC LIMIT 20",
+    )
+    .bind(&month_mm)
+    .bind(&month_mm)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let birthday_items: Vec<NotificationRow> = bday_rows
+        .into_iter()
+        .map(|r| {
+            let cname: String = r.get("name");
+            let pic: String = r.get("pic_name");
+            let bday: String = r.get("pic_birthday");
+            let phone: String = r.get("primary_phone");
+            let alt: String = r.get("alt_phone");
+            let who = if pic.trim().is_empty() {
+                cname.clone()
+            } else {
+                format!("{} ({cname})", pic.trim())
+            };
+            let wa_msg = format!(
+                "Selamat Ulang Tahun Bapak/Ibu {who}! Semoga senantiasa diberikan kesehatan, keberkahan, dan kesuksesan selalu. Salam hangat dari kami, {}.",
+                company.company_name
+            );
+            NotificationRow {
+                category: "birthday".into(),
+                severity: "info".into(),
+                badge: "ULTAH PIC BULAN INI".into(),
+                title: who,
+                subtitle: format!("Tanggal lahir: {}", selvy_domain::format_ddmmyyyy(&bday)),
+                meta: "Kesempatan menjaga relasi baik dengan PIC customer.".into(),
+                amount_label: String::new(),
+                href: "/customers".into(),
+                action_label: "Lihat Customer".into(),
+                wa_phone: phone,
+                wa_alt_phone: alt,
+                wa_message: wa_msg,
+            }
+        })
+        .collect();
+
+    let overdue_count = overdue_items.len();
+    let approval_count = approval_items.len();
+    let unpaid_count = unpaid_items.len();
+    let payables_count = payable_items.len();
+    let birthday_count = birthday_items.len();
+    let total_count =
+        overdue_count + approval_count + unpaid_count + payables_count + birthday_count;
+
+    let mut all_items: Vec<NotificationRow> = Vec::with_capacity(total_count);
+    all_items.extend(overdue_items.into_iter().map(|(_, row)| row));
+    all_items.extend(approval_items);
+    all_items.extend(unpaid_items.into_iter().map(|(_, row)| row));
+    all_items.extend(payable_items);
+    all_items.extend(birthday_items);
+
+    let items: Vec<NotificationRow> = if active_tab == "all" {
+        all_items
+    } else {
+        all_items
+            .into_iter()
+            .filter(|it| it.category == active_tab)
+            .collect()
+    };
+
+    HtmlTemplate(NotificationsTemplate {
+        active_nav: "notifications",
+        active_tab,
+        user,
+        company,
+        items,
+        total_count,
+        overdue_count,
+        approval_count,
+        unpaid_count,
+        payables_count,
+        birthday_count,
+        overdue_total,
+    })
+    .into_response()
+}
+
+const PWA_ICON_192: &[u8] = include_bytes!("../assets/icon-192.png");
+const PWA_ICON_512: &[u8] = include_bytes!("../assets/icon-512.png");
+
+pub async fn pwa_icon_192() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=604800"),
+        ],
+        PWA_ICON_192,
+    )
+        .into_response()
+}
+
+pub async fn pwa_icon_512() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=604800"),
+        ],
+        PWA_ICON_512,
+    )
+        .into_response()
+}
+
+pub async fn pwa_manifest(State(state): State<AppState>) -> Response {
+    let company_name = SettingsRepo::get_company(&state.pool)
+        .await
+        .map(|c| c.company_name)
+        .unwrap_or_else(|_| "PT. SILEM DELAPAN JAYA".to_string());
+    let manifest = serde_json::json!({
+        "name": format!("{company_name} — Sistem ERP"),
+        "short_name": "Silem ERP",
+        "description": "Aplikasi ERP B2B untuk Penawaran, PO, Surat Jalan, Invoice, Pembelian, dan Piutang.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "background_color": "#f4f6f9",
+        "theme_color": "#0b5ed7",
+        "lang": "id-ID",
+        "icons": [
+            { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+            { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+        ]
+    });
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/manifest+json; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        manifest.to_string(),
+    )
+        .into_response()
+}
+
+pub async fn pwa_sw() -> Response {
+    const SW_JS: &str = r#"const CACHE_NAME = 'silem-erp-v1';
+const STATIC_ASSETS = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (STATIC_ASSETS.includes(url.pathname)) {
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
+    return;
+  }
+  event.respondWith(
+    fetch(req).catch(() =>
+      caches.match(req).then((hit) => hit || new Response(
+        '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><style>body{font-family:sans-serif;padding:28px;text-align:center;color:#0f172a;background:#f4f6f9}.box{max-width:380px;margin:60px auto;background:#fff;padding:24px;border-radius:12px;border:1px solid #e2e8f0}button{margin-top:14px;padding:10px 18px;border-radius:8px;border:none;background:#0b5ed7;color:#fff;font-weight:700;cursor:pointer}</style></head><body><div class="box"><h2>Koneksi Terputus</h2><p>Pastikan internet HP/PC Anda aktif lalu muat ulang halaman.</p><button onclick="location.reload()">Coba Lagi</button></div></body></html>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      ))
+    )
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/notifications';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ('focus' in client) {
+          client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      return clients.openWindow(targetUrl);
+    })
+  );
+});
+"#;
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-cache"),
+            (
+                header::HeaderName::from_static("service-worker-allowed"),
+                "/",
+            ),
+        ],
+        SW_JS,
+    )
+        .into_response()
 }

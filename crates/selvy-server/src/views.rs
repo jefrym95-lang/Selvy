@@ -454,3 +454,35 @@ pub struct PublicQuotationTemplate {
     pub detail: OrderDetail,
     pub doc_date_str: String,
 }
+
+pub struct NotificationRow {
+    pub category: String, // "overdue" | "approval" | "unpaid" | "payables" | "birthday"
+    pub severity: String, // "danger" | "warn" | "info"
+    pub badge: String,
+    pub title: String,
+    pub subtitle: String,
+    pub meta: String,
+    pub amount_label: String,
+    pub href: String,
+    pub action_label: String,
+    pub wa_phone: String,
+    pub wa_alt_phone: String,
+    pub wa_message: String,
+}
+
+#[derive(Template)]
+#[template(path = "notifications.html")]
+pub struct NotificationsTemplate {
+    pub active_nav: &'static str,
+    pub active_tab: String,
+    pub user: User,
+    pub company: CompanySettings,
+    pub items: Vec<NotificationRow>,
+    pub total_count: usize,
+    pub overdue_count: usize,
+    pub approval_count: usize,
+    pub unpaid_count: usize,
+    pub payables_count: usize,
+    pub birthday_count: usize,
+    pub overdue_total: i64,
+}

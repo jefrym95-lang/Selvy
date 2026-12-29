@@ -569,22 +569,41 @@ pub fn generate_delivery_order_pdf(
     );
     y -= 10.0;
 
-    layer.use_text("Hormat Kami / Pengirim,", 9.0, Mm(24.0), Mm(y), &font_bold);
+    layer.use_text("Pengirim / Supir,", 9.0, Mm(24.0), Mm(y), &font_bold);
     layer.use_text("Penerima Barang,", 9.0, Mm(130.0), Mm(y), &font_bold);
     y -= 20.0;
+    let sender = if detail.order.sender_name.trim().is_empty() {
+        "(............................................)".to_string()
+    } else {
+        sanitize_ascii(&detail.order.sender_name)
+    };
     layer.use_text(
-        sanitize_ascii(&company.signatory_name),
+        sender,
         9.5,
         Mm(24.0),
         Mm(y),
-        &font_bold,
+        if detail.order.sender_name.trim().is_empty() {
+            &font_reg
+        } else {
+            &font_bold
+        },
     );
     let receiver = if detail.order.receiver_name.trim().is_empty() {
         "(............................................)".to_string()
     } else {
         sanitize_ascii(&detail.order.receiver_name)
     };
-    layer.use_text(receiver, 9.5, Mm(130.0), Mm(y), &font_reg);
+    layer.use_text(
+        receiver,
+        9.5,
+        Mm(130.0),
+        Mm(y),
+        if detail.order.receiver_name.trim().is_empty() {
+            &font_reg
+        } else {
+            &font_bold
+        },
+    );
 
     y -= 12.0;
     layer.use_text(
@@ -670,7 +689,19 @@ pub fn generate_invoice_pdf(
         );
         y -= 5.0;
     }
-    y -= 4.0;
+    let due_id = selvy_domain::format_ddmmyyyy(&detail.order.due_date_str());
+    layer.use_text(
+        format!(
+            "Jatuh Tempo : {} ({})",
+            sanitize_ascii(&due_id),
+            sanitize_ascii(&detail.order.terms_label())
+        ),
+        9.0,
+        Mm(MARGIN_L),
+        Mm(y),
+        &font_reg,
+    );
+    y -= 9.0;
 
     layer.use_text("Kepada Yth :", 9.5, Mm(MARGIN_L), Mm(y), &font_reg);
     y -= 4.8;

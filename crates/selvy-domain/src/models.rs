@@ -194,6 +194,8 @@ pub struct Customer {
     pub alt_phone: String,
     pub pic_birthday: Option<String>,
     pub birthday_note: String,
+    #[serde(default)]
+    pub payment_terms_days: Option<i32>,
     pub is_active: bool,
     pub created_at: String,
     pub updated_at: String,
@@ -245,6 +247,8 @@ pub struct Order {
     pub do_no: Option<String>,
     pub delivery_date: Option<String>,
     pub delivered_at: Option<String>,
+    #[serde(default)]
+    pub sender_name: String,
     pub receiver_name: String,
     pub delivery_notes: String,
     pub status: OrderStatus,
@@ -260,6 +264,8 @@ pub struct Order {
     pub total_cogs: i64,
     pub total_profit: i64,
     pub notes: String,
+    #[serde(default)]
+    pub payment_terms_days: i32,
     pub item_count: i64,
     pub created_at: String,
     pub updated_at: String,
@@ -276,6 +282,51 @@ impl Order {
         } else {
             self.status.label_id()
         }
+    }
+
+    pub fn terms_label(&self) -> String {
+        if self.payment_terms_days <= 0 {
+            "COD / Tunai".to_string()
+        } else {
+            format!("NET {} Hari", self.payment_terms_days)
+        }
+    }
+
+    pub fn due_date(&self) -> Option<chrono::NaiveDate> {
+        let base_str = self
+            .invoice_date
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.order_date);
+        let base = chrono::NaiveDate::parse_from_str(base_str.trim(), "%Y-%m-%d").ok()?;
+        let days = self.payment_terms_days.max(0) as i64;
+        Some(base + chrono::Duration::days(days))
+    }
+
+    pub fn due_date_str(&self) -> String {
+        self.due_date()
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|| "-".to_string())
+    }
+
+    pub fn days_overdue_on(&self, today: chrono::NaiveDate) -> i64 {
+        if !self.status.has_po()
+            || self.payment_status == PaymentStatus::Paid
+            || self.remaining_amount <= 0
+        {
+            return 0;
+        }
+        self.due_date()
+            .map(|due| (today - due).num_days().max(0))
+            .unwrap_or(0)
+    }
+
+    pub fn days_overdue_today(&self) -> i64 {
+        self.days_overdue_on(chrono::Utc::now().date_naive())
+    }
+
+    pub fn is_overdue_today(&self) -> bool {
+        self.days_overdue_today() > 0
     }
 }
 
@@ -312,6 +363,8 @@ pub struct DeliveryOrder {
     pub do_no: String,
     pub delivery_date: String,
     pub delivered_at: Option<String>,
+    #[serde(default)]
+    pub sender_name: String,
     pub receiver_name: String,
     pub notes: String,
     pub created_by: String,
@@ -346,6 +399,8 @@ pub struct CreatePartialDeliveryItemInput {
 pub struct CreatePartialDeliveryInput {
     pub delivery_date: String,
     pub delivered_at: Option<String>,
+    #[serde(default)]
+    pub sender_name: String,
     pub receiver_name: String,
     pub notes: String,
     pub items: Vec<CreatePartialDeliveryItemInput>,
@@ -472,6 +527,12 @@ pub struct AgingSummaryRow {
     pub days: i64,
     pub bucket: String,
     pub amount: i64,
+    #[serde(default)]
+    pub due_date: String,
+    #[serde(default)]
+    pub terms_days: i32,
+    #[serde(default)]
+    pub days_overdue: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -483,6 +544,8 @@ pub struct DashboardOverview {
     pub prospects: KpiCard,
     pub profit: KpiCard,
     pub total_unpaid_ar: i64,
+    pub overdue_invoice_count: i64,
+    pub overdue_invoice_total: i64,
     pub monthly_performance: Vec<MonthlyPerformance>,
     pub annual_tx_count: i64,
     pub annual_revenue: i64,

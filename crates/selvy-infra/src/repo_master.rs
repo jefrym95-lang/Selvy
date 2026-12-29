@@ -322,7 +322,7 @@ impl CustomerRepo {
             let pat = format!("%{}%", q.trim());
             sqlx::query(
                 "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
-                        pic_birthday, birthday_note, is_active, created_at, updated_at
+                        pic_birthday, birthday_note, payment_terms_days, is_active, created_at, updated_at
                  FROM customers
                  WHERE is_active = 1 AND (name LIKE ? OR code LIKE ? OR pic_name LIKE ? OR city LIKE ?)
                  ORDER BY code ASC",
@@ -336,7 +336,7 @@ impl CustomerRepo {
         } else {
             sqlx::query(
                 "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
-                        pic_birthday, birthday_note, is_active, created_at, updated_at
+                        pic_birthday, birthday_note, payment_terms_days, is_active, created_at, updated_at
                  FROM customers WHERE is_active = 1 ORDER BY code ASC",
             )
             .fetch_all(pool)
@@ -375,7 +375,7 @@ impl CustomerRepo {
     ) -> anyhow::Result<Vec<Customer>> {
         let mut qb = sqlx::QueryBuilder::new(
             "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
-                    pic_birthday, birthday_note, is_active, created_at, updated_at
+                    pic_birthday, birthday_note, payment_terms_days, is_active, created_at, updated_at
              FROM customers
              WHERE is_active = 1",
         );
@@ -405,7 +405,7 @@ impl CustomerRepo {
     pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Customer>> {
         let row = sqlx::query(
             "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
-                    pic_birthday, birthday_note, is_active, created_at, updated_at
+                    pic_birthday, birthday_note, payment_terms_days, is_active, created_at, updated_at
              FROM customers WHERE id = ?",
         )
         .bind(id)
@@ -417,7 +417,7 @@ impl CustomerRepo {
     pub async fn get_by_code(pool: &SqlitePool, code: &str) -> anyhow::Result<Option<Customer>> {
         let row = sqlx::query(
             "SELECT id, code, name, address, district, city, phone, pic_name, pic_phone, alt_phone,
-                    pic_birthday, birthday_note, is_active, created_at, updated_at
+                    pic_birthday, birthday_note, payment_terms_days, is_active, created_at, updated_at
              FROM customers WHERE code = ?",
         )
         .bind(code.trim())
@@ -510,6 +510,20 @@ impl CustomerRepo {
         Ok(())
     }
 
+    pub async fn set_payment_terms(
+        pool: &SqlitePool,
+        id: &str,
+        payment_terms_days: Option<i32>,
+    ) -> anyhow::Result<()> {
+        let clamped = payment_terms_days.map(|d| d.clamp(0, 365));
+        sqlx::query("UPDATE customers SET payment_terms_days = ? WHERE id = ?")
+            .bind(clamped)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn deactivate(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
         let now = Utc::now().to_rfc3339();
         sqlx::query("UPDATE customers SET is_active = 0, updated_at = ? WHERE id = ?")
@@ -535,6 +549,7 @@ fn row_to_customer(r: sqlx::sqlite::SqliteRow) -> Customer {
         alt_phone: r.try_get("alt_phone").unwrap_or_default(),
         pic_birthday: r.get("pic_birthday"),
         birthday_note: r.get("birthday_note"),
+        payment_terms_days: r.try_get("payment_terms_days").ok().flatten(),
         is_active: r.get::<i64, _>("is_active") != 0,
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),

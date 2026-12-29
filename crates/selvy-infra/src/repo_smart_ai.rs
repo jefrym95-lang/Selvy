@@ -359,16 +359,26 @@ impl SmartAiRepo {
                     days,
                     bucket: aging_bucket(days).to_string(),
                     amount: r.get("amount"),
+                    due_date: String::new(),
+                    terms_days: 0,
+                    days_overdue: 0,
                 }
             })
             .collect();
 
-        // 6. Smart Collection Queue (Unpaid AR prioritized by age & amount)
+        // 6. Smart Collection Queue (Unpaid AR prioritized by per-customer payment terms & amount)
+        let default_terms: i32 = sqlx::query_scalar::<_, i32>(
+            "SELECT payment_terms_days FROM company_settings WHERE id = 1",
+        )
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or(14);
         let col_rows = sqlx::query(
             "SELECT o.id, COALESCE(o.invoice_no, o.quotation_no) AS doc_no,
                     c.name AS customer_name,
                     COALESCE(o.invoice_date, o.order_date) AS ref_date,
-                    o.remaining_amount AS amount
+                    o.remaining_amount AS amount,
+                    c.payment_terms_days AS cust_terms
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
              WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
@@ -382,43 +392,57 @@ impl SmartAiRepo {
 
         let mut overdue_30_sum = 0i64;
         let mut overdue_30_cnt = 0usize;
-        let collection_queue: Vec<SmartCollectionItem> = col_rows
+        let mut collection_queue: Vec<SmartCollectionItem> = col_rows
             .into_iter()
             .map(|r| {
                 let ref_date: String = r.get("ref_date");
                 let amount: i64 = r.get("amount");
-                let days = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d")
-                    .map(|d| (today - d).num_days().max(0))
+                let terms_days = r
+                    .try_get::<Option<i32>, _>("cust_terms")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(default_terms)
+                    .max(0);
+                let days_late = NaiveDate::parse_from_str(&ref_date, "%Y-%m-%d")
+                    .map(|d| {
+                        let due = d + chrono::Duration::days(terms_days as i64);
+                        (today - due).num_days().max(0)
+                    })
                     .unwrap_or(0);
-                if days > 30 {
+                if days_late > 0 {
                     overdue_30_sum += amount;
                     overdue_30_cnt += 1;
                 }
-                let (risk_level, recommendation) = if days > 60 {
+                let (risk_level, recommendation) = if days_late > 14 {
                     (
                         "KRITIS",
-                        "Eskalasi penagihan langsung ke manajemen/PIC & tahan kredit PO baru sampai lunas.",
+                        "Lewat jatuh tempo >14 hari — eskalasi penagihan ke PIC/manajemen & tahan kredit PO baru.",
                     )
-                } else if days > 30 {
+                } else if days_late > 0 {
                     (
                         "WASPADA",
-                        "Kirim pengingat invoice ulang + lampiran surat jalan via WhatsApp/Email.",
+                        "Sudah melewati jatuh tempo customer — segera kirim pengingat invoice via WhatsApp.",
                     )
                 } else {
-                    ("NORMAL", "Pantau sesuai jatuh tempo pembayaran.")
+                    ("NORMAL", "Belum jatuh tempo — pantau sesuai termin customer.")
                 };
                 SmartCollectionItem {
                     order_id: r.get("id"),
                     doc_no: r.get("doc_no"),
                     customer_name: r.get("customer_name"),
                     ref_date,
-                    days_overdue: days,
+                    days_overdue: days_late,
                     remaining_amount: amount,
                     risk_level: risk_level.to_string(),
                     recommendation: recommendation.to_string(),
                 }
             })
             .collect();
+        collection_queue.sort_by(|a, b| {
+            b.days_overdue
+                .cmp(&a.days_overdue)
+                .then_with(|| b.remaining_amount.cmp(&a.remaining_amount))
+        });
 
         // 7. Compute Business Health Score (0-100)
         let s_conv = (conversion_rate_pct / 75.0).min(1.0) * 25.0;

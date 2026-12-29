@@ -3,6 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b49b6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Silem ERP">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <title>{% block title %}{{ company.company_name }}{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -735,16 +742,10 @@
 
     <span class="hdr-btn hide-sm" id="hdrTodayDate" style="cursor:default;background:rgba(255,255,255,0.08);">--/--/----</span>
 
-    <div style="position:relative;">
-      <button type="button" class="hdr-btn hdr-icon-btn" onclick="toggleHdrPop('notifPop', event)" title="Notifikasi Bisnis">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-        <span class="hdr-badge" id="hdrNotifBadge" style="display:none;">0</span>
-      </button>
-      <div class="hdr-popover" id="notifPop" style="width:300px;">
-        <div style="font-size:12px;font-weight:700;padding:4px 8px;border-bottom:1px solid var(--border);margin-bottom:6px;">Notifikasi Penting</div>
-        <div id="hdrNotifBody" style="font-size:12.5px;color:var(--text-secondary);">Memuat ringkasan...</div>
-      </div>
-    </div>
+    <a href="/notifications" class="hdr-btn hdr-icon-btn" title="Pusat Notifikasi &amp; Jatuh Tempo" aria-label="Pusat Notifikasi">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span class="hdr-badge" id="hdrNotifBadge" style="display:none;">0</span>
+    </a>
 
     <div style="position:relative;">
       <button type="button" class="hdr-btn" onclick="toggleHdrPop('profilePop', event)">
@@ -761,6 +762,7 @@
         <a class="hdr-pop-item" href="/settings?tab=users">Ganti Password &amp; Akun</a>
         <a class="hdr-pop-item" href="/settings">Pengaturan Global</a>
         {% endif %}
+        <a class="hdr-pop-item" href="/notifications">Pusat Notifikasi</a>
         <a class="hdr-pop-item" href="/docs">Dokumentasi &amp; Video Tutorial</a>
         <form method="post" action="/logout" style="margin-top:4px;border-top:1px solid var(--border);padding-top:6px;">
           <button type="submit" class="hdr-pop-item" style="width:100%;border:none;background:transparent;cursor:pointer;color:var(--danger);font-weight:600;">Keluar (Logout)</button>
@@ -782,6 +784,17 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         <span class="nav-label">Dashboard</span>
       </a>
+
+      <a href="/notifications" class="nav-link {% if active_nav == "notifications" %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="nav-label">Notifikasi</span>
+        <span id="sbNotifBadge" class="badge b-unpaid" style="display:none;font-size:10.5px;padding:1px 7px;">0</span>
+      </a>
+
+      <button type="button" id="pwaInstallSbBtn" class="nav-link" style="display:none;color:var(--primary);font-weight:700;" onclick="triggerPwaInstall()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span class="nav-label">Install Aplikasi (PWA)</span>
+      </button>
 
       <a href="/smart-ai" class="nav-link {% if active_nav == "smart_ai" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
@@ -1186,13 +1199,60 @@ function dismissGuide() {
     const now = new Date();
     dEl.textContent = String(now.getDate()).padStart(2,'0') + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + now.getFullYear();
   }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  }
+  window._deferredPwaPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window._deferredPwaPrompt = e;
+    const sbBtn = document.getElementById('pwaInstallSbBtn');
+    const pgBtn = document.getElementById('pwaInstallPageBtn');
+    if (sbBtn) sbBtn.style.display = '';
+    if (pgBtn) pgBtn.style.display = '';
+  });
+  window.triggerPwaInstall = async function() {
+    if (!window._deferredPwaPrompt) return;
+    window._deferredPwaPrompt.prompt();
+    try { await window._deferredPwaPrompt.userChoice; } catch (e) {}
+    window._deferredPwaPrompt = null;
+    const sbBtn = document.getElementById('pwaInstallSbBtn');
+    const pgBtn = document.getElementById('pwaInstallPageBtn');
+    if (sbBtn) sbBtn.style.display = 'none';
+    if (pgBtn) pgBtn.style.display = 'none';
+  };
   fetch('/api/v1/header/notifications').then(r => r.ok ? r.json() : null).then(data => {
     if (!data) return;
     const badge = document.getElementById('hdrNotifBadge');
-    const body = document.getElementById('hdrNotifBody');
-    if (badge && data.total > 0) { badge.textContent = data.total; badge.style.display = 'inline-flex'; }
-    if (body) {
-      body.innerHTML = (data.items || []).map(it => `<a class="hdr-pop-item" href="${it.url}">${it.label}</a>`).join('') || '<div class="muted" style="padding:8px;">Tidak ada notifikasi mendesak.</div>';
+    const sbBadge = document.getElementById('sbNotifBadge');
+    if (badge && data.total > 0) {
+      badge.textContent = data.total;
+      badge.style.display = 'inline-flex';
+      if (data.overdue_count > 0) {
+        badge.style.background = '#dc2626';
+        badge.style.color = '#ffffff';
+      }
+    }
+    if (sbBadge && data.total > 0) {
+      sbBadge.textContent = data.overdue_count > 0 ? (data.overdue_count + ' telat') : data.total;
+      sbBadge.style.display = 'inline-flex';
+    }
+    if (data.overdue_count > 0 && 'Notification' in window && Notification.permission === 'granted') {
+      const todayKey = 'silem_overdue_notified_' + new Date().toISOString().slice(0, 10) + '_' + data.overdue_count;
+      try {
+        if (!localStorage.getItem(todayKey)) {
+          localStorage.setItem(todayKey, '1');
+          const title = '⚠ ' + data.overdue_count + ' Invoice Terlambat Bayar';
+          const body = 'Ada tagihan melewati jatuh tempo customer. Ketuk untuk membuka Pusat Notifikasi.';
+          if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+            navigator.serviceWorker.ready.then(reg => reg.showNotification(title, {
+              body, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: '/notifications?tab=overdue' }
+            })).catch(() => {});
+          } else {
+            new Notification(title, { body, icon: '/icon-192.png' });
+          }
+        }
+      } catch (e) {}
     }
   }).catch(() => {});
 })();

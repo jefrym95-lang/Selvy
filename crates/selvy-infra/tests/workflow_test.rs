@@ -127,6 +127,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
         &detail.order.id,
         Some("2026-01-19"),
         Some("2026-01-20"),
+        "Pak Supir Hendra",
         "Bapak Excel",
         "Diterima lengkap",
         None,
@@ -135,6 +136,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     .await
     .unwrap();
     assert_eq!(detail.order.status, OrderStatus::Delivered);
+    assert_eq!(detail.order.sender_name, "Pak Supir Hendra");
 
     // 7. Record DP payment -> PARTIAL, then Pelunasan -> PAID
     let detail = OrderRepo::record_payment(
@@ -1041,6 +1043,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
         selvy_domain::CreatePartialDeliveryInput {
             delivery_date: "2026-12-28".into(),
             delivered_at: Some("2026-12-28".into()),
+            sender_name: "Supir Agung".into(),
             receiver_name: "Budi Gudang".into(),
             notes: "Tahap 1".into(),
             items: vec![selvy_domain::CreatePartialDeliveryItemInput {
@@ -1055,6 +1058,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     .await
     .unwrap();
     assert_eq!(batch1.delivery.do_no, "DO-2612-001");
+    assert_eq!(batch1.delivery.sender_name, "Supir Agung");
 
     let mid = OrderRepo::get_detail(&pool, &po.order.id)
         .await
@@ -1072,6 +1076,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
         selvy_domain::CreatePartialDeliveryInput {
             delivery_date: "2026-12-29".into(),
             delivered_at: None,
+            sender_name: "".into(),
             receiver_name: "".into(),
             notes: "".into(),
             items: vec![selvy_domain::CreatePartialDeliveryItemInput {
@@ -1093,6 +1098,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
         selvy_domain::CreatePartialDeliveryInput {
             delivery_date: "2026-12-29".into(),
             delivered_at: None,
+            sender_name: "Supir Rizal".into(),
             receiver_name: "".into(),
             notes: "Tahap 2 pelunasan barang".into(),
             items: vec![selvy_domain::CreatePartialDeliveryItemInput {
@@ -1107,6 +1113,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     .await
     .unwrap();
     assert_eq!(batch2.delivery.do_no, "DO-2612-002");
+    assert_eq!(batch2.delivery.sender_name, "Supir Rizal");
 
     OrderRepo::confirm_partial_delivery(
         &pool,
@@ -1120,11 +1127,27 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     .await
     .unwrap();
 
+    // Per-customer payment terms (NET 7 Hari) -> verify due date & overdue detection
+    CustomerRepo::set_payment_terms(&pool, &cust.id, Some(7))
+        .await
+        .unwrap();
+    let cust_reloaded = CustomerRepo::get_by_id(&pool, &cust.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cust_reloaded.payment_terms_days, Some(7));
+
     let final_det = OrderRepo::get_detail(&pool, &po.order.id)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(final_det.order.status, OrderStatus::Delivered);
+    assert_eq!(final_det.order.payment_terms_days, 7);
+    assert_eq!(final_det.order.terms_label(), "NET 7 Hari");
+    // Invoice date is 2026-12-28 + 7 days = 2027-01-04
+    assert_eq!(final_det.order.due_date_str(), "2027-01-04");
+    let check_late = chrono::NaiveDate::from_ymd_opt(2027, 1, 9).unwrap();
+    assert_eq!(final_det.order.days_overdue_on(check_late), 5);
     assert_eq!(final_det.deliveries.len(), 2);
     assert_eq!(
         final_det.order.do_no.as_deref(),

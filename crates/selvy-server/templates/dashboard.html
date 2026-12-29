@@ -52,6 +52,16 @@
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
+{% if overview.overdue_invoice_count > 0 %}
+<div class="card" style="padding:14px 16px;margin-bottom:16px;background:#fef2f2;border:1px solid #fecaca;border-left:4px solid var(--danger);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+  <div style="min-width:0;flex:1 1 220px;">
+    <strong style="color:#991b1b;font-size:13.5px;">⚠ {{ overview.overdue_invoice_count }} Invoice Terlambat Bayar (Lewat Jatuh Tempo Customer)</strong>
+    <div style="font-size:12.5px;color:#7f1d1d;margin-top:2px;">Total tunggakan terlambat: <strong>{{ overview.overdue_invoice_total|idr }}</strong>. Segera lakukan penagihan atau cek rincian jatuh tempo di Pusat Notifikasi.</div>
+  </div>
+  <a href="/notifications?tab=overdue" class="btn btn-danger btn-sm">Lihat Notifikasi Terlambat</a>
+</div>
+{% endif %}
+
 {% if company.enable_quick_guide %}
 <div class="guide-box" id="quickGuideBox">
   <div class="guide-head">
@@ -300,13 +310,20 @@
     <h2>Piutang Belum Lunas (Aging AR)</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Invoice</th><th>Customer</th><th>Umur</th><th class="num">Sisa</th></tr></thead>
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Jatuh Tempo</th><th class="num">Sisa</th></tr></thead>
         <tbody>
           {% for r in overview.overdue_receivables %}
           <tr>
-            <td class="mono"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
+            <td class="mono" style="white-space:nowrap;"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
             <td>{{ r.customer_name }}</td>
-            <td><span class="badge b-unpaid">{{ r.days }} hr ({{ r.bucket }})</span></td>
+            <td style="white-space:nowrap;">
+              {% if r.days_overdue > 0 %}
+                <span class="badge b-unpaid">Telat {{ r.days_overdue }} hr</span>
+              {% else %}
+                <span class="badge b-po">NET {{ r.terms_days }} hr</span>
+              {% endif %}
+              <div class="muted" style="font-size:11px;margin-top:2px;">{{ r.due_date|date_id }}</div>
+            </td>
             <td class="num"><strong>{{ r.amount|idr }}</strong></td>
           </tr>
           {% endfor %}

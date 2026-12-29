@@ -191,7 +191,8 @@
               {% when None %}
             {% endmatch %}
             <div class="meta-row"><span class="meta-lbl">No. PO</span><span class="mono meta-val">: {{ detail.order.po_number }}</span></div>
-            <div class="meta-row"><span class="meta-lbl">Termin</span><span class="meta-val">: NET {{ company.payment_terms_days }} Hari</span></div>
+            <div class="meta-row"><span class="meta-lbl">Termin</span><span class="meta-val">: {{ detail.order.terms_label() }}</span></div>
+            <div class="meta-row"><span class="meta-lbl">Jatuh Tempo</span><span class="mono meta-val">: {{ detail.order.due_date_str()|date_id }}</span></div>
           {% endif %}
         </div>
       </div>
@@ -284,24 +285,31 @@
 
       {% if company.print_show_signatory %}
       <div class="signs">
-        <div class="sign-box">
-          <div>{% if doc_kind == "DELIVERY" %}Hormat Kami / Pengirim,{% else %}Hormat kami,{% endif %}</div>
-          <div class="sign-space"></div>
-          <div><strong>{{ company.signatory_name }}</strong></div>
-          <div style="font-size:11px;color:#64748b;">{{ company.signatory_title }} • {{ company.company_name }}</div>
-        </div>
         {% if doc_kind == "DELIVERY" %}
+        <div class="sign-box">
+          <div>Pengirim / Supir,</div>
+          <div class="sign-space"></div>
+          <div>{% if detail.order.sender_name.is_empty() %}(................................................){% else %}<strong>{{ detail.order.sender_name }}</strong>{% endif %}</div>
+          <div style="font-size:11px;color:#000000;">{{ company.company_name }}</div>
+        </div>
         <div class="sign-box">
           <div>Penerima Barang,</div>
           <div class="sign-space"></div>
           <div>{% if detail.order.receiver_name.is_empty() %}(................................................){% else %}<strong>{{ detail.order.receiver_name }}</strong>{% endif %}</div>
+        </div>
+        {% else %}
+        <div class="sign-box">
+          <div>Hormat kami,</div>
+          <div class="sign-space"></div>
+          <div><strong>{{ company.signatory_name }}</strong></div>
+          <div style="font-size:11px;color:#000000;">{{ company.signatory_title }} • {{ company.company_name }}</div>
         </div>
         {% endif %}
       </div>
       {% endif %}
 
       {% if doc_kind == "DELIVERY" %}
-      <div style="margin-top:18px;font-size:11px;color:#64748b;border-top:1px dashed #cbd5e1;padding-top:8px;">
+      <div style="margin-top:18px;font-size:11px;color:#000000;border-top:1px dashed #000000;padding-top:8px;">
         Nb: Mohon tanda terima dokumen ini dapat di-emailkan kembali ke <strong>{{ company.email }}</strong> setelah berkas diterima.
       </div>
       {% endif %}

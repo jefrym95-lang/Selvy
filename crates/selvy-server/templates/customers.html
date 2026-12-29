@@ -71,6 +71,7 @@
           <th>Kota &amp; Alamat</th>
           <th>PIC</th>
           <th>Telepon / WA</th>
+          <th>Jatuh Tempo</th>
           <th>Ultah PIC</th>
         </tr>
       </thead>
@@ -93,6 +94,7 @@
                   data-pic-phone="{{ c.pic_phone }}"
                   data-alt-phone="{{ c.alt_phone }}"
                   data-pic-birthday="{{ c.pic_birthday.as_deref().unwrap_or("") }}"
+                  data-payment-terms="{% match c.payment_terms_days %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}"
                   onclick="editCustomer(this)">Edit Customer</button>
                 <button type="button" onclick="sendBulkRecap('{{ c.id }}', false)">Kirim WA Rekap Semua</button>
                 <button type="button" onclick="sendBulkRecap('{{ c.id }}', true)">Kirim WA Tagihan</button>
@@ -111,6 +113,16 @@
           <td>
             <div>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</div>
             {% if !c.alt_phone.is_empty() %}<div class="muted" style="font-size:11px;">Cadangan: {{ c.alt_phone }}</div>{% endif %}
+          </td>
+          <td style="white-space:nowrap;">
+            {% match c.payment_terms_days %}
+              {% when Some with (0) %}
+                <span class="badge b-po">COD / Tunai</span>
+              {% when Some with (d) %}
+                <span class="badge b-sent">NET {{ d }} Hari</span>
+              {% when None %}
+                <span class="muted" style="font-size:12px;">Default (NET {{ company.payment_terms_days }} Hr)</span>
+            {% endmatch %}
           </td>
           <td style="white-space:nowrap;">{{ c.pic_birthday.as_deref().unwrap_or("-")|date_id }}</td>
         </tr>
@@ -210,6 +222,13 @@
         <div><label>No WA Cadangan</label><input type="text" name="alt_phone" id="custAltPhone"></div>
         <div><label>Tgl Ulang Tahun PIC</label><input type="date" name="pic_birthday" id="custPicBirthday"></div>
       </div>
+      <div class="form-row">
+        <div>
+          <label>Jatuh Tempo Pembayaran (Hari / NET)</label>
+          <input type="number" min="0" max="365" name="payment_terms_days" id="custPaymentTerms" placeholder="Kosong = default (NET {{ company.payment_terms_days }} hr), 0 = COD">
+          <div class="helper">Jika lewat dari batas hari ini, sistem otomatis mengirim notifikasi keterlambatan.</div>
+        </div>
+      </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-secondary" onclick="closeCustModal()">Batal</button>
         <button type="submit" class="btn" id="custSubmitBtn">Simpan Customer</button>
@@ -222,6 +241,7 @@
 function openNewCustModal() {
   document.getElementById('custForm').reset();
   document.getElementById('custId').value = '';
+  document.getElementById('custPaymentTerms').value = '';
   document.getElementById('custModalTitle').textContent = 'Tambah Customer Baru';
   document.getElementById('custSubmitBtn').textContent = 'Simpan Customer';
   document.getElementById('custModal').classList.add('open');
@@ -237,6 +257,7 @@ function editCustomer(btn) {
   document.getElementById('custPicPhone').value = btn.dataset.picPhone || '';
   document.getElementById('custAltPhone').value = btn.dataset.altPhone || '';
   document.getElementById('custPicBirthday').value = btn.dataset.picBirthday || '';
+  document.getElementById('custPaymentTerms').value = btn.dataset.paymentTerms || '';
   document.getElementById('custModalTitle').textContent = 'Edit Customer: ' + (btn.dataset.name || '');
   document.getElementById('custSubmitBtn').textContent = 'Update Customer';
   document.getElementById('custModal').classList.add('open');

@@ -41,6 +41,7 @@
       <div class="form-row">
         <div><label>Tanggal Kirim</label><input type="date" name="delivery_date" id="pullDoDate" value="{{ today }}"></div>
         <div><label>Tanggal Diterima</label><input type="date" name="delivered_at" id="pullDoDelivered"></div>
+        <div><label>Pengirim / Supir</label><input type="text" name="sender_name" id="pullDoSender" placeholder="Nama pengirim / supir"></div>
         <div><label>Nama Penerima</label><input type="text" name="receiver_name" id="pullDoReceiver" placeholder="Nama penerima di lokasi"></div>
       </div>
       <div style="margin-bottom:10px;"><label>Catatan Pengiriman</label><input type="text" name="delivery_notes" id="pullDoNotes"></div>
@@ -235,6 +236,9 @@
             <span class="badge {% if o.payment_status.as_str() == "PAID" %}b-paid{% else if o.payment_status.as_str() == "PARTIAL" %}b-partial{% else %}b-unpaid{% endif %}">
               {{ o.payment_status.label_id() }}
             </span>
+            {% if o.is_overdue_today() %}
+            <div style="margin-top:4px;"><span class="badge b-unpaid" style="font-size:10px;">⚠ Telat {{ o.days_overdue_today() }} hr</span></div>
+            {% endif %}
           </td>
           <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
           <td class="num" style="{% if o.remaining_amount > 0 && o.status.has_po() %}color:var(--danger);font-weight:600;{% endif %}">{{ o.remaining_amount|idr }}</td>
@@ -266,6 +270,8 @@ async function pullOrderForPanel(id, kind) {
     document.getElementById('pullDoForm').action = '/orders/' + o.id + '/delivery';
     document.getElementById('pullDoDate').value = o.delivery_date || '{{ today }}';
     document.getElementById('pullDoDelivered').value = o.delivered_at || '';
+    const ps = document.getElementById('pullDoSender');
+    if (ps) ps.value = o.sender_name || '';
     document.getElementById('pullDoReceiver').value = o.receiver_name || '';
     document.getElementById('pullDoNotes').value = o.delivery_notes || '';
     document.getElementById('pullDoPrintBtn').href = '/orders/' + o.id + '/print/delivery';

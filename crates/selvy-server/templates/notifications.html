@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Pusat Notifikasi &amp; Pengingat Jatuh Tempo — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Pusat Notifikasi &amp; Pengingat</h1>
+    <div class="subtitle">Pantau invoice terlambat bayar sesuai jatuh tempo masing-masing customer, persetujuan penawaran, piutang, hutang supplier, dan ulang tahun PIC.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <button type="button" class="btn btn-accent btn-sm" id="enableDeviceNotifBtn" onclick="enableDeviceNotifications()">🔔 Aktifkan Notifikasi HP / Browser</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="pwaInstallPageBtn" style="display:none;" onclick="triggerPwaInstall()">📲 Install Aplikasi (PWA)</button>
+  </div>
+</div>
+
+<div id="notifDeviceStatus" style="display:none;margin-bottom:14px;padding:10px 14px;border-radius:10px;font-size:12.5px;border:1px solid var(--border);background:var(--surface);"></div>
+
+<div class="grid grid-4" style="margin-bottom:16px;">
+  <div class="kpi-card" style="border-left:4px solid var(--danger);">
+    <div class="kpi-label">Terlambat Bayar (Overdue)</div>
+    <div class="kpi-val" style="color:var(--danger);">{{ overdue_count }}</div>
+    <div class="kpi-sub">Total: <strong>{{ overdue_total|idr }}</strong></div>
+  </div>
+  <div class="kpi-card" style="border-left:4px solid var(--warn);">
+    <div class="kpi-label">Menunggu ACC Owner</div>
+    <div class="kpi-val" style="color:var(--warn);">{{ approval_count }}</div>
+    <div class="kpi-sub">Penawaran perlu persetujuan</div>
+  </div>
+  <div class="kpi-card" style="border-left:4px solid var(--primary);">
+    <div class="kpi-label">Piutang Berjalan</div>
+    <div class="kpi-val">{{ unpaid_count }}</div>
+    <div class="kpi-sub">Invoice belum lunas (belum telat)</div>
+  </div>
+  <div class="kpi-card" style="border-left:4px solid var(--ok);">
+    <div class="kpi-label">Hutang Supplier / Ultah PIC</div>
+    <div class="kpi-val">{{ payables_count }} / {{ birthday_count }}</div>
+    <div class="kpi-sub">Tagihan supplier &amp; pengingat CRM</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="tabs" style="margin-bottom:14px;">
+    <a href="/notifications?tab=all" class="tab {% if active_tab == "all" %}active{% endif %}">Semua ({{ total_count }})</a>
+    <a href="/notifications?tab=overdue" class="tab {% if active_tab == "overdue" %}active{% endif %}" style="{% if overdue_count > 0 && active_tab != "overdue" %}color:var(--danger);font-weight:700;{% endif %}">Terlambat Bayar ({{ overdue_count }})</a>
+    <a href="/notifications?tab=approval" class="tab {% if active_tab == "approval" %}active{% endif %}">Menunggu ACC ({{ approval_count }})</a>
+    <a href="/notifications?tab=unpaid" class="tab {% if active_tab == "unpaid" %}active{% endif %}">Piutang Berjalan ({{ unpaid_count }})</a>
+    <a href="/notifications?tab=payables" class="tab {% if active_tab == "payables" %}active{% endif %}">Hutang Supplier ({{ payables_count }})</a>
+    <a href="/notifications?tab=birthday" class="tab {% if active_tab == "birthday" %}active{% endif %}">Ultah PIC ({{ birthday_count }})</a>
+  </div>
+
+  {% if items.is_empty() %}
+    <div style="text-align:center;padding:34px 16px;color:var(--muted);">
+      <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Tidak ada notifikasi pada kategori ini</div>
+      <div style="font-size:12.5px;">Semua tagihan dan persetujuan pada filter ini dalam kondisi aman.</div>
+    </div>
+  {% else %}
+    <div style="display:grid;gap:10px;">
+      {% for it in items %}
+      <div style="padding:12px 14px;border:1px solid var(--border);border-left:4px solid {% if it.severity == "danger" %}var(--danger){% else if it.severity == "warn" %}var(--warn){% else %}var(--primary){% endif %};border-radius:10px;background:var(--surface);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div style="min-width:0;flex:1 1 240px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+            <span class="badge {% if it.severity == "danger" %}b-unpaid{% else if it.severity == "warn" %}b-po{% else %}b-sent{% endif %}">{{ it.badge }}</span>
+            <strong style="font-size:13.5px;color:var(--text);">{{ it.title }}</strong>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);">{{ it.subtitle }}</div>
+          {% if !it.meta.is_empty() %}
+          <div class="muted" style="font-size:11.5px;margin-top:4px;">{{ it.meta }}</div>
+          {% endif %}
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;">
+          {% if !it.amount_label.is_empty() %}
+          <strong style="font-size:14px;color:{% if it.severity == "danger" %}var(--danger){% else %}var(--text);{% endif %};white-space:nowrap;">{{ it.amount_label }}</strong>
+          {% endif %}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            {% if !it.wa_message.is_empty() %}
+            <button type="button" class="btn-doc btn-doc-wa"
+              data-phone="{{ it.wa_phone }}"
+              data-alt="{{ it.wa_alt_phone }}"
+              data-msg="{{ it.wa_message }}"
+              data-title="Kirim Pengingat WA — {{ it.title }}"
+              onclick="openWaComposer(this.dataset.phone, this.dataset.alt, this.dataset.msg, this.dataset.title)">WA</button>
+            {% endif %}
+            <a href="{{ it.href }}" class="btn btn-secondary btn-sm" style="min-height:30px;padding:4px 10px;">{{ it.action_label }}</a>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>
+
+<script>
+(function() {
+  const box = document.getElementById('notifDeviceStatus');
+  const btn = document.getElementById('enableDeviceNotifBtn');
+  function renderStatus() {
+    if (!('Notification' in window)) {
+      if (btn) btn.style.display = 'none';
+      if (box) { box.style.display = 'block'; box.textContent = 'Browser ini belum mendukung notifikasi perangkat. Gunakan Chrome/Edge/Safari PWA untuk menerima notifikasi langsung di HP.'; }
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      if (btn) { btn.textContent = '✓ Notifikasi Perangkat Aktif (Kirim Tes)'; btn.classList.remove('btn-accent'); btn.classList.add('btn-secondary'); }
+      if (box) { box.style.display = 'block'; box.innerHTML = '<strong>✓ Notifikasi HP / Browser Aktif.</strong> Sistem otomatis memberi tahu Anda saat ada invoice yang melewati jatuh tempo pembayaran customer.'; }
+    } else if (Notification.permission === 'denied') {
+      if (box) { box.style.display = 'block'; box.innerHTML = '<strong style="color:var(--danger);">Notifikasi diblokir di pengaturan browser.</strong> Izinkan notifikasi untuk situs ini melalui pengaturan browser HP Anda.'; }
+    }
+  }
+  window.enableDeviceNotifications = async function() {
+    if (!('Notification' in window)) return;
+    let perm = Notification.permission;
+    if (perm !== 'granted') {
+      perm = await Notification.requestPermission();
+    }
+    renderStatus();
+    if (perm === 'granted') {
+      const title = '{{ company.company_name }} — Notifikasi Aktif';
+      const body = {% if overdue_count > 0 %}'Terdapat {{ overdue_count }} invoice terlambat bayar (total {{ overdue_total|idr }}). Ketuk untuk melihat detail.'{% else %}'Pengingat jatuh tempo pembayaran & persetujuan order sudah aktif di perangkat ini.'{% endif %};
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        const reg = await navigator.serviceWorker.ready;
+        reg.showNotification(title, { body, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: '/notifications?tab=overdue' } });
+      } else {
+        new Notification(title, { body, icon: '/icon-192.png' });
+      }
+    }
+  };
+  renderStatus();
+  if (window._deferredPwaPrompt) {
+    const pb = document.getElementById('pwaInstallPageBtn');
+    if (pb) pb.style.display = '';
+  }
+})();
+</script>
+{% endblock %}

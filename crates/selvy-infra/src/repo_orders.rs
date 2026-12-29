@@ -839,6 +839,7 @@ impl OrderRepo {
         order_id: &str,
         delivery_date: Option<&str>,
         delivered_at: Option<&str>,
+        sender_name: &str,
         receiver_name: &str,
         delivery_notes: &str,
         actor_id: Option<&str>,
@@ -865,6 +866,7 @@ impl OrderRepo {
                 status = ?,
                 delivery_date = COALESCE(?, delivery_date),
                 delivered_at = COALESCE(?, delivered_at),
+                sender_name = ?,
                 receiver_name = ?,
                 delivery_notes = ?,
                 updated_at = ?
@@ -873,6 +875,7 @@ impl OrderRepo {
         .bind(new_status.as_str())
         .bind(delivery_date.map(|s| s.trim()).filter(|s| !s.is_empty()))
         .bind(delivered_at.map(|s| s.trim()).filter(|s| !s.is_empty()))
+        .bind(sender_name.trim())
         .bind(receiver_name.trim())
         .bind(delivery_notes.trim())
         .bind(&now)
@@ -891,6 +894,7 @@ impl OrderRepo {
                 "status": new_status.as_str(),
                 "delivery_date": delivery_date,
                 "delivered_at": delivered_at,
+                "sender_name": sender_name.trim(),
                 "receiver_name": receiver_name.trim(),
             }),
         )
@@ -1100,10 +1104,11 @@ impl OrderRepo {
                     o.approval_status, o.approved_by, o.approved_at, o.approval_notes, o.public_token,
                     o.po_number, o.po_received_at,
                     o.invoice_no, o.invoice_date, o.do_no, o.delivery_date, o.delivered_at,
-                    o.receiver_name, o.delivery_notes, o.status, o.payment_status,
+                    o.sender_name, o.receiver_name, o.delivery_notes, o.status, o.payment_status,
                     o.subtotal_amount, o.tax_rate_bps, o.tax_amount, o.grand_total,
                     o.dp_percent_bps, o.dp_amount, o.paid_amount, o.remaining_amount,
                     o.total_cogs, o.total_profit, o.notes, o.created_at, o.updated_at,
+                    COALESCE(c.payment_terms_days, (SELECT payment_terms_days FROM company_settings WHERE id = 1), 14) AS payment_terms_days,
                     (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
@@ -1231,10 +1236,11 @@ impl OrderRepo {
                     o.approval_status, o.approved_by, o.approved_at, o.approval_notes, o.public_token,
                     o.po_number, o.po_received_at,
                     o.invoice_no, o.invoice_date, o.do_no, o.delivery_date, o.delivered_at,
-                    o.receiver_name, o.delivery_notes, o.status, o.payment_status,
+                    o.sender_name, o.receiver_name, o.delivery_notes, o.status, o.payment_status,
                     o.subtotal_amount, o.tax_rate_bps, o.tax_amount, o.grand_total,
                     o.dp_percent_bps, o.dp_amount, o.paid_amount, o.remaining_amount,
                     o.total_cogs, o.total_profit, o.notes, o.created_at, o.updated_at,
+                    COALESCE(c.payment_terms_days, (SELECT payment_terms_days FROM company_settings WHERE id = 1), 14) AS payment_terms_days,
                     (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
@@ -1262,7 +1268,7 @@ impl OrderRepo {
         // Load partial deliveries (Surat Jalan Parsial)
         let deliv_rows = sqlx::query(
             "SELECT id, order_id, batch_no, do_no, delivery_date, delivered_at,
-                    receiver_name, notes, created_by, created_at
+                    sender_name, receiver_name, notes, created_by, created_at
              FROM delivery_orders
              WHERE order_id = ?
              ORDER BY batch_no ASC, created_at ASC",
@@ -1310,6 +1316,7 @@ impl OrderRepo {
                     do_no: dr.get("do_no"),
                     delivery_date: dr.get("delivery_date"),
                     delivered_at: dr.get("delivered_at"),
+                    sender_name: dr.try_get("sender_name").unwrap_or_default(),
                     receiver_name: dr.get("receiver_name"),
                     notes: dr.get("notes"),
                     created_by: dr.get("created_by"),
@@ -1474,8 +1481,8 @@ impl OrderRepo {
         sqlx::query(
             "INSERT INTO delivery_orders (
                 id, order_id, batch_no, do_no, delivery_date, delivered_at,
-                receiver_name, notes, created_by, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sender_name, receiver_name, notes, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&deliv_id)
         .bind(order_id)
@@ -1483,6 +1490,7 @@ impl OrderRepo {
         .bind(&batch_do_no)
         .bind(input.delivery_date.trim())
         .bind(&delivered_at)
+        .bind(input.sender_name.trim())
         .bind(input.receiver_name.trim())
         .bind(input.notes.trim())
         .bind(actor_name)
@@ -1552,6 +1560,7 @@ impl OrderRepo {
                 do_no = ?,
                 delivery_date = COALESCE(NULLIF(?, ''), delivery_date),
                 delivered_at = CASE WHEN ? THEN COALESCE(?, delivered_at) ELSE delivered_at END,
+                sender_name = CASE WHEN ? != '' THEN ? ELSE sender_name END,
                 receiver_name = CASE WHEN ? != '' THEN ? ELSE receiver_name END,
                 updated_at = ?
              WHERE id = ?",
@@ -1561,6 +1570,8 @@ impl OrderRepo {
         .bind(input.delivery_date.trim())
         .bind(all_shipped && delivered_at.is_some())
         .bind(&delivered_at)
+        .bind(input.sender_name.trim())
+        .bind(input.sender_name.trim())
         .bind(input.receiver_name.trim())
         .bind(input.receiver_name.trim())
         .bind(&now)
@@ -1581,6 +1592,7 @@ impl OrderRepo {
                 "delivery_id": deliv_id,
                 "do_no": batch_do_no,
                 "batch_no": next_batch,
+                "sender_name": input.sender_name.trim(),
                 "items_count": created_items.len(),
                 "all_shipped": all_shipped,
             }),
@@ -1595,6 +1607,7 @@ impl OrderRepo {
                 do_no: batch_do_no,
                 delivery_date: input.delivery_date.trim().to_string(),
                 delivered_at,
+                sender_name: input.sender_name.trim().to_string(),
                 receiver_name: input.receiver_name.trim().to_string(),
                 notes: input.notes.trim().to_string(),
                 created_by: actor_name.to_string(),
@@ -1780,6 +1793,7 @@ fn row_to_order(r: sqlx::sqlite::SqliteRow) -> Order {
         do_no: r.get("do_no"),
         delivery_date: r.get("delivery_date"),
         delivered_at: r.get("delivered_at"),
+        sender_name: r.try_get("sender_name").unwrap_or_default(),
         receiver_name: r.get("receiver_name"),
         delivery_notes: r.get("delivery_notes"),
         status: OrderStatus::parse(&status_str).unwrap_or(OrderStatus::Draft),
@@ -1795,6 +1809,7 @@ fn row_to_order(r: sqlx::sqlite::SqliteRow) -> Order {
         total_cogs: r.get("total_cogs"),
         total_profit: r.get("total_profit"),
         notes: r.get("notes"),
+        payment_terms_days: r.try_get::<i32, _>("payment_terms_days").unwrap_or(14),
         item_count: r.get("item_count"),
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
