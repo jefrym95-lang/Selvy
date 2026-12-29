@@ -47,9 +47,13 @@
       letter-spacing: 0.08em; padding: 6px 12px; border: 1.5px solid #000000; border-radius: 4px;
     }
     .meta-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px;
       margin-bottom: 16px; padding: 12px 14px; background: #ffffff; color: #000000;
-      border: 1px solid #000000; border-radius: 8px; font-size: 12.5px;
+      border: 1px solid #000000; border-radius: 8px; font-size: 12px;
+    }
+    .meta-line { white-space: nowrap; }
+    @media (max-width: 640px) {
+      .meta-grid { grid-template-columns: 1fr; }
     }
     .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     table.items { width: 100%; border-collapse: collapse; margin: 12px 0; color: #000000; }
@@ -156,8 +160,8 @@
         <div>Di - {% if detail.order.customer_city.is_empty() %}Tempat{% else %}{{ detail.order.customer_city }}{% endif %}</div>
       </div>
       <div>
-        <div><strong>Tanggal:</strong> {{ company.city }}, {{ doc_date_str }}</div>
-        <div><strong>No. Penawaran:</strong> <span class="mono">{{ detail.order.quotation_no }}</span></div>
+        <div class="meta-line"><strong>Tanggal:</strong> {{ company.city }}, {{ doc_date_str }}</div>
+        <div class="meta-line"><strong>No. Penawaran:</strong> <span class="mono">{{ detail.order.quotation_no }}</span></div>
         <div><strong>Masa Berlaku:</strong> {{ company.quotation_validity_days }} Hari</div>
         {% if detail.order.approval_status == "APPROVED" && !detail.order.approved_by.is_empty() %}
         <div><strong>Disetujui Oleh:</strong> {{ detail.order.approved_by }}</div>

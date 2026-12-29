@@ -114,22 +114,37 @@
         </div>
 
         <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
-        <h3>Format Prefix Penomoran Otomatis (Atomik Anti-Duplikat)</h3>
+        <h3>Format Prefix Penomoran Ringkas 1 Baris (Atomik Anti-Duplikat)</h3>
+        <div class="muted" style="font-size:12px;margin-bottom:12px;">
+          Gunakan prefix singkat (2–5 huruf, maks 8 karakter) agar seluruh nomor dokumen selalu rapi <strong>1 baris</strong> di tabel, PDF, dan cetak A4. Pengiriman <strong>Surat Jalan Parsial</strong> otomatis mendapat nomor urut Surat Jalan resmi tersendiri per tahap (2 nomor atau lebih).
+        </div>
         <div class="form-row">
           <div>
             <label>Prefix Penawaran (SO)</label>
-            <input type="text" name="quotation_prefix" value="{{ company.quotation_prefix }}" required>
-            <div class="helper">Contoh: <code>001/{{ company.quotation_prefix }}/XII/2026</code></div>
+            <input type="text" name="quotation_prefix" value="{{ company.quotation_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
+            <div class="helper">Contoh: <code>{{ company.quotation_prefix }}-2612-001</code></div>
           </div>
           <div>
             <label>Prefix Invoice</label>
-            <input type="text" name="invoice_prefix" value="{{ company.invoice_prefix }}" required>
-            <div class="helper">Contoh: <code>001/{{ company.invoice_prefix }}/XII/2026</code></div>
+            <input type="text" name="invoice_prefix" value="{{ company.invoice_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
+            <div class="helper">Contoh: <code>{{ company.invoice_prefix }}-2612-001</code></div>
           </div>
           <div>
-            <label>Prefix Surat Jalan (DO)</label>
-            <input type="text" name="do_prefix" value="{{ company.do_prefix }}" required>
-            <div class="helper">Contoh: <code>001/{{ company.do_prefix }}/XII/2026</code></div>
+            <label>Prefix Surat Jalan (DO/SJ)</label>
+            <input type="text" name="do_prefix" value="{{ company.do_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
+            <div class="helper">Contoh: <code>{{ company.do_prefix }}-2612-001</code>, <code>{{ company.do_prefix }}-2612-002</code></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label>Prefix Pembelian (Supplier)</label>
+            <input type="text" name="purchase_prefix" value="{{ company.purchase_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
+            <div class="helper">Contoh: <code>{{ company.purchase_prefix }}-2612-001</code></div>
+          </div>
+          <div>
+            <label>Prefix Biaya / Pengeluaran</label>
+            <input type="text" name="expense_prefix" value="{{ company.expense_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
+            <div class="helper">Contoh: <code>{{ company.expense_prefix }}-2612-001</code></div>
           </div>
         </div>
         <button type="submit" class="btn">Simpan Pengaturan Penjualan</button>

@@ -109,6 +109,8 @@ pub struct CompanySettings {
     pub quotation_prefix: String,
     pub invoice_prefix: String,
     pub do_prefix: String,
+    pub purchase_prefix: String,
+    pub expense_prefix: String,
     pub default_tax_rate_bps: i32,
     pub default_dp_percent_bps: i32,
     pub currency_symbol: String,

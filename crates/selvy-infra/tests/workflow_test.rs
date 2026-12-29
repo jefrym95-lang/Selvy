@@ -75,7 +75,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     .await
     .unwrap();
 
-    assert_eq!(detail.order.quotation_no, "KKM-001/ID003/2026/001/17");
+    assert_eq!(detail.order.quotation_no, "SDJ-2601-001");
     assert_eq!(detail.order.subtotal_amount, 31_000_000);
     assert_eq!(detail.order.tax_amount, 0);
     assert_eq!(detail.order.grand_total, 31_000_000);
@@ -118,14 +118,8 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     .await
     .unwrap();
     assert_eq!(detail.order.status, OrderStatus::PoReceived);
-    assert_eq!(
-        detail.order.invoice_no.as_deref(),
-        Some("INV-001/ID003/2026/001/17")
-    );
-    assert_eq!(
-        detail.order.do_no.as_deref(),
-        Some("DO-001/ID003/2026/001/17")
-    );
+    assert_eq!(detail.order.invoice_no.as_deref(), Some("INV-2601-001"));
+    assert_eq!(detail.order.do_no.as_deref(), Some("DO-2601-001"));
 
     // 6. Delivery Update
     let detail = OrderRepo::update_delivery(
@@ -1060,7 +1054,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     )
     .await
     .unwrap();
-    assert!(batch1.delivery.do_no.ends_with("-P1"));
+    assert_eq!(batch1.delivery.do_no, "DO-2612-001");
 
     let mid = OrderRepo::get_detail(&pool, &po.order.id)
         .await
@@ -1069,6 +1063,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     assert_eq!(mid.order.status, OrderStatus::Delivering);
     assert_eq!(mid.items[0].qty_delivered, 4.0);
     assert_eq!(mid.items[0].qty_remaining(), 6.0);
+    assert_eq!(mid.order.do_no.as_deref(), Some("DO-2612-001"));
 
     // Over-shipment (7 > remaining 6) must fail
     let over = OrderRepo::create_partial_delivery(
@@ -1091,7 +1086,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     .await;
     assert!(over.is_err());
 
-    // Ship remaining 6 drums -> batch 2 (-P2), confirm receipt -> DELIVERED
+    // Ship remaining 6 drums -> batch 2 gets next official sequential SJ number (DO-2612-002)
     let batch2 = OrderRepo::create_partial_delivery(
         &pool,
         &po.order.id,
@@ -1111,7 +1106,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     )
     .await
     .unwrap();
-    assert!(batch2.delivery.do_no.ends_with("-P2"));
+    assert_eq!(batch2.delivery.do_no, "DO-2612-002");
 
     OrderRepo::confirm_partial_delivery(
         &pool,
@@ -1131,5 +1126,24 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
         .unwrap();
     assert_eq!(final_det.order.status, OrderStatus::Delivered);
     assert_eq!(final_det.deliveries.len(), 2);
+    assert_eq!(
+        final_det.order.do_no.as_deref(),
+        Some("DO-2612-001, DO-2612-002")
+    );
     assert!(!final_det.has_remaining_delivery());
+
+    // Also verify configurable short purchase & expense prefixes
+    let mut cfg = SettingsRepo::get_company(&pool).await.unwrap();
+    cfg.purchase_prefix = "BL".into();
+    cfg.expense_prefix = "OP".into();
+    let cfg = SettingsRepo::update_company(&pool, &cfg).await.unwrap();
+    assert_eq!(cfg.purchase_prefix, "BL");
+    assert_eq!(cfg.expense_prefix, "OP");
+    let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+    let p_no = selvy_infra::PurchaseRepo::next_purchase_no(&pool, d)
+        .await
+        .unwrap();
+    let e_no = selvy_infra::ExpenseRepo::next_no(&pool, d).await.unwrap();
+    assert_eq!(p_no, "BL-2612-001");
+    assert_eq!(e_no, "OP-2612-001");
 }

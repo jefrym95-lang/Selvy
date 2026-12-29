@@ -16,6 +16,7 @@ impl SettingsRepo {
                     tax_id, website,
                     signatory_name, signatory_title,
                     quotation_prefix, invoice_prefix, do_prefix,
+                    purchase_prefix, expense_prefix,
                     default_tax_rate_bps, default_dp_percent_bps,
                     currency_symbol, payment_terms_days, default_price_policy,
                     quotation_validity_days, quotation_notes, invoice_notes, delivery_notes_default,
@@ -44,6 +45,8 @@ impl SettingsRepo {
             quotation_prefix: r.get("quotation_prefix"),
             invoice_prefix: r.get("invoice_prefix"),
             do_prefix: r.get("do_prefix"),
+            purchase_prefix: r.get("purchase_prefix"),
+            expense_prefix: r.get("expense_prefix"),
             default_tax_rate_bps: r.get("default_tax_rate_bps"),
             default_dp_percent_bps: r.get("default_dp_percent_bps"),
             currency_symbol: r.get("currency_symbol"),
@@ -97,12 +100,19 @@ impl SettingsRepo {
         let default_unit = normalize_unit(&s.default_unit_code);
         let _ = Self::ensure_unit(pool, &default_unit).await;
 
+        let quo_pfx = selvy_domain::sanitize_prefix(&s.quotation_prefix, "SDJ");
+        let inv_pfx = selvy_domain::sanitize_prefix(&s.invoice_prefix, "INV");
+        let do_pfx = selvy_domain::sanitize_prefix(&s.do_prefix, "DO");
+        let pb_pfx = selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB");
+        let by_pfx = selvy_domain::sanitize_prefix(&s.expense_prefix, "BY");
+
         sqlx::query(
             "UPDATE company_settings SET
                 company_name = ?, business_desc = ?, address = ?, city = ?, phone = ?, email = ?,
                 tax_id = ?, website = ?,
                 signatory_name = ?, signatory_title = ?,
                 quotation_prefix = ?, invoice_prefix = ?, do_prefix = ?,
+                purchase_prefix = ?, expense_prefix = ?,
                 default_tax_rate_bps = ?, default_dp_percent_bps = ?,
                 currency_symbol = ?, payment_terms_days = ?, default_price_policy = ?,
                 quotation_validity_days = ?, quotation_notes = ?, invoice_notes = ?, delivery_notes_default = ?,
@@ -123,9 +133,11 @@ impl SettingsRepo {
         .bind(s.website.trim())
         .bind(s.signatory_name.trim())
         .bind(s.signatory_title.trim())
-        .bind(s.quotation_prefix.trim().to_uppercase())
-        .bind(s.invoice_prefix.trim().to_uppercase())
-        .bind(s.do_prefix.trim().to_uppercase())
+        .bind(&quo_pfx)
+        .bind(&inv_pfx)
+        .bind(&do_pfx)
+        .bind(&pb_pfx)
+        .bind(&by_pfx)
         .bind(s.default_tax_rate_bps.clamp(0, 10_000))
         .bind(s.default_dp_percent_bps.clamp(0, 10_000))
         .bind(currency)

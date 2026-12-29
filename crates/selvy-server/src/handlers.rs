@@ -3580,6 +3580,8 @@ pub struct CompanySettingsForm {
     pub quotation_prefix: Option<String>,
     pub invoice_prefix: Option<String>,
     pub do_prefix: Option<String>,
+    pub purchase_prefix: Option<String>,
+    pub expense_prefix: Option<String>,
     pub default_tax_percent: Option<String>,
     pub default_dp_percent: Option<String>,
     pub currency_symbol: Option<String>,
@@ -3659,6 +3661,12 @@ pub async fn settings_update(
     }
     if let Some(v) = f.do_prefix {
         current.do_prefix = v;
+    }
+    if let Some(v) = f.purchase_prefix {
+        current.purchase_prefix = v;
+    }
+    if let Some(v) = f.expense_prefix {
+        current.expense_prefix = v;
     }
     if let Some(v) = f.default_tax_percent {
         current.default_tax_rate_bps = parse_percent_to_bps(&v);

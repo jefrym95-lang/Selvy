@@ -162,16 +162,18 @@ pub fn generate_quotation_pdf(
     }
 
     // Document meta
-    layer.use_text(
-        format!(
-            "No. Penawaran : {}",
-            sanitize_ascii(&detail.order.quotation_no)
-        ),
-        9.5,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_bold,
+    let q_line = format!(
+        "No. Penawaran : {}",
+        sanitize_ascii(&detail.order.quotation_no)
     );
+    let q_font = if q_line.len() > 42 {
+        7.5
+    } else if q_line.len() > 34 {
+        8.5
+    } else {
+        9.5
+    };
+    layer.use_text(q_line, q_font, Mm(MARGIN_L), Mm(y), &font_bold);
     layer.use_text(
         doc_date_string(
             company,
@@ -421,13 +423,15 @@ pub fn generate_delivery_order_pdf(
         "SURAT JALAN / TANDA TERIMA BARANG",
     );
 
-    layer.use_text(
-        format!("No. Surat Jalan : {}", sanitize_ascii(do_no)),
-        9.5,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_bold,
-    );
+    let do_line = format!("No. Surat Jalan : {}", sanitize_ascii(do_no));
+    let do_font = if do_line.len() > 42 {
+        7.5
+    } else if do_line.len() > 34 {
+        8.5
+    } else {
+        9.5
+    };
+    layer.use_text(do_line, do_font, Mm(MARGIN_L), Mm(y), &font_bold);
     layer.use_text(
         doc_date_string(
             company,
@@ -620,13 +624,15 @@ pub fn generate_invoice_pdf(
 
     let mut y = draw_header(&layer, &font_bold, &font_reg, company, "INVOICE");
 
-    layer.use_text(
-        format!("No. Invoice : {}", sanitize_ascii(inv_no)),
-        9.5,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_bold,
-    );
+    let inv_line = format!("No. Invoice : {}", sanitize_ascii(inv_no));
+    let inv_font = if inv_line.len() > 42 {
+        7.5
+    } else if inv_line.len() > 34 {
+        8.5
+    } else {
+        9.5
+    };
+    layer.use_text(inv_line, inv_font, Mm(MARGIN_L), Mm(y), &font_bold);
     layer.use_text(
         doc_date_string(
             company,
@@ -642,6 +648,18 @@ pub fn generate_invoice_pdf(
         &font_reg,
     );
     y -= 5.0;
+    if let Some(dno) = detail
+        .order
+        .do_no
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let sj_line = format!("No. SJ      : {}", sanitize_ascii(dno));
+        let sj_font = if sj_line.len() > 54 { 8.0 } else { 9.0 };
+        layer.use_text(sj_line, sj_font, Mm(MARGIN_L), Mm(y), &font_reg);
+        y -= 5.0;
+    }
     if !detail.order.po_number.trim().is_empty() {
         layer.use_text(
             format!("No. PO      : {}", sanitize_ascii(&detail.order.po_number)),

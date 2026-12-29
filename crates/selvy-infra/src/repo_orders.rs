@@ -5,7 +5,7 @@ use chrono::{NaiveDate, Utc};
 use selvy_domain::{
     CreateOrderInput, CreateOrderItemInput, Order, OrderDetail, OrderItem, OrderStatus, Payment,
     PaymentStatus, PaymentType, RecordPaymentInput, compute_line_amounts, compute_order_financials,
-    format_document_number, swap_document_prefix,
+    format_compact_number, is_compact_doc_number, swap_document_prefix,
 };
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
@@ -29,20 +29,121 @@ pub struct OrderFilter {
 pub struct OrderRepo;
 
 impl OrderRepo {
-    /// Atomically allocates the next daily sequence number for `doc_date` (`YYYY-MM-DD`).
+    /// Atomically allocates the next sequence number for a given key (e.g. `QUO-2026-12`, `DO-2026-12`).
     pub async fn next_daily_sequence(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-        doc_date: &str,
+        seq_key: &str,
     ) -> anyhow::Result<i32> {
         let seq: i32 = sqlx::query_scalar(
             "INSERT INTO document_sequences (doc_date, last_seq) VALUES (?, 1)
              ON CONFLICT(doc_date) DO UPDATE SET last_seq = last_seq + 1
              RETURNING last_seq",
         )
-        .bind(doc_date)
+        .bind(seq_key)
         .fetch_one(&mut **tx)
         .await?;
         Ok(seq)
+    }
+
+    async fn next_unique_quotation_no(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        prefix: &str,
+        date: NaiveDate,
+    ) -> anyhow::Result<String> {
+        let key = format!("QUO-{}", date.format("%Y-%m"));
+        for _ in 0..5000 {
+            let seq = Self::next_daily_sequence(tx, &key).await?;
+            let cand = format_compact_number(prefix, date, seq);
+            let exists: Option<i64> =
+                sqlx::query_scalar("SELECT 1 FROM orders WHERE quotation_no = ? LIMIT 1")
+                    .bind(&cand)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            if exists.is_none() {
+                return Ok(cand);
+            }
+        }
+        Err(anyhow!("Gagal membuat nomor penawaran unik"))
+    }
+
+    async fn next_unique_invoice_no(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        prefix: &str,
+        date: NaiveDate,
+        preferred: Option<&str>,
+    ) -> anyhow::Result<String> {
+        if let Some(pref) = preferred.filter(|p| is_compact_doc_number(p)) {
+            let exists: Option<i64> =
+                sqlx::query_scalar("SELECT 1 FROM orders WHERE invoice_no = ? LIMIT 1")
+                    .bind(pref)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            if exists.is_none() {
+                return Ok(pref.to_string());
+            }
+        }
+        let key = format!("INV-{}", date.format("%Y-%m"));
+        for _ in 0..5000 {
+            let seq = Self::next_daily_sequence(tx, &key).await?;
+            let cand = format_compact_number(prefix, date, seq);
+            let exists: Option<i64> =
+                sqlx::query_scalar("SELECT 1 FROM orders WHERE invoice_no = ? LIMIT 1")
+                    .bind(&cand)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            if exists.is_none() {
+                return Ok(cand);
+            }
+        }
+        Err(anyhow!("Gagal membuat nomor invoice unik"))
+    }
+
+    async fn do_no_exists(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        candidate: &str,
+    ) -> anyhow::Result<bool> {
+        let in_batches: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM delivery_orders WHERE do_no = ? LIMIT 1")
+                .bind(candidate)
+                .fetch_optional(&mut **tx)
+                .await?;
+        if in_batches.is_some() {
+            return Ok(true);
+        }
+        let token_like = format!("%,{},%", candidate.trim());
+        let in_orders: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM orders
+             WHERE do_no = ?
+                OR (',' || REPLACE(COALESCE(do_no, ''), ' ', '') || ',') LIKE ?
+             LIMIT 1",
+        )
+        .bind(candidate)
+        .bind(&token_like)
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(in_orders.is_some())
+    }
+
+    async fn next_unique_do_no(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        prefix: &str,
+        date: NaiveDate,
+        preferred: Option<&str>,
+    ) -> anyhow::Result<String> {
+        if let Some(pref) = preferred.filter(|p| is_compact_doc_number(p))
+            && !Self::do_no_exists(tx, pref).await?
+        {
+            return Ok(pref.to_string());
+        }
+        let key = format!("DO-{}", date.format("%Y-%m"));
+        for _ in 0..5000 {
+            let seq = Self::next_daily_sequence(tx, &key).await?;
+            let cand = format_compact_number(prefix, date, seq);
+            if !Self::do_no_exists(tx, &cand).await? {
+                return Ok(cand);
+            }
+        }
+        Err(anyhow!("Gagal membuat nomor surat jalan unik"))
     }
 
     pub async fn create_order(
@@ -168,9 +269,8 @@ impl OrderRepo {
         let order_id = Uuid::new_v4().to_string();
 
         let mut tx = pool.begin().await?;
-        let seq = Self::next_daily_sequence(&mut tx, &input.order_date).await?;
         let quotation_no =
-            format_document_number(&settings.quotation_prefix, seq, &customer.code, order_date);
+            Self::next_unique_quotation_no(&mut tx, &settings.quotation_prefix, order_date).await?;
         let public_token = Uuid::new_v4().simple().to_string();
 
         sqlx::query(
@@ -634,12 +734,53 @@ impl OrderRepo {
             .validate_transition(OrderStatus::PoReceived)?;
 
         let settings = SettingsRepo::get_company(pool).await?;
-        let invoice_no = detail.order.invoice_no.clone().unwrap_or_else(|| {
-            swap_document_prefix(&detail.order.quotation_no, &settings.invoice_prefix)
-        });
-        let do_no = detail.order.do_no.clone().unwrap_or_else(|| {
-            swap_document_prefix(&detail.order.quotation_no, &settings.do_prefix)
-        });
+        let po_date = NaiveDate::parse_from_str(po_received_at.trim(), "%Y-%m-%d")
+            .or_else(|_| NaiveDate::parse_from_str(detail.order.order_date.trim(), "%Y-%m-%d"))
+            .unwrap_or_else(|_| Utc::now().date_naive());
+        let mut tx = pool.begin().await?;
+
+        let invoice_no = match detail
+            .order
+            .invoice_no
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+        {
+            Some(existing) => existing,
+            None => {
+                let preferred = if is_compact_doc_number(&detail.order.quotation_no) {
+                    Some(swap_document_prefix(
+                        &detail.order.quotation_no,
+                        &settings.invoice_prefix,
+                    ))
+                } else {
+                    None
+                };
+                Self::next_unique_invoice_no(
+                    &mut tx,
+                    &settings.invoice_prefix,
+                    po_date,
+                    preferred.as_deref(),
+                )
+                .await?
+            }
+        };
+
+        let do_no = match detail.order.do_no.clone().filter(|s| !s.trim().is_empty()) {
+            Some(existing) => existing,
+            None => {
+                let preferred = if is_compact_doc_number(&detail.order.quotation_no) {
+                    Some(swap_document_prefix(
+                        &detail.order.quotation_no,
+                        &settings.do_prefix,
+                    ))
+                } else {
+                    None
+                };
+                Self::next_unique_do_no(&mut tx, &settings.do_prefix, po_date, preferred.as_deref())
+                    .await?
+            }
+        };
+
         let sent_at = detail
             .order
             .quotation_sent_at
@@ -667,8 +808,9 @@ impl OrderRepo {
         .bind(&do_no)
         .bind(&now)
         .bind(order_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         let _ = AuditRepo::log(
             pool,
@@ -1002,6 +1144,8 @@ impl OrderRepo {
                 .push_bind(pat.clone())
                 .push(" OR COALESCE(o.invoice_no,'') LIKE ")
                 .push_bind(pat.clone())
+                .push(" OR COALESCE(o.do_no,'') LIKE ")
+                .push_bind(pat.clone())
                 .push(" OR o.po_number LIKE ")
                 .push_bind(pat.clone())
                 .push(" OR c.name LIKE ")
@@ -1062,6 +1206,8 @@ impl OrderRepo {
             qb.push(" AND (o.quotation_no LIKE ")
                 .push_bind(pat.clone())
                 .push(" OR COALESCE(o.invoice_no,'') LIKE ")
+                .push_bind(pat.clone())
+                .push(" OR COALESCE(o.do_no,'') LIKE ")
                 .push_bind(pat.clone())
                 .push(" OR o.po_number LIKE ")
                 .push_bind(pat.clone())
@@ -1276,20 +1422,10 @@ impl OrderRepo {
             ));
         }
 
-        let next_batch: i32 = sqlx::query_scalar::<_, i64>(
-            "SELECT COALESCE(MAX(batch_no), 0) + 1 FROM delivery_orders WHERE order_id = ?",
-        )
-        .bind(order_id)
-        .fetch_one(pool)
-        .await? as i32;
-
-        let base_do = detail
-            .order
-            .do_no
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| swap_document_prefix(&detail.order.quotation_no, "DO"));
-        let batch_do_no = format!("{base_do}-P{next_batch}");
+        let settings = SettingsRepo::get_company(pool).await?;
+        let deliv_date = NaiveDate::parse_from_str(input.delivery_date.trim(), "%Y-%m-%d")
+            .or_else(|_| NaiveDate::parse_from_str(detail.order.order_date.trim(), "%Y-%m-%d"))
+            .unwrap_or_else(|_| Utc::now().date_naive());
         let deliv_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         let delivered_at = input
@@ -1300,6 +1436,41 @@ impl OrderRepo {
             .map(str::to_string);
 
         let mut tx = pool.begin().await?;
+        let next_batch: i32 = sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(MAX(batch_no), 0) + 1 FROM delivery_orders WHERE order_id = ?",
+        )
+        .bind(order_id)
+        .fetch_one(&mut *tx)
+        .await? as i32;
+
+        // Every Surat Jalan (including partial batches) receives its own official compact SJ number.
+        // Batch #1 reuses the order's initial compact SJ number if reserved and unused by any batch;
+        // Batch #2, #3, ... each allocate the next unique sequential SJ number (giving 2+ numbers).
+        let batch_do_no = if next_batch == 1 {
+            let existing_first = detail
+                .order
+                .do_no
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| is_compact_doc_number(s));
+            if let Some(first_do) = existing_first {
+                let already_used: Option<i64> =
+                    sqlx::query_scalar("SELECT 1 FROM delivery_orders WHERE do_no = ? LIMIT 1")
+                        .bind(first_do)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                if already_used.is_none() {
+                    first_do.to_string()
+                } else {
+                    Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
+                }
+            } else {
+                Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
+            }
+        } else {
+            Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
+        };
+
         sqlx::query(
             "INSERT INTO delivery_orders (
                 id, order_id, batch_no, do_no, delivery_date, delivered_at,
@@ -1366,9 +1537,19 @@ impl OrderRepo {
             OrderStatus::Delivering
         };
 
+        // Sync orders.do_no so it records all Surat Jalan numbers (e.g. "DO-2612-001, DO-2612-002")
+        let all_do_nos: Vec<String> = sqlx::query_scalar(
+            "SELECT do_no FROM delivery_orders WHERE order_id = ? ORDER BY batch_no ASC",
+        )
+        .bind(order_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let combined_do_no = all_do_nos.join(", ");
+
         sqlx::query(
             "UPDATE orders SET
                 status = ?,
+                do_no = ?,
                 delivery_date = COALESCE(NULLIF(?, ''), delivery_date),
                 delivered_at = CASE WHEN ? THEN COALESCE(?, delivered_at) ELSE delivered_at END,
                 receiver_name = CASE WHEN ? != '' THEN ? ELSE receiver_name END,
@@ -1376,6 +1557,7 @@ impl OrderRepo {
              WHERE id = ?",
         )
         .bind(next_status.as_str())
+        .bind(&combined_do_no)
         .bind(input.delivery_date.trim())
         .bind(all_shipped && delivered_at.is_some())
         .bind(&delivered_at)

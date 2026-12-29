@@ -126,7 +126,7 @@
       </div>
       <div class="form-row" style="margin-bottom:0;">
         <div style="grid-column:span 3;">
-          <label>Cari No Penawaran / Invoice / PO / Nama Customer</label>
+          <label>Cari No Penawaran / Invoice / Surat Jalan / PO / Nama Customer</label>
           <input type="text" name="q" value="{{ search_query }}" placeholder="Ketik kata kunci...">
         </div>
         <div style="display:flex;align-items:flex-end;">
@@ -207,6 +207,9 @@
             <div class="mono"><a href="/orders/{{ o.id }}"><strong>{{ o.quotation_no }}</strong></a></div>
             {% match o.invoice_no %}
               {% when Some with (inv) %}<div class="mono muted" style="font-size:11px;">{{ inv }}</div>{% when None %}
+            {% endmatch %}
+            {% match o.do_no %}
+              {% when Some with (dno) %}{% if !dno.is_empty() %}<div class="mono muted" style="font-size:11px;">SJ: {{ dno }}</div>{% endif %}{% when None %}
             {% endmatch %}
           </td>
           <td>

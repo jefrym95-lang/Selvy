@@ -1,33 +1,55 @@
 use chrono::{Datelike, NaiveDate};
 
-/// Generates KKM-compatible document number:
-/// `{PREFIX}-{SEQ:03}/{CUSTOMER_CODE}/{YYYY}/{MM:03}/{DD:02}`
-/// Example: `KKM-001/ID003/2026/001/17`
+/// Sanitizes a configurable document prefix so it stays short, clean, and always fits on 1 line.
+pub fn sanitize_prefix(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .to_uppercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(8)
+        .collect();
+    if cleaned.is_empty() {
+        fallback.to_uppercase()
+    } else {
+        cleaned
+    }
+}
+
+/// Generates compact, guaranteed 1-line document number:
+/// `{PREFIX}-{YYMM}-{SEQ:03}`
+/// Examples: `SDJ-2612-001`, `INV-2612-001`, `DO-2612-001`, `PB-2612-001`, `BY-2612-001`.
+pub fn format_compact_number(prefix: &str, date: NaiveDate, seq: i32) -> String {
+    let pfx = sanitize_prefix(prefix, "DOC");
+    let yy = date.year().rem_euclid(100);
+    format!("{pfx}-{yy:02}{:02}-{seq:03}", date.month())
+}
+
+/// Generates compact 1-line document number for orders (replaces legacy long KKM format).
 pub fn format_document_number(
     prefix: &str,
-    daily_seq: i32,
-    customer_code: &str,
+    monthly_seq: i32,
+    _customer_code: &str,
     date: NaiveDate,
 ) -> String {
-    format!(
-        "{}-{:03}/{}/{:04}/{:03}/{:02}",
-        prefix.trim().to_uppercase(),
-        daily_seq,
-        customer_code.trim().to_uppercase(),
-        date.year(),
-        date.month(),
-        date.day()
-    )
+    format_compact_number(prefix, date, monthly_seq)
+}
+
+/// Returns true if a document number already uses the compact 1-line format (no `/` or `,`).
+pub fn is_compact_doc_number(doc_no: &str) -> bool {
+    let s = doc_no.trim();
+    !s.is_empty() && !s.contains('/') && !s.contains(',') && s.len() <= 20
 }
 
 /// Derives Invoice or Delivery Order number from an existing Quotation number
 /// by swapping the prefix before the first `-`.
-/// Example: `KKM-001/ID003/2026/001/17` -> `INV-001/ID003/2026/001/17`
+/// Example: `SDJ-2612-001` -> `INV-2612-001`
 pub fn swap_document_prefix(quotation_no: &str, new_prefix: &str) -> String {
+    let pfx = sanitize_prefix(new_prefix, "DOC");
     if let Some((_, rest)) = quotation_no.split_once('-') {
-        format!("{}-{}", new_prefix.trim().to_uppercase(), rest)
+        format!("{pfx}-{rest}")
     } else {
-        format!("{}-{}", new_prefix.trim().to_uppercase(), quotation_no)
+        format!("{pfx}-{quotation_no}")
     }
 }
 
@@ -98,12 +120,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_kkm_numbering_matches_sheet() {
+    fn test_compact_1line_numbering() {
         let d = NaiveDate::from_ymd_opt(2026, 1, 17).unwrap();
-        let q = format_document_number("KKM", 1, "ID003", d);
-        assert_eq!(q, "KKM-001/ID003/2026/001/17");
-        assert_eq!(swap_document_prefix(&q, "INV"), "INV-001/ID003/2026/001/17");
-        assert_eq!(swap_document_prefix(&q, "DO"), "DO-001/ID003/2026/001/17");
+        let q = format_document_number("SDJ", 1, "ID003", d);
+        assert_eq!(q, "SDJ-2601-001");
+        assert!(is_compact_doc_number(&q));
+        assert_eq!(swap_document_prefix(&q, "INV"), "INV-2601-001");
+        assert_eq!(swap_document_prefix(&q, "SJ"), "SJ-2601-001");
+        assert!(!is_compact_doc_number("KKM-001/ID003/2026/001/17"));
+        assert_eq!(sanitize_prefix("  sdj/2026! ", "SDJ"), "SDJ2026");
+        assert_eq!(sanitize_prefix("   ", "PB"), "PB");
     }
 
     #[test]
@@ -124,6 +150,6 @@ mod tests {
             "29-12-2026 08:15"
         );
         assert_eq!(format_ddmmyyyy("-"), "-");
-        assert_eq!(format_ddmmyyyy("KKM-001/ID020"), "KKM-001/ID020");
+        assert_eq!(format_ddmmyyyy("SDJ-2612-001"), "SDJ-2612-001");
     }
 }

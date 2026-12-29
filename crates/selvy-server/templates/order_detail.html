@@ -3,7 +3,7 @@
 {% block content %}
 <div class="topbar">
   <div>
-    <h1>{{ detail.order.quotation_no }}</h1>
+    <h1 style="white-space:nowrap;font-size:clamp(18px,2.4vw,24px);">{{ detail.order.quotation_no }}</h1>
     <div class="muted" style="font-size:12px;">
       {{ detail.order.customer_code }} — <strong>{{ detail.order.customer_name }}</strong> | Tgl Order: {{ detail.order.order_date|date_id }}
     </div>
@@ -144,9 +144,18 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
 <div class="grid grid-2">
   <div class="card">
     <h2>Tahapan Proses Order</h2>
-    <div style="font-size:12px;margin-bottom:12px;" class="muted">
-      No Invoice: <strong>{{ detail.order.invoice_no.as_deref().unwrap_or("Belum terbit (menunggu PO)") }}</strong><br>
-      No Surat Jalan: <strong>{{ detail.order.do_no.as_deref().unwrap_or("Belum terbit (menunggu PO)") }}</strong>
+    <div style="font-size:12px;margin-bottom:12px;display:grid;gap:4px;" class="muted">
+      <div>No Invoice: <strong class="mono" style="white-space:nowrap;color:var(--text);">{{ detail.order.invoice_no.as_deref().unwrap_or("Belum terbit (menunggu PO)") }}</strong></div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span>No Surat Jalan:</span>
+        {% if !detail.deliveries.is_empty() %}
+          {% for d in detail.deliveries %}
+            <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/print" target="_blank" class="badge b-deliv mono" style="white-space:nowrap;text-decoration:none;" title="Cetak Surat Jalan Tahap #{{ d.delivery.batch_no }}">{{ d.delivery.do_no }}</a>
+          {% endfor %}
+        {% else %}
+          <strong class="mono" style="white-space:nowrap;color:var(--text);">{{ detail.order.do_no.as_deref().unwrap_or("Belum terbit (menunggu PO)") }}</strong>
+        {% endif %}
+      </div>
     </div>
 
     {% if detail.order.status.as_str() == "CANCELLED" %}

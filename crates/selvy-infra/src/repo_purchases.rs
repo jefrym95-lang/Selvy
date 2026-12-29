@@ -172,22 +172,33 @@ pub struct PurchaseRepo;
 
 impl PurchaseRepo {
     pub async fn next_purchase_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
-        let prefix = format!("PB-{}-", date.format("%Y%m"));
-        let like_pat = format!("{prefix}%");
-        let existing: Vec<String> =
-            sqlx::query_scalar("SELECT purchase_no FROM purchases WHERE purchase_no LIKE ?")
-                .bind(&like_pat)
-                .fetch_all(pool)
-                .await?;
+        let pfx = SettingsRepo::get_company(pool)
+            .await
+            .map(|s| selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB"))
+            .unwrap_or_else(|_| "PB".to_string());
+        let short_prefix = format!("{pfx}-{}-", date.format("%y%m"));
+        let legacy_prefix = format!("{pfx}-{}-", date.format("%Y%m"));
+        let like_short = format!("{short_prefix}%");
+        let like_legacy = format!("{legacy_prefix}%");
+        let existing: Vec<String> = sqlx::query_scalar(
+            "SELECT purchase_no FROM purchases WHERE purchase_no LIKE ? OR purchase_no LIKE ?",
+        )
+        .bind(&like_short)
+        .bind(&like_legacy)
+        .fetch_all(pool)
+        .await?;
         let mut max_seq = 0i64;
         for no in existing {
-            if let Some(tail) = no.strip_prefix(&prefix)
-                && let Ok(n) = tail.parse::<i64>()
+            let tail = no
+                .strip_prefix(&short_prefix)
+                .or_else(|| no.strip_prefix(&legacy_prefix));
+            if let Some(t) = tail
+                && let Ok(n) = t.parse::<i64>()
             {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{prefix}{:03}", max_seq + 1))
+        Ok(format!("{short_prefix}{:03}", max_seq + 1))
     }
 
     pub async fn list(pool: &SqlitePool, f: &PurchaseFilter) -> anyhow::Result<Vec<Purchase>> {
