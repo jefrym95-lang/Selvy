@@ -1419,6 +1419,68 @@ async fn test_supplier_quote_comparison_multi_store() {
         .await
         .unwrap();
     assert_eq!(comps3[0].quotes.len(), 2);
+
+    // Bulk-qty discount: Toko B is 175k normal, but gives 15% discount for >= 10 BTG (= 148.750)
+    // while Toko A is 165k normal with no bulk discount -> at Qty 1 Toko A wins, at Qty 10 Toko B wins!
+    let toko_b_id = comps3[0]
+        .quotes
+        .iter()
+        .find(|q| q.supplier_name == "Toko B Makmur")
+        .unwrap()
+        .supplier_id
+        .clone();
+    selvy_infra::SupplierQuoteRepo::upsert_with_bulk(
+        &pool,
+        &prod.id,
+        Some(&toko_b_id),
+        "",
+        175_000,
+        10.0,
+        1_500, // 15%
+        0,
+        "Diskon grosir 15%",
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    // Also add an unquoted Toko D to verify ALL suppliers appear in the matrix without typing names
+    selvy_infra::SupplierRepo::upsert(
+        &pool,
+        None,
+        None,
+        "Toko D Baru",
+        "",
+        "Samarinda",
+        "",
+        "",
+        "",
+    )
+    .await
+    .unwrap();
+
+    let matrix_qty1 =
+        selvy_infra::SupplierQuoteRepo::list_matrix_for_product(&pool, &prod.id, "BTG", 1.0)
+            .await
+            .unwrap();
+    assert!(
+        matrix_qty1.len() >= 4,
+        "all active suppliers must appear in matrix"
+    );
+    assert_eq!(matrix_qty1[0].supplier_name, "Toko A Jaya");
+    assert!(matrix_qty1[0].is_cheapest);
+    assert_eq!(matrix_qty1[0].effective_price, 165_000);
+
+    let matrix_qty10 =
+        selvy_infra::SupplierQuoteRepo::list_matrix_for_product(&pool, &prod.id, "BTG", 10.0)
+            .await
+            .unwrap();
+    assert_eq!(matrix_qty10[0].supplier_name, "Toko B Makmur");
+    assert!(matrix_qty10[0].is_cheapest);
+    assert!(matrix_qty10[0].has_bulk_discount);
+    assert!(matrix_qty10[0].bulk_applied);
+    assert_eq!(matrix_qty10[0].effective_price, 148_750);
+    assert_eq!(matrix_qty10[0].effective_total, 1_487_500);
 }
 
 #[tokio::test]

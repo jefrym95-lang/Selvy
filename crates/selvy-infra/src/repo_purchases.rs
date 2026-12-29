@@ -2,7 +2,8 @@ use anyhow::{Context, anyhow};
 use chrono::{NaiveDate, Utc};
 use selvy_domain::{
     CreatePurchaseInput, CreatePurchaseItemInput, ProductPriceComparison, Purchase, PurchaseDetail,
-    PurchaseItem, PurchasePayment, RecordPurchasePaymentInput, Supplier, SupplierPriceQuote,
+    PurchaseItem, PurchasePayment, RecordPurchasePaymentInput, Supplier, SupplierMatrixRow,
+    SupplierPriceQuote, compute_bulk_quote_metrics,
 };
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
@@ -665,6 +666,34 @@ impl SupplierQuoteRepo {
         notes: &str,
         updated_by: &str,
     ) -> anyhow::Result<()> {
+        Self::upsert_with_bulk(
+            pool,
+            product_id,
+            supplier_id,
+            supplier_name,
+            unit_price,
+            0.0,
+            0,
+            0,
+            notes,
+            updated_by,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert_with_bulk(
+        pool: &SqlitePool,
+        product_id: &str,
+        supplier_id: Option<&str>,
+        supplier_name: &str,
+        unit_price: i64,
+        bulk_min_qty: f64,
+        bulk_discount_bps: i32,
+        bulk_discount_amount: i64,
+        notes: &str,
+        updated_by: &str,
+    ) -> anyhow::Result<()> {
         let pid = product_id.trim();
         if pid.is_empty() {
             return Err(anyhow!("Barang wajib dipilih"));
@@ -709,14 +738,24 @@ impl SupplierQuoteRepo {
             }
         };
 
+        let clean_min_qty = if bulk_min_qty > 0.0 {
+            bulk_min_qty
+        } else {
+            0.0
+        };
+        let clean_bps = bulk_discount_bps.clamp(0, 10_000);
+        let clean_disc_amt = bulk_discount_amount.max(0);
         let now = Utc::now().to_rfc3339();
         let id = Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO supplier_price_quotes
-             (id, product_id, supplier_id, unit_price, notes, updated_by, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+             (id, product_id, supplier_id, unit_price, bulk_min_qty, bulk_discount_bps, bulk_discount_amount, notes, updated_by, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(product_id, supplier_id) DO UPDATE SET
                 unit_price = excluded.unit_price,
+                bulk_min_qty = excluded.bulk_min_qty,
+                bulk_discount_bps = excluded.bulk_discount_bps,
+                bulk_discount_amount = excluded.bulk_discount_amount,
                 notes = excluded.notes,
                 updated_by = excluded.updated_by,
                 updated_at = excluded.updated_at",
@@ -725,6 +764,9 @@ impl SupplierQuoteRepo {
         .bind(pid)
         .bind(&resolved_sup_id)
         .bind(unit_price)
+        .bind(clean_min_qty)
+        .bind(clean_bps)
+        .bind(clean_disc_amt)
         .bind(notes.trim())
         .bind(updated_by.trim())
         .bind(&now)
@@ -741,16 +783,178 @@ impl SupplierQuoteRepo {
         Ok(())
     }
 
+    /// Returns ALL active suppliers merged with their quote (if any) for a given product,
+    /// computed at `sim_qty` so bulk-qty discounts automatically determine the cheapest store.
+    pub async fn list_matrix_for_product(
+        pool: &SqlitePool,
+        product_id: &str,
+        unit_code: &str,
+        sim_qty: f64,
+    ) -> anyhow::Result<Vec<SupplierMatrixRow>> {
+        let suppliers = SupplierRepo::list(pool, None).await?;
+        let rows = sqlx::query(
+            "SELECT id, supplier_id, unit_price,
+                    CAST(bulk_min_qty AS REAL) AS bulk_min_qty,
+                    bulk_discount_bps, bulk_discount_amount,
+                    notes, updated_by
+             FROM supplier_price_quotes
+             WHERE product_id = ?",
+        )
+        .bind(product_id)
+        .fetch_all(pool)
+        .await?;
+
+        struct SavedQ {
+            id: String,
+            unit_price: i64,
+            bulk_min_qty: f64,
+            bulk_discount_bps: i32,
+            bulk_discount_amount: i64,
+            notes: String,
+            updated_by: String,
+        }
+        let mut by_sup: HashMap<String, SavedQ> = HashMap::new();
+        for r in rows {
+            by_sup.insert(
+                r.get::<String, _>("supplier_id"),
+                SavedQ {
+                    id: r.get("id"),
+                    unit_price: r.get("unit_price"),
+                    bulk_min_qty: r.try_get::<f64, _>("bulk_min_qty").unwrap_or(0.0),
+                    bulk_discount_bps: r.get("bulk_discount_bps"),
+                    bulk_discount_amount: r.get("bulk_discount_amount"),
+                    notes: r.get("notes"),
+                    updated_by: r.get("updated_by"),
+                },
+            );
+        }
+
+        let mut matrix: Vec<SupplierMatrixRow> = Vec::with_capacity(suppliers.len());
+        for s in suppliers {
+            if let Some(q) = by_sup.remove(&s.id) {
+                let (bulk_unit_price, has_bulk, label, bulk_applied, eff_price, eff_total) =
+                    compute_bulk_quote_metrics(
+                        q.unit_price,
+                        q.bulk_min_qty,
+                        q.bulk_discount_bps,
+                        q.bulk_discount_amount,
+                        unit_code,
+                        sim_qty,
+                    );
+                let pct_str = if q.bulk_discount_bps <= 0 {
+                    String::new()
+                } else if q.bulk_discount_bps % 100 == 0 {
+                    format!("{}", q.bulk_discount_bps / 100)
+                } else {
+                    format!("{:.2}", q.bulk_discount_bps as f64 / 100.0)
+                        .trim_end_matches('0')
+                        .trim_end_matches('.')
+                        .to_string()
+                };
+                matrix.push(SupplierMatrixRow {
+                    supplier_id: s.id,
+                    supplier_code: s.code,
+                    supplier_name: s.name,
+                    supplier_phone: s.phone,
+                    supplier_city: s.city,
+                    quote_id: Some(q.id),
+                    unit_price: q.unit_price,
+                    bulk_min_qty: q.bulk_min_qty,
+                    bulk_discount_bps: q.bulk_discount_bps,
+                    bulk_discount_pct_str: pct_str,
+                    bulk_discount_amount: q.bulk_discount_amount,
+                    bulk_unit_price,
+                    has_bulk_discount: has_bulk,
+                    bulk_discount_label: label,
+                    bulk_applied,
+                    effective_price: eff_price,
+                    effective_total: eff_total,
+                    is_cheapest: false,
+                    diff_from_cheapest: 0,
+                    notes: q.notes,
+                    updated_by: q.updated_by,
+                });
+            } else {
+                matrix.push(SupplierMatrixRow {
+                    supplier_id: s.id,
+                    supplier_code: s.code,
+                    supplier_name: s.name,
+                    supplier_phone: s.phone,
+                    supplier_city: s.city,
+                    quote_id: None,
+                    unit_price: 0,
+                    bulk_min_qty: 0.0,
+                    bulk_discount_bps: 0,
+                    bulk_discount_pct_str: String::new(),
+                    bulk_discount_amount: 0,
+                    bulk_unit_price: 0,
+                    has_bulk_discount: false,
+                    bulk_discount_label: String::new(),
+                    bulk_applied: false,
+                    effective_price: 0,
+                    effective_total: 0,
+                    is_cheapest: false,
+                    diff_from_cheapest: 0,
+                    notes: String::new(),
+                    updated_by: String::new(),
+                });
+            }
+        }
+
+        // Quoted stores first sorted by effective_price ASC, then unquoted stores alphabetically
+        matrix.sort_by(|a, b| {
+            let a_has = a.unit_price > 0;
+            let b_has = b.unit_price > 0;
+            b_has
+                .cmp(&a_has)
+                .then_with(|| {
+                    if a_has {
+                        a.effective_price.cmp(&b.effective_price)
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
+                })
+                .then_with(|| a.supplier_name.cmp(&b.supplier_name))
+        });
+
+        if let Some(min_eff) = matrix
+            .iter()
+            .filter(|m| m.unit_price > 0)
+            .map(|m| m.effective_price)
+            .min()
+        {
+            for m in &mut matrix {
+                if m.unit_price > 0 {
+                    m.is_cheapest = m.effective_price == min_eff;
+                    m.diff_from_cheapest = (m.effective_price - min_eff).max(0);
+                }
+            }
+        }
+
+        Ok(matrix)
+    }
+
     pub async fn list_comparisons(
         pool: &SqlitePool,
         search: Option<&str>,
+    ) -> anyhow::Result<Vec<ProductPriceComparison>> {
+        Self::list_comparisons_for_qty(pool, search, 1.0).await
+    }
+
+    pub async fn list_comparisons_for_qty(
+        pool: &SqlitePool,
+        search: Option<&str>,
+        sim_qty: f64,
     ) -> anyhow::Result<Vec<ProductPriceComparison>> {
         let q_str = search.map(|s| s.trim()).filter(|s| !s.is_empty());
         let rows = if let Some(s) = q_str {
             let pat = format!("%{s}%");
             sqlx::query(
                 "SELECT q.id, q.product_id, p.name AS product_name, p.sku AS product_sku, p.unit_code,
-                        q.supplier_id, s.name AS supplier_name, q.unit_price, q.notes, q.updated_by, q.updated_at
+                        q.supplier_id, s.name AS supplier_name, q.unit_price,
+                        CAST(q.bulk_min_qty AS REAL) AS bulk_min_qty,
+                        q.bulk_discount_bps, q.bulk_discount_amount,
+                        q.notes, q.updated_by, q.updated_at
                  FROM supplier_price_quotes q
                  JOIN products p ON p.id = q.product_id
                  JOIN suppliers s ON s.id = q.supplier_id
@@ -766,7 +970,10 @@ impl SupplierQuoteRepo {
         } else {
             sqlx::query(
                 "SELECT q.id, q.product_id, p.name AS product_name, p.sku AS product_sku, p.unit_code,
-                        q.supplier_id, s.name AS supplier_name, q.unit_price, q.notes, q.updated_by, q.updated_at
+                        q.supplier_id, s.name AS supplier_name, q.unit_price,
+                        CAST(q.bulk_min_qty AS REAL) AS bulk_min_qty,
+                        q.bulk_discount_bps, q.bulk_discount_amount,
+                        q.notes, q.updated_by, q.updated_at
                  FROM supplier_price_quotes q
                  JOIN products p ON p.id = q.product_id
                  JOIN suppliers s ON s.id = q.supplier_id
@@ -782,15 +989,37 @@ impl SupplierQuoteRepo {
 
         for r in rows {
             let pid: String = r.get("product_id");
+            let unit_code: String = r.get("unit_code");
+            let unit_price: i64 = r.get("unit_price");
+            let bulk_min_qty: f64 = r.try_get::<f64, _>("bulk_min_qty").unwrap_or(0.0);
+            let bulk_discount_bps: i32 = r.get("bulk_discount_bps");
+            let bulk_discount_amount: i64 = r.get("bulk_discount_amount");
+            let (bulk_unit_price, has_bulk, label, _applied, eff_price, eff_total) =
+                compute_bulk_quote_metrics(
+                    unit_price,
+                    bulk_min_qty,
+                    bulk_discount_bps,
+                    bulk_discount_amount,
+                    &unit_code,
+                    sim_qty,
+                );
             let quote = SupplierPriceQuote {
                 id: r.get("id"),
                 product_id: pid.clone(),
                 product_name: r.get("product_name"),
                 product_sku: r.get("product_sku"),
-                unit_code: r.get("unit_code"),
+                unit_code,
                 supplier_id: r.get("supplier_id"),
                 supplier_name: r.get("supplier_name"),
-                unit_price: r.get("unit_price"),
+                unit_price,
+                bulk_min_qty,
+                bulk_discount_bps,
+                bulk_discount_amount,
+                bulk_unit_price,
+                has_bulk_discount: has_bulk,
+                bulk_discount_label: label,
+                effective_price: eff_price,
+                effective_total: eff_total,
                 notes: r.get("notes"),
                 updated_by: r.get("updated_by"),
                 updated_at: r.get("updated_at"),
@@ -816,13 +1045,18 @@ impl SupplierQuoteRepo {
         }
 
         for comp in &mut grouped {
+            comp.quotes.sort_by(|a, b| {
+                a.effective_price
+                    .cmp(&b.effective_price)
+                    .then_with(|| a.supplier_name.cmp(&b.supplier_name))
+            });
             if let (Some(min_q), Some(max_q)) = (
-                comp.quotes.iter().map(|q| q.unit_price).min(),
-                comp.quotes.iter().map(|q| q.unit_price).max(),
+                comp.quotes.iter().map(|q| q.effective_price).min(),
+                comp.quotes.iter().map(|q| q.effective_price).max(),
             ) {
                 for q in &mut comp.quotes {
-                    q.is_cheapest = q.unit_price == min_q;
-                    q.diff_from_cheapest = (q.unit_price - min_q).max(0);
+                    q.is_cheapest = q.effective_price == min_q;
+                    q.diff_from_cheapest = (q.effective_price - min_q).max(0);
                 }
                 comp.cheapest_quote = comp.quotes.first().cloned();
                 comp.highest_price = max_q;

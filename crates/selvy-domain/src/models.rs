@@ -876,11 +876,44 @@ pub struct SupplierPriceQuote {
     pub supplier_id: String,
     pub supplier_name: String,
     pub unit_price: i64,
+    pub bulk_min_qty: f64,
+    pub bulk_discount_bps: i32,
+    pub bulk_discount_amount: i64,
+    pub bulk_unit_price: i64,
+    pub has_bulk_discount: bool,
+    pub bulk_discount_label: String,
+    pub effective_price: i64,
+    pub effective_total: i64,
     pub notes: String,
     pub updated_by: String,
     pub updated_at: String,
     pub is_cheapest: bool,
     pub diff_from_cheapest: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupplierMatrixRow {
+    pub supplier_id: String,
+    pub supplier_code: String,
+    pub supplier_name: String,
+    pub supplier_phone: String,
+    pub supplier_city: String,
+    pub quote_id: Option<String>,
+    pub unit_price: i64,
+    pub bulk_min_qty: f64,
+    pub bulk_discount_bps: i32,
+    pub bulk_discount_pct_str: String,
+    pub bulk_discount_amount: i64,
+    pub bulk_unit_price: i64,
+    pub has_bulk_discount: bool,
+    pub bulk_discount_label: String,
+    pub bulk_applied: bool,
+    pub effective_price: i64,
+    pub effective_total: i64,
+    pub is_cheapest: bool,
+    pub diff_from_cheapest: i64,
+    pub notes: String,
+    pub updated_by: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -893,4 +926,81 @@ pub struct ProductPriceComparison {
     pub cheapest_quote: Option<SupplierPriceQuote>,
     pub highest_price: i64,
     pub potential_savings: i64,
+}
+
+/// Computes bulk discounted unit price, effective price at `sim_qty`, and human-readable label.
+pub fn compute_bulk_quote_metrics(
+    unit_price: i64,
+    bulk_min_qty: f64,
+    bulk_discount_bps: i32,
+    bulk_discount_amount: i64,
+    unit_code: &str,
+    sim_qty: f64,
+) -> (i64, bool, String, bool, i64, i64) {
+    let clean_qty = if sim_qty > 0.0 { sim_qty } else { 1.0 };
+    let clean_min = if bulk_min_qty > 0.0 {
+        bulk_min_qty
+    } else {
+        0.0
+    };
+    let pct_disc = if clean_min > 0.0 && bulk_discount_bps > 0 {
+        crate::apply_bps(unit_price, bulk_discount_bps.clamp(0, 10_000))
+    } else {
+        0
+    };
+    let flat_disc = if clean_min > 0.0 && bulk_discount_amount > 0 {
+        bulk_discount_amount
+    } else {
+        0
+    };
+    let bulk_unit_price = if clean_min > 0.0 && (pct_disc > 0 || flat_disc > 0) {
+        (unit_price - pct_disc - flat_disc).max(0)
+    } else {
+        unit_price
+    };
+    let has_bulk = clean_min > 0.0 && unit_price > 0 && bulk_unit_price < unit_price;
+    let bulk_applied = has_bulk && clean_qty + 0.0001 >= clean_min;
+    let effective_price = if bulk_applied {
+        bulk_unit_price
+    } else {
+        unit_price
+    };
+    let effective_total = (effective_price as f64 * clean_qty).round() as i64;
+
+    let label = if has_bulk {
+        let qty_txt = if (clean_min - clean_min.round()).abs() < 0.001 {
+            format!("{}", clean_min.round() as i64)
+        } else {
+            format!("{clean_min:.2}")
+        };
+        let disc_desc = match (bulk_discount_bps > 0, bulk_discount_amount > 0) {
+            (true, true) => format!(
+                "Diskon {} + {}",
+                crate::format_bps_percent(bulk_discount_bps),
+                crate::format_idr(bulk_discount_amount)
+            ),
+            (true, false) => format!("Diskon {}", crate::format_bps_percent(bulk_discount_bps)),
+            (false, true) => format!(
+                "Potongan {}/{}",
+                crate::format_idr(bulk_discount_amount),
+                unit_code
+            ),
+            (false, false) => String::new(),
+        };
+        format!(
+            "Beli ≥ {qty_txt} {unit_code}: {disc_desc} → {}",
+            crate::format_idr(bulk_unit_price)
+        )
+    } else {
+        String::new()
+    };
+
+    (
+        bulk_unit_price,
+        has_bulk,
+        label,
+        bulk_applied,
+        effective_price,
+        effective_total,
+    )
 }

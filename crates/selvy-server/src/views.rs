@@ -6,8 +6,8 @@ use axum::{
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
     Expense, Order, OrderDetail, PermissionMeta, Product, ProductPriceComparison, Purchase,
-    PurchaseDetail, RoleDefinition, SmartBusinessOverview, Supplier, SyncLog, Unit, User,
-    format_bps_percent, format_idr,
+    PurchaseDetail, RoleDefinition, SmartBusinessOverview, Supplier, SupplierMatrixRow, SyncLog,
+    Unit, User, format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -322,11 +322,15 @@ pub struct PurchaseCompareTemplate {
     pub company: CompanySettings,
     pub products: Vec<Product>,
     pub suppliers: Vec<Supplier>,
+    pub selected_product: Option<Product>,
+    pub sim_qty: f64,
+    pub sim_qty_str: String,
+    pub supplier_matrix: Vec<SupplierMatrixRow>,
+    pub matrix_cheapest: Option<SupplierMatrixRow>,
+    pub matrix_potential_savings: i64,
     pub comparisons: Vec<ProductPriceComparison>,
     pub search_query: String,
     pub total_products_compared: usize,
-    pub total_quotes: usize,
-    pub total_potential_savings: i64,
     pub flash: Option<String>,
 }
 

@@ -5291,6 +5291,8 @@ pub async fn purchases_page(
 
 #[derive(Deserialize)]
 pub struct PurchaseCompareQuery {
+    pub product_id: Option<String>,
+    pub qty: Option<String>,
     pub q: Option<String>,
     pub flash: Option<String>,
 }
@@ -5301,7 +5303,31 @@ pub struct PurchaseQuoteForm {
     pub supplier_id: Option<String>,
     pub supplier_name: Option<String>,
     pub unit_price: String,
+    pub bulk_min_qty: Option<String>,
+    pub bulk_discount_pct: Option<String>,
+    pub bulk_discount_amount: Option<String>,
     pub notes: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PurchaseQuoteBatchForm {
+    pub product_id: String,
+    pub sim_qty: Option<String>,
+    pub quotes_json: String,
+}
+
+#[derive(Deserialize)]
+struct RawBatchQuoteItem {
+    pub supplier_id: String,
+    pub unit_price: i64,
+    #[serde(default)]
+    pub bulk_min_qty: f64,
+    #[serde(default)]
+    pub bulk_discount_pct: String,
+    #[serde(default)]
+    pub bulk_discount_amount: i64,
+    #[serde(default)]
+    pub notes: String,
 }
 
 fn parse_rupiah_input(raw: &str) -> i64 {
@@ -5326,26 +5352,85 @@ pub async fn purchases_compare_page(
         Err(resp) => return resp,
     };
     let search_query = q.q.unwrap_or_default();
+    let sim_qty = q
+        .qty
+        .as_deref()
+        .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| *v > 0.0)
+        .unwrap_or(1.0);
+    let sim_qty_str = if (sim_qty - sim_qty.round()).abs() < 0.001 {
+        format!("{}", sim_qty.round() as i64)
+    } else {
+        format!("{sim_qty:.2}")
+    };
+
     let products = ProductRepo::list(&state.pool, None, 2_000)
         .await
         .unwrap_or_default();
     let suppliers = SupplierRepo::list(&state.pool, None)
         .await
         .unwrap_or_default();
-    let comparisons = SupplierQuoteRepo::list_comparisons(
+    let comparisons = SupplierQuoteRepo::list_comparisons_for_qty(
         &state.pool,
         if search_query.trim().is_empty() {
             None
         } else {
             Some(search_query.as_str())
         },
+        sim_qty,
     )
     .await
     .unwrap_or_default();
 
+    // Auto-resolve selected product: explicit ?product_id, or first matching product from search/comparisons
+    let explicit_pid = q
+        .product_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let selected_product = if let Some(pid) = explicit_pid {
+        products.iter().find(|p| p.id == pid).cloned()
+    } else if !search_query.trim().is_empty() {
+        let low = search_query.trim().to_lowercase();
+        products
+            .iter()
+            .find(|p| p.name.to_lowercase().contains(&low) || p.sku.to_lowercase().contains(&low))
+            .cloned()
+    } else if let Some(first_comp) = comparisons.first() {
+        products
+            .iter()
+            .find(|p| p.id == first_comp.product_id)
+            .cloned()
+    } else {
+        products.first().cloned()
+    };
+
+    let supplier_matrix = if let Some(ref sp) = selected_product {
+        SupplierQuoteRepo::list_matrix_for_product(&state.pool, &sp.id, &sp.unit_code, sim_qty)
+            .await
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let matrix_cheapest = supplier_matrix
+        .iter()
+        .find(|m| m.unit_price > 0 && m.is_cheapest)
+        .cloned();
+    let matrix_potential_savings = {
+        let quoted: Vec<i64> = supplier_matrix
+            .iter()
+            .filter(|m| m.unit_price > 0)
+            .map(|m| m.effective_price)
+            .collect();
+        if let (Some(&mn), Some(&mx)) = (quoted.iter().min(), quoted.iter().max()) {
+            (mx - mn).max(0)
+        } else {
+            0
+        }
+    };
+
     let total_products_compared = comparisons.len();
-    let total_quotes: usize = comparisons.iter().map(|c| c.quotes.len()).sum();
-    let total_potential_savings: i64 = comparisons.iter().map(|c| c.potential_savings).sum();
 
     HtmlTemplate(PurchaseCompareTemplate {
         active_nav: "purchases_compare",
@@ -5353,11 +5438,15 @@ pub async fn purchases_compare_page(
         company,
         products,
         suppliers,
+        selected_product,
+        sim_qty,
+        sim_qty_str,
+        supplier_matrix,
+        matrix_cheapest,
+        matrix_potential_savings,
         comparisons,
         search_query,
         total_products_compared,
-        total_quotes,
-        total_potential_savings,
         flash: q.flash,
     })
     .into_response()
@@ -5378,12 +5467,31 @@ pub async fn purchases_compare_save(
     let unit_price = parse_rupiah_input(&form.unit_price);
     let sup_name = form.supplier_name.as_deref().unwrap_or("");
     let notes = form.notes.as_deref().unwrap_or("");
-    match SupplierQuoteRepo::upsert(
+    let bulk_min_qty = form
+        .bulk_min_qty
+        .as_deref()
+        .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let bulk_discount_bps = form
+        .bulk_discount_pct
+        .as_deref()
+        .map(parse_percent_to_bps)
+        .unwrap_or(0);
+    let bulk_discount_amount = form
+        .bulk_discount_amount
+        .as_deref()
+        .map(parse_rupiah_input)
+        .unwrap_or(0);
+
+    match SupplierQuoteRepo::upsert_with_bulk(
         &state.pool,
         &form.product_id,
         form.supplier_id.as_deref(),
         sup_name,
         unit_price,
+        bulk_min_qty,
+        bulk_discount_bps,
+        bulk_discount_amount,
         notes,
         &user.full_name,
     )
@@ -5397,13 +5505,101 @@ pub async fn purchases_compare_save(
                 "UPSERT_SUPPLIER_QUOTE",
                 Some(&user.id),
                 &user.full_name,
-                serde_json::json!({ "unit_price": unit_price, "supplier": sup_name }),
+                serde_json::json!({
+                    "unit_price": unit_price,
+                    "bulk_min_qty": bulk_min_qty,
+                    "bulk_discount_bps": bulk_discount_bps,
+                    "bulk_discount_amount": bulk_discount_amount,
+                    "supplier": sup_name,
+                }),
             )
             .await;
-            Redirect::to("/purchases/compare?flash=Harga+toko+berhasil+disimpan").into_response()
+            Redirect::to(&format!(
+                "/purchases/compare?product_id={}&flash=Harga+toko+berhasil+disimpan",
+                form.product_id
+            ))
+            .into_response()
         }
-        Err(e) => Redirect::to(&format!("/purchases/compare?flash=Error:+{e}")).into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/purchases/compare?product_id={}&flash=Error:+{}",
+            form.product_id,
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
     }
+}
+
+pub async fn purchases_compare_save_batch(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(form): Form<PurchaseQuoteBatchForm>,
+) -> Response {
+    if !user.can_manage_products() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengisi harga perbandingan toko",
+        )
+            .into_response();
+    }
+    let items: Vec<RawBatchQuoteItem> = match serde_json::from_str(&form.quotes_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return Redirect::to(&format!(
+                "/purchases/compare?product_id={}&flash=Error:+Format+tidak+valid:+{}",
+                form.product_id,
+                wa_percent_encode(&e.to_string())
+            ))
+            .into_response();
+        }
+    };
+
+    let mut saved_count = 0usize;
+    for it in items {
+        if it.supplier_id.trim().is_empty() || it.unit_price <= 0 {
+            continue;
+        }
+        let bps = parse_percent_to_bps(&it.bulk_discount_pct);
+        if SupplierQuoteRepo::upsert_with_bulk(
+            &state.pool,
+            &form.product_id,
+            Some(&it.supplier_id),
+            "",
+            it.unit_price,
+            it.bulk_min_qty,
+            bps,
+            it.bulk_discount_amount,
+            &it.notes,
+            &user.full_name,
+        )
+        .await
+        .is_ok()
+        {
+            saved_count += 1;
+        }
+    }
+
+    let _ = AuditRepo::log(
+        &state.pool,
+        "SUPPLIER_PRICE_QUOTE",
+        &form.product_id,
+        "BATCH_UPSERT_SUPPLIER_QUOTES",
+        Some(&user.id),
+        &user.full_name,
+        serde_json::json!({ "saved_count": saved_count }),
+    )
+    .await;
+
+    let qty_q = form
+        .sim_qty
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("1");
+    Redirect::to(&format!(
+        "/purchases/compare?product_id={}&qty={}&flash=Berhasil+menyimpan+harga+{}+toko",
+        form.product_id, qty_q, saved_count
+    ))
+    .into_response()
 }
 
 pub async fn purchases_compare_delete(

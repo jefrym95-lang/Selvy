@@ -1,14 +1,43 @@
 {% extends "base.html" %}
 {% block title %}Perbandingan Harga Toko / Supplier{% endblock %}
 {% block content %}
+<style>
+  .cmp-qty-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .cmp-qty-chip {
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    text-decoration: none;
+  }
+  .cmp-qty-chip:hover, .cmp-qty-chip.active {
+    background: var(--primary); border-color: var(--primary); color: #fff; text-decoration: none;
+  }
+  .cmp-bulk-grid {
+    display: grid; grid-template-columns: 74px 72px 110px; gap: 6px; align-items: center;
+  }
+  .cmp-bulk-grid input { min-height: 34px; padding: 5px 7px; font-size: 12.5px; }
+  .cmp-bulk-lbl { font-size: 10.5px; color: var(--muted); font-weight: 600; margin-bottom: 2px; display: block; }
+  .cmp-best-row { background: rgba(16, 185, 129, 0.06); }
+  .cmp-empty-row { opacity: 0.88; }
+  .cmp-disc-pill {
+    display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 700;
+  }
+  .cmp-disc-pill.active { background: #dcfce7; color: #166534; }
+  .cmp-disc-pill.hint { background: #fef3c7; color: #92400e; }
+  @media (max-width: 760px) {
+    .cmp-bulk-grid { grid-template-columns: 68px 66px 96px; }
+  }
+</style>
+
 <div class="topbar">
   <div>
     <h1>Perbandingan Harga Toko (Supplier)</h1>
-    <div class="subtitle">Bandingkan harga beli per barang antar Toko A, Toko B, Toko C sebelum membuat Purchase Order</div>
+    <div class="subtitle">Cari 1 barang → langsung muncul semua toko beserta harga normal &amp; diskon pembelian qty banyak, tanpa perlu ketik nama toko.</div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <a href="/purchases" class="btn btn-secondary btn-pill">← Daftar Pembelian</a>
     {% if user.can_manage_products() %}
+    <a href="/suppliers?action=new" class="btn btn-secondary btn-pill">+ Master Toko</a>
     <a href="/purchases/new" class="btn btn-pill">+ Input Pembelian Baru</a>
     {% endif %}
   </div>
@@ -20,91 +49,237 @@
 
 <div class="grid grid-3" style="margin-bottom:18px;">
   <div class="kpi-card">
-    <div class="kpi-label">Barang Dibandingkan</div>
+    <div class="kpi-label">Barang Sudah Dibandingkan</div>
     <div class="kpi-val">{{ total_products_compared }}</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Total Penawaran Harga Toko</div>
-    <div class="kpi-val">{{ total_quotes }}</div>
+    <div class="kpi-label">Toko / Supplier Aktif</div>
+    <div class="kpi-val">{{ suppliers.len() }}</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Potensi Penghematan / Unit</div>
-    <div class="kpi-val" style="color:var(--ok);">{{ total_potential_savings|idr }}</div>
+    <div class="kpi-label">Potensi Hemat (Qty {{ sim_qty_str }})</div>
+    <div class="kpi-val" style="color:var(--ok);">{{ matrix_potential_savings|idr }}<span style="font-size:12px;font-weight:600;color:var(--muted);"> /unit</span></div>
   </div>
 </div>
 
-{% if user.can_manage_products() %}
+<!-- 1. CARI & PILIH BARANG + SIMULASI QTY BELI -->
 <div class="card" style="margin-bottom:18px;">
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
     <div>
-      <div class="card-title" style="margin:0;">Input / Update Harga Toko (Toko A / Toko B / Toko C)</div>
-      <div class="muted" style="font-size:12px;margin-top:2px;">Staff Admin &amp; Owner dapat mencatat harga penawaran dari beberapa toko untuk membandingkan harga termurah.</div>
+      <div class="card-title" style="margin:0;">1. Cari Barang yang Ingin Dibandingkan</div>
+      <div class="muted" style="font-size:12px;margin-top:2px;">Ketik nama barang di dropdown untuk langsung memunculkan semua toko beserta diskon qty banyak.</div>
     </div>
   </div>
-  <form method="post" action="/purchases/compare" onsubmit="return syncCompareSupplier();">
-    <div class="form-row">
-      <div>
-        <label>Pilih Barang *</label>
-        <select name="product_id" id="cmpProduct" required>
-          <option value="">-- Pilih Barang --</option>
-          {% for p in products %}
-          <option value="{{ p.id }}">{{ p.name }} ({{ p.sku }} • {{ p.unit_code }})</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div>
-        <label>Pilih Toko / Supplier Tersimpan</label>
-        <select name="supplier_id" id="cmpSupSelect" onchange="onCmpSupChange()">
-          <option value="">+ Ketik Nama Toko Baru (Toko A/B/C)...</option>
-          {% for s in suppliers %}
-          <option value="{{ s.id }}">{{ s.name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div id="cmpSupNameWrap">
-        <label>Nama Toko Baru *</label>
-        <input type="text" name="supplier_name" id="cmpSupName" placeholder="Misal: Toko A Jaya / Toko B Makmur">
-      </div>
-    </div>
+  <form method="get" action="/purchases/compare" id="cmpFilterForm">
     <div class="form-row" style="margin-bottom:0;align-items:end;">
-      <div>
-        <label>Harga Beli / Unit (Rp) *</label>
-        <input type="text" inputmode="numeric" data-ribuan="1" name="unit_price" required placeholder="0">
-      </div>
       <div style="grid-column:span 2;">
-        <label>Catatan (Min. Order / Tempo / Ongkir)</label>
-        <input type="text" name="notes" placeholder="Misal: Min 10 pcs, free ongkir, tempo 14 hari">
+        <label>Cari / Pilih Barang *</label>
+        <select name="product_id" id="cmpProduct" onchange="document.getElementById('cmpFilterForm').submit()">
+          <option value="">-- Ketik atau Pilih Barang --</option>
+          {% for p in products %}
+          <option value="{{ p.id }}" {% if let Some(sp) = selected_product %}{% if sp.id == p.id %}selected{% endif %}{% endif %}>{{ p.name }} ({{ p.sku }} • {{ p.unit_code }})</option>
+          {% endfor %}
+        </select>
       </div>
       <div>
-        <button type="submit" class="btn btn-pill" style="width:100%;justify-content:center;">Simpan Harga Toko</button>
+        <label>Simulasi Qty Rencana Beli</label>
+        <input type="number" step="any" min="1" name="qty" id="cmpSimQty" value="{{ sim_qty_str }}" placeholder="1" style="text-align:center;font-weight:700;">
+      </div>
+      <div>
+        <button type="submit" class="btn btn-pill" style="width:100%;justify-content:center;">Tampilkan Semua Toko</button>
       </div>
     </div>
+    {% if let Some(sp) = selected_product %}
+    <div class="cmp-qty-chips">
+      <span class="muted" style="font-size:11.5px;font-weight:600;">Cek cepat qty banyak:</span>
+      <a class="cmp-qty-chip {% if sim_qty_str == "1" %}active{% endif %}" href="/purchases/compare?product_id={{ sp.id }}&qty=1">1 {{ sp.unit_code }}</a>
+      <a class="cmp-qty-chip {% if sim_qty_str == "5" %}active{% endif %}" href="/purchases/compare?product_id={{ sp.id }}&qty=5">5 {{ sp.unit_code }}</a>
+      <a class="cmp-qty-chip {% if sim_qty_str == "10" %}active{% endif %}" href="/purchases/compare?product_id={{ sp.id }}&qty=10">10 {{ sp.unit_code }}</a>
+      <a class="cmp-qty-chip {% if sim_qty_str == "25" %}active{% endif %}" href="/purchases/compare?product_id={{ sp.id }}&qty=25">25 {{ sp.unit_code }}</a>
+      <a class="cmp-qty-chip {% if sim_qty_str == "50" %}active{% endif %}" href="/purchases/compare?product_id={{ sp.id }}&qty=50">50 {{ sp.unit_code }}</a>
+      <a class="cmp-qty-chip {% if sim_qty_str == "100" %}active{% endif %}" href="/purchases/compare?product_id={{ sp.id }}&qty=100">100 {{ sp.unit_code }}</a>
+    </div>
+    {% endif %}
   </form>
+</div>
+
+<!-- 2. MATRIKS SEMUA TOKO UNTUK BARANG TERPILIH -->
+{% if let Some(sp) = selected_product %}
+<div class="card" style="margin-bottom:18px;border-left:4px solid var(--primary);">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
+    <div>
+      <div style="font-size:11.5px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;">Semua Toko untuk Barang Ini</div>
+      <h2 style="margin:3px 0 4px;">{{ sp.name }} <span class="badge">{{ sp.sku }} • {{ sp.unit_code }}</span></h2>
+      <div class="muted" style="font-size:12.5px;">
+        Simulasi pembelian: <strong>{{ sim_qty_str }} {{ sp.unit_code }}</strong> •
+        {% if let Some(best) = matrix_cheapest %}
+        <span style="color:var(--ok);font-weight:700;">★ Termurah: {{ best.supplier_name }} ({{ best.effective_price|idr }}/{{ sp.unit_code }} • Total {{ best.effective_total|idr }})</span>
+        {% else %}
+        <span>Isi harga normal &amp; diskon qty banyak di kolom toko di bawah lalu klik Simpan.</span>
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      {% if let Some(best) = matrix_cheapest %}
+      {% if user.can_manage_products() %}
+      <a href="/purchases/new?supplier_id={{ best.supplier_id }}&product_id={{ sp.id }}&buy_price={{ best.effective_price }}&qty={{ sim_qty_str }}" class="btn btn-sm btn-pill" style="background:var(--ok);border-color:var(--ok);">+ Beli di {{ best.supplier_name }}</a>
+      {% endif %}
+      {% endif %}
+      {% if user.can_manage_products() && !supplier_matrix.is_empty() %}
+      <button type="button" class="btn btn-sm btn-pill" onclick="submitBatchMatrix()">💾 Simpan Semua Harga Toko</button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if supplier_matrix.is_empty() %}
+  <div style="text-align:center;padding:28px 14px;color:var(--muted);">
+    Belum ada toko di Master Supplier. <a href="/suppliers?action=new"><strong>Klik di sini untuk menambahkan Toko A, Toko B, Toko C</strong></a> — setelah itu semua toko otomatis muncul di tabel ini tanpa perlu mengetik ulang nama toko.
+  </div>
+  {% else %}
+  <form method="post" action="/purchases/compare/batch" id="batchMatrixForm" onsubmit="return packBatchMatrix();">
+    <input type="hidden" name="product_id" value="{{ sp.id }}">
+    <input type="hidden" name="sim_qty" value="{{ sim_qty_str }}">
+    <input type="hidden" name="quotes_json" id="batchQuotesJson" value="[]">
+    <div class="table-wrap">
+      <table id="cmpMatrixTable">
+        <thead>
+          <tr>
+            <th style="min-width:160px;">Toko / Supplier</th>
+            <th style="min-width:140px;">Harga Normal / {{ sp.unit_code }}</th>
+            <th style="min-width:265px;">Diskon Qty Banyak (Opsional)</th>
+            <th class="num" style="min-width:160px;">Harga Efektif (Qty {{ sim_qty_str }})</th>
+            <th style="min-width:140px;">Catatan</th>
+            <th style="min-width:110px;">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in supplier_matrix %}
+          <tr class="cmp-m-row {% if row.is_cheapest %}cmp-best-row{% else if row.unit_price == 0 %}cmp-empty-row{% endif %}" data-sup-id="{{ row.supplier_id }}">
+            <td>
+              <div style="font-weight:700;">{{ row.supplier_name }}</div>
+              <div class="muted" style="font-size:11.5px;">{{ row.supplier_code }}{% if !row.supplier_city.is_empty() %} • {{ row.supplier_city }}{% endif %}</div>
+              {% if row.is_cheapest %}
+              <span class="badge b-ok" style="margin-top:4px;">★ Termurah</span>
+              {% else if row.unit_price > 0 && row.diff_from_cheapest > 0 %}
+              <span class="badge b-draft" style="margin-top:4px;color:var(--danger);">+{{ row.diff_from_cheapest|idr }}/{{ sp.unit_code }}</span>
+              {% else %}
+              <span class="muted" style="font-size:11px;display:block;margin-top:3px;">Belum diisi harga</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if user.can_manage_products() %}
+              <input type="text" inputmode="numeric" data-ribuan="1" class="m-price" value="{% if row.unit_price > 0 %}{{ row.unit_price }}{% endif %}" placeholder="Isi harga Rp..." oninput="recalcMatrixRow(this)">
+              {% else %}
+              <strong>{% if row.unit_price > 0 %}{{ row.unit_price|idr }}{% else %}-{% endif %}</strong>
+              {% endif %}
+            </td>
+            <td>
+              {% if user.can_manage_products() %}
+              <div class="cmp-bulk-grid">
+                <div>
+                  <span class="cmp-bulk-lbl">Min. Qty</span>
+                  <input type="number" step="any" min="0" class="m-minqty" value="{% if row.bulk_min_qty > 0.0 %}{{ row.bulk_min_qty }}{% endif %}" placeholder="10" oninput="recalcMatrixRow(this)">
+                </div>
+                <div>
+                  <span class="cmp-bulk-lbl">Diskon %</span>
+                  <input type="text" inputmode="decimal" class="m-discpct" value="{{ row.bulk_discount_pct_str }}" placeholder="5" oninput="recalcMatrixRow(this)">
+                </div>
+                <div>
+                  <span class="cmp-bulk-lbl">atau Pot. Rp</span>
+                  <input type="text" inputmode="numeric" data-ribuan="1" class="m-discamt" value="{% if row.bulk_discount_amount > 0 %}{{ row.bulk_discount_amount }}{% endif %}" placeholder="0" oninput="recalcMatrixRow(this)">
+                </div>
+              </div>
+              <div class="m-bulk-preview">
+                {% if row.has_bulk_discount %}
+                <span class="cmp-disc-pill {% if row.bulk_applied %}active{% else %}hint{% endif %}">
+                  {% if row.bulk_applied %}✓ {% endif %}{{ row.bulk_discount_label }}
+                </span>
+                {% endif %}
+              </div>
+              {% else %}
+                {% if row.has_bulk_discount %}
+                <span class="cmp-disc-pill {% if row.bulk_applied %}active{% else %}hint{% endif %}">{{ row.bulk_discount_label }}</span>
+                {% else %}
+                <span class="muted">-</span>
+                {% endif %}
+              {% endif %}
+            </td>
+            <td class="num">
+              <div class="m-eff-price" style="font-weight:800;font-size:14px;{% if row.is_cheapest %}color:var(--ok);{% endif %}">
+                {% if row.unit_price > 0 %}{{ row.effective_price|idr }}{% else %}-{% endif %}
+              </div>
+              <div class="m-eff-total muted" style="font-size:11.5px;">
+                {% if row.unit_price > 0 %}Total: {{ row.effective_total|idr }}{% endif %}
+              </div>
+            </td>
+            <td>
+              {% if user.can_manage_products() %}
+              <input type="text" class="m-notes" value="{{ row.notes }}" placeholder="Free ongkir / tempo..." style="min-height:34px;font-size:12.5px;">
+              {% else %}
+              <span style="font-size:12.5px;">{{ row.notes }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                {% if row.unit_price > 0 && user.can_manage_products() %}
+                <a href="/purchases/new?supplier_id={{ row.supplier_id }}&product_id={{ sp.id }}&buy_price={{ row.effective_price }}&qty={{ sim_qty_str }}" class="btn btn-secondary btn-sm">Beli</a>
+                {% endif %}
+                {% if let Some(qid) = row.quote_id %}
+                {% if user.can_manage_products() %}
+                <button type="button" class="btn btn-danger btn-sm" title="Hapus harga toko ini" onclick="deleteQuoteById('{{ qid }}', '{{ row.supplier_name }}')">×</button>
+                {% endif %}
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if user.can_manage_products() %}
+    <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <span class="muted" style="font-size:12px;">Tips: Isi harga di beberapa toko sekaligus (termasuk Min. Qty &amp; Diskon % atau Potongan Rp jika beli banyak), lalu klik tombol Simpan di samping.</span>
+      <button type="submit" class="btn btn-pill">💾 Simpan Semua Harga Toko</button>
+    </div>
+    {% endif %}
+  </form>
+  {% endif %}
 </div>
 {% endif %}
 
-<div class="card" style="margin-bottom:18px;">
+<!-- Hidden delete form (outside batch form to avoid nested forms) -->
+<form method="post" id="delQuoteForm" style="display:none;"></form>
+
+<!-- 3. RINGKASAN SEMUA BARANG YANG SUDAH MEMILIKI PERBANDINGAN -->
+<div class="card" style="margin-bottom:14px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+    <div>
+      <div class="card-title" style="margin:0;">Ringkasan Semua Barang yang Sudah Dibandingkan ({{ comparisons.len() }})</div>
+      <div class="muted" style="font-size:12px;">Klik <strong>Buka Semua Toko</strong> pada barang mana saja untuk mengedit harga atau simulasi qty banyak di matriks atas.</div>
+    </div>
+  </div>
   <form method="get" action="/purchases/compare" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-    <input type="text" name="q" value="{{ search_query }}" placeholder="Cari nama barang, SKU, atau nama toko..." style="flex:1;min-width:220px;">
+    <input type="hidden" name="qty" value="{{ sim_qty_str }}">
+    <input type="text" name="q" value="{{ search_query }}" placeholder="Filter ringkasan berdasarkan nama barang, SKU, atau toko..." style="flex:1;min-width:220px;">
     <button type="submit" class="btn btn-secondary">Cari</button>
     {% if !search_query.is_empty() %}
-    <a href="/purchases/compare" class="btn btn-secondary">Reset</a>
+    <a href="/purchases/compare?qty={{ sim_qty_str }}" class="btn btn-secondary">Reset</a>
     {% endif %}
   </form>
 </div>
 
 {% if comparisons.is_empty() %}
 <div class="card">
-  <div style="text-align:center;padding:36px 16px;color:var(--muted);">
-    <div style="font-size:28px;margin-bottom:8px;">⚖️</div>
-    <strong style="color:var(--text);display:block;margin-bottom:4px;">Belum ada data perbandingan harga toko</strong>
-    <span style="font-size:13px;">Gunakan form di atas untuk mengisi harga beli dari Toko A, Toko B, Toko C agar sistem otomatis menandai toko termurah.</span>
+  <div style="text-align:center;padding:30px 16px;color:var(--muted);">
+    <div style="font-size:26px;margin-bottom:6px;">⚖️</div>
+    <strong style="color:var(--text);display:block;margin-bottom:4px;">Belum ada data harga toko tersimpan</strong>
+    <span style="font-size:13px;">Pilih barang di bagian atas, isi harga di kolom masing-masing toko, lalu klik <strong>Simpan Semua Harga Toko</strong>.</span>
   </div>
 </div>
 {% endif %}
 
 {% for comp in comparisons %}
-<div class="card" style="margin-bottom:16px;">
+<div class="card" style="margin-bottom:14px;">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
     <div>
       <strong style="font-size:15px;">{{ comp.product_name }}</strong>
@@ -112,12 +287,13 @@
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       {% if let Some(best) = comp.cheapest_quote %}
-      <span class="badge badge-ok">★ Termurah: {{ best.supplier_name }} ({{ best.unit_price|idr }})</span>
+      <span class="badge b-ok">★ Termurah: {{ best.supplier_name }} ({{ best.effective_price|idr }})</span>
       {% if comp.potential_savings > 0 %}
       <span class="badge" style="background:rgba(16,185,129,.12);color:#047857;">Hemat {{ comp.potential_savings|idr }}/{{ comp.unit_code }}</span>
       {% endif %}
+      <a href="/purchases/compare?product_id={{ comp.product_id }}&qty={{ sim_qty_str }}" class="btn btn-secondary btn-sm">Buka Semua Toko →</a>
       {% if user.can_manage_products() %}
-      <a href="/purchases/new?supplier_id={{ best.supplier_id }}&product_id={{ comp.product_id }}&buy_price={{ best.unit_price }}" class="btn btn-sm btn-pill">+ Beli di Termurah</a>
+      <a href="/purchases/new?supplier_id={{ best.supplier_id }}&product_id={{ comp.product_id }}&buy_price={{ best.effective_price }}&qty={{ sim_qty_str }}" class="btn btn-sm btn-pill">+ Beli di Termurah</a>
       {% endif %}
       {% endif %}
     </div>
@@ -127,44 +303,39 @@
       <thead>
         <tr>
           <th>Toko / Supplier</th>
-          <th class="num">Harga / {{ comp.unit_code }}</th>
-          <th class="num">Selisih vs Termurah</th>
+          <th class="num">Harga Normal</th>
+          <th>Diskon Qty Banyak</th>
+          <th class="num">Harga Efektif (Qty {{ sim_qty_str }})</th>
+          <th class="num">Selisih</th>
           <th>Catatan</th>
-          <th>Diinput Oleh</th>
-          {% if user.can_manage_products() %}
-          <th>Aksi</th>
-          {% endif %}
         </tr>
       </thead>
       <tbody>
         {% for q in comp.quotes %}
-        <tr>
+        <tr {% if q.is_cheapest %}class="cmp-best-row"{% endif %}>
           <td>
             <strong>{{ q.supplier_name }}</strong>
             {% if q.is_cheapest %}
-            <span class="badge badge-ok" style="margin-left:6px;">★ Termurah</span>
+            <span class="badge b-ok" style="margin-left:6px;">★ Termurah</span>
             {% endif %}
           </td>
-          <td class="num"><strong>{{ q.unit_price|idr }}</strong></td>
+          <td class="num">{{ q.unit_price|idr }}</td>
+          <td>
+            {% if q.has_bulk_discount %}
+            <span class="cmp-disc-pill active">{{ q.bulk_discount_label }}</span>
+            {% else %}
+            <span class="muted">-</span>
+            {% endif %}
+          </td>
+          <td class="num"><strong>{{ q.effective_price|idr }}</strong></td>
           <td class="num">
             {% if q.is_cheapest %}
-            <span style="color:var(--ok);font-weight:600;">Terbaik</span>
+            <span style="color:var(--ok);font-weight:700;">Terbaik</span>
             {% else %}
             <span style="color:var(--danger);">+{{ q.diff_from_cheapest|idr }}</span>
             {% endif %}
           </td>
           <td>{{ q.notes }}</td>
-          <td><span class="muted" style="font-size:12px;">{{ q.updated_by }}</span></td>
-          {% if user.can_manage_products() %}
-          <td>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <a href="/purchases/new?supplier_id={{ q.supplier_id }}&product_id={{ comp.product_id }}&buy_price={{ q.unit_price }}" class="btn btn-secondary btn-sm">Beli</a>
-              <form method="post" action="/purchases/compare/{{ q.id }}/delete" onsubmit="return confirm('Hapus harga dari {{ q.supplier_name }}?');" style="display:inline;">
-                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
-              </form>
-            </div>
-          </td>
-          {% endif %}
         </tr>
         {% endfor %}
       </tbody>
@@ -174,29 +345,93 @@
 {% endfor %}
 
 <script>
-function onCmpSupChange() {
-  const sel = document.getElementById('cmpSupSelect');
-  const wrap = document.getElementById('cmpSupNameWrap');
-  const inp = document.getElementById('cmpSupName');
-  if (!sel || !wrap || !inp) return;
-  if (sel.value) {
-    wrap.style.opacity = '0.5';
-    inp.required = false;
-  } else {
-    wrap.style.opacity = '1';
-    inp.required = true;
-  }
+const SIM_QTY = {{ sim_qty }};
+const UNIT_CODE = "{% if let Some(sp) = selected_product %}{{ sp.unit_code }}{% else %}PCS{% endif %}";
+
+function fmtIdrLocal(n) {
+  const v = Math.round(Number(n) || 0);
+  return 'Rp' + v.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
-function syncCompareSupplier() {
-  const sel = document.getElementById('cmpSupSelect');
-  const inp = document.getElementById('cmpSupName');
-  if (sel && !sel.value && inp && !inp.value.trim()) {
-    alert('Pilih toko tersimpan atau ketik nama toko baru (misal: Toko A).');
-    inp.focus();
+
+function recalcMatrixRow(el) {
+  const tr = el.closest('tr');
+  if (!tr) return;
+  const price = parseRibuan(tr.querySelector('.m-price')?.value || '0');
+  const minQty = parseFloat(tr.querySelector('.m-minqty')?.value || '0') || 0;
+  const discPct = parseFloat(String(tr.querySelector('.m-discpct')?.value || '0').replace(',', '.')) || 0;
+  const discAmt = parseRibuan(tr.querySelector('.m-discamt')?.value || '0');
+  const prevBox = tr.querySelector('.m-bulk-preview');
+  const effPriceEl = tr.querySelector('.m-eff-price');
+  const effTotalEl = tr.querySelector('.m-eff-total');
+
+  if (price <= 0) {
+    if (prevBox) prevBox.innerHTML = '';
+    if (effPriceEl) effPriceEl.textContent = '-';
+    if (effTotalEl) effTotalEl.textContent = '';
+    return;
+  }
+
+  let bulkPrice = price;
+  if (minQty > 0 && (discPct > 0 || discAmt > 0)) {
+    const pctCut = Math.round(price * Math.min(100, Math.max(0, discPct)) / 100);
+    bulkPrice = Math.max(0, price - pctCut - Math.max(0, discAmt));
+  }
+  const hasBulk = minQty > 0 && bulkPrice < price;
+  const applied = hasBulk && SIM_QTY >= minQty;
+  const effPrice = applied ? bulkPrice : price;
+  const effTotal = Math.round(effPrice * SIM_QTY);
+
+  if (prevBox) {
+    if (hasBulk) {
+      const cls = applied ? 'active' : 'hint';
+      const prefix = applied ? '✓ ' : '';
+      const discText = discPct > 0 && discAmt > 0
+        ? `Diskon ${discPct}% + ${fmtIdrLocal(discAmt)}`
+        : (discPct > 0 ? `Diskon ${discPct}%` : `Potongan ${fmtIdrLocal(discAmt)}`);
+      prevBox.innerHTML = `<span class="cmp-disc-pill ${cls}">${prefix}Beli ≥ ${minQty} ${UNIT_CODE}: ${discText} → ${fmtIdrLocal(bulkPrice)}</span>`;
+    } else {
+      prevBox.innerHTML = '';
+    }
+  }
+  if (effPriceEl) effPriceEl.textContent = fmtIdrLocal(effPrice);
+  if (effTotalEl) effTotalEl.textContent = 'Total: ' + fmtIdrLocal(effTotal);
+}
+
+function packBatchMatrix() {
+  const rows = [];
+  document.querySelectorAll('#cmpMatrixTable tbody tr.cmp-m-row').forEach(function(tr) {
+    const supId = tr.dataset.supId || '';
+    const price = parseRibuan(tr.querySelector('.m-price')?.value || '0');
+    if (!supId || price <= 0) return;
+    rows.push({
+      supplier_id: supId,
+      unit_price: price,
+      bulk_min_qty: parseFloat(tr.querySelector('.m-minqty')?.value || '0') || 0,
+      bulk_discount_pct: String(tr.querySelector('.m-discpct')?.value || '').trim(),
+      bulk_discount_amount: parseRibuan(tr.querySelector('.m-discamt')?.value || '0'),
+      notes: String(tr.querySelector('.m-notes')?.value || '').trim()
+    });
+  });
+  if (!rows.length) {
+    alert('Isi harga normal minimal pada 1 toko terlebih dahulu sebelum menyimpan.');
     return false;
   }
+  document.getElementById('batchQuotesJson').value = JSON.stringify(rows);
   return true;
 }
-onCmpSupChange();
+
+function submitBatchMatrix() {
+  const form = document.getElementById('batchMatrixForm');
+  if (form && packBatchMatrix()) {
+    form.submit();
+  }
+}
+
+function deleteQuoteById(qid, supName) {
+  if (!confirm('Hapus harga dari ' + supName + '?')) return;
+  const f = document.getElementById('delQuoteForm');
+  f.action = '/purchases/compare/' + encodeURIComponent(qid) + '/delete';
+  f.submit();
+}
 </script>
 {% endblock %}

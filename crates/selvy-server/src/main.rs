@@ -132,6 +132,10 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::purchases_compare_page).post(handlers::purchases_compare_save),
         )
         .route(
+            "/purchases/compare/batch",
+            post(handlers::purchases_compare_save_batch),
+        )
+        .route(
             "/purchases/compare/{id}/delete",
             post(handlers::purchases_compare_delete),
         )

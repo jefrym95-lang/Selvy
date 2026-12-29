@@ -214,6 +214,7 @@ addRow();
   }
   const prodId = params.get('product_id');
   const buyPrice = parseInt(params.get('buy_price') || '0', 10);
+  const preQty = parseFloat(params.get('qty') || '0');
   if (prodId) {
     const p = CATALOG.find(x => x.id === prodId);
     const firstRow = document.querySelector('#itemsBody tr');
@@ -221,6 +222,7 @@ addRow();
       firstRow.querySelector('.it-pid').value = p.id;
       firstRow.querySelector('.it-name').value = p.name;
       firstRow.querySelector('.it-unit').value = p.unit_code;
+      if (preQty > 0) firstRow.querySelector('.it-qty').value = preQty;
       setRibuanInput(firstRow.querySelector('.it-cost'), buyPrice > 0 ? buyPrice : (p.buy_price > 0 ? p.buy_price : p.sell_price));
       recalcTotals();
     }

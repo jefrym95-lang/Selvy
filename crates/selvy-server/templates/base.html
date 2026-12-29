@@ -1777,33 +1777,27 @@ function copyWaComposer() {
       steps: [
         {
           path: '/purchases/compare',
-          selector: '#cmpProduct',
-          tag: 'Pilih Barang',
-          text: 'Selamat datang di menu Perbandingan Harga Toko. Pertama, pilih barang yang ingin Anda bandingkan harga belinya dari beberapa toko.'
+          selector: '#cmpProduct, .ss-wrap',
+          tag: 'Cari Barang',
+          text: 'Selamat datang di Perbandingan Harga Toko. Cukup ketik dan pilih barang yang ingin Anda cari di sini — semua toko dari master supplier akan langsung muncul tanpa perlu mengetik nama toko.'
         },
         {
           path: '/purchases/compare',
-          selector: '#cmpSupSelect',
-          tag: 'Toko A / B / C',
-          text: 'Selanjutnya pilih supplier yang sudah tersimpan, atau biarkan kosong lalu ketik nama toko baru seperti Toko A Jaya, Toko B Makmur, atau Toko C.'
+          selector: '#cmpSimQty',
+          tag: 'Simulasi Qty Banyak',
+          text: 'Masukkan rencana jumlah beli atau klik tombol cepat seperti 10, 25, atau 50 unit untuk melihat toko mana yang paling murah jika mendapat diskon pembelian qty banyak.'
         },
         {
           path: '/purchases/compare',
-          selector: 'input[name="unit_price"]',
-          tag: 'Harga Beli',
-          text: 'Masukkan harga beli per unit beserta catatan minimal order atau ongkir, lalu klik Simpan Harga Toko. Baik Owner maupun Staff Admin bisa mengisi tabel perbandingan ini.'
-        },
-        {
-          path: '/purchases/compare',
-          selector: 'button[type="submit"]',
-          tag: 'Otomatis Termurah',
-          text: 'Sistem akan otomatis menandai toko paling murah dengan badge Bintang Termurah, menghitung selisih harga, dan menyediakan tombol satu klik Beli di Termurah.'
+          selector: '#cmpMatrixTable',
+          tag: 'Semua Toko & Diskon',
+          text: 'Di tabel ini, semua toko langsung tampil sejajar. Staff Admin maupun Owner cukup mengisi Harga Normal serta Min Qty dan Diskon persen atau potongan Rupiah bila beli banyak, lalu klik Simpan Semua Harga Toko.'
         },
         {
           path: '/purchases',
           selector: 'a[href="/purchases/new"]',
           tag: 'Input Pembelian',
-          text: 'Dari Daftar Pembelian, klik Input Pembelian Baru untuk mencatat pembelian ke supplier, memperbarui HPP otomatis saat barang diterima, dan mencatat pembayaran hutang supplier.'
+          text: 'Setelah menemukan toko termurah, klik tombol Beli untuk langsung masuk ke form Input Pembelian Baru dengan supplier, barang, qty, dan harga diskon terisi otomatis.'
         }
       ]
     },
