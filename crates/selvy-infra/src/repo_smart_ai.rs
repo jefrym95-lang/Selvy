@@ -288,7 +288,28 @@ impl SmartAiRepo {
             let margin_pct = compute_margin_percent(rev, profit);
             let share_pct = (rev as f64 / prod_rev_total as f64) * 100.0;
 
-            let (tier, tier_label, recommendation) = if margin_pct < 10.0 && rev > 0 {
+            let (tier, tier_label, recommendation) = if !can_view_profit {
+                if share_pct >= 5.0 || freq >= 3 {
+                    star_product_count += 1;
+                    (
+                        "STAR",
+                        "Produk Bintang",
+                        "Jaga ketersediaan stok & jadikan produk utama untuk penawaran kontrak tahunan.",
+                    )
+                } else if freq >= 2 {
+                    (
+                        "ACTIVE",
+                        "Produk Aktif",
+                        "Pastikan pasokan stabil dan tawarkan secara berkala ke pelanggan eksisting.",
+                    )
+                } else {
+                    (
+                        "SLOW_MOVING",
+                        "Perlu Dorongan Penjualan",
+                        "Tawarkan dalam paket bundling bersama produk terlaris.",
+                    )
+                }
+            } else if margin_pct < 10.0 && rev > 0 {
                 low_margin_product_count += 1;
                 (
                     "VOLUME_LOW_MARGIN",
@@ -666,9 +687,13 @@ impl SmartAiRepo {
                 .then_with(|| b.days_since.cmp(&a.days_since))
         });
         customer_profitability.sort_by(|a, b| {
-            b.total_profit
-                .cmp(&a.total_profit)
-                .then_with(|| b.total_spend.cmp(&a.total_spend))
+            if can_view_profit {
+                b.total_profit
+                    .cmp(&a.total_profit)
+                    .then_with(|| b.total_spend.cmp(&a.total_spend))
+            } else {
+                b.total_spend.cmp(&a.total_spend)
+            }
         });
 
         Ok(SmartBusinessOverview {

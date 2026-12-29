@@ -17,7 +17,7 @@ use selvy_domain::{
 use selvy_infra::{
     AuditRepo, AuthRepo, CustomerPriceRepo, CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter,
     OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, PushRepo, RoleRepo, SettingsRepo,
-    SmartAiRepo, SupplierQuoteRepo, SupplierRepo, SyncLogRepo, export_orders_xlsx,
+    SmartAiRepo, SupplierQuoteRepo, SupplierRepo, SyncLogRepo, export_orders_xlsx_filtered,
     generate_delivery_order_pdf, generate_invoice_pdf, generate_quotation_pdf,
     sync_backup_to_google_sheets,
 };
@@ -2291,12 +2291,18 @@ pub async fn reports_page(
     let mode = q.mode.unwrap_or_else(|| "po".to_string());
     if matches!(
         mode.as_str(),
-        "profit_loss" | "balance_sheet" | "trial_balance" | "cashflow"
+        "profit_loss"
+            | "buy_sell"
+            | "tax"
+            | "expenses_report"
+            | "balance_sheet"
+            | "trial_balance"
+            | "cashflow"
     ) && !user.can_view_cost_and_profit()
     {
         return (
             StatusCode::FORBIDDEN,
-            "Role Anda tidak memiliki izin melihat laporan keuangan sensitif (Laba/Rugi, Neraca, Kas)",
+            "Role Anda tidak memiliki izin melihat laporan keuangan sensitif (Laba/Rugi, Selisih Beli-Jual, Pajak, Biaya, Neraca, Kas)",
         )
             .into_response();
     }
@@ -2823,14 +2829,24 @@ pub async fn reports_page(
             };
         }
         "top_products" | "sell_items" | "item_report" => {
+            let show_profit = user.can_view_cost_and_profit();
             generic_headers = if mode == "top_products" {
-                vec![
-                    "Nama Barang".into(),
-                    "Unit".into(),
-                    "Qty Terjual".into(),
-                    "Total Omzet".into(),
-                    "Total Profit".into(),
-                ]
+                if show_profit {
+                    vec![
+                        "Nama Barang".into(),
+                        "Unit".into(),
+                        "Qty Terjual".into(),
+                        "Total Omzet".into(),
+                        "Total Profit".into(),
+                    ]
+                } else {
+                    vec![
+                        "Nama Barang".into(),
+                        "Unit".into(),
+                        "Qty Terjual".into(),
+                        "Total Omzet".into(),
+                    ]
+                }
             } else {
                 vec![
                     "Tanggal".into(),
@@ -2845,7 +2861,7 @@ pub async fn reports_page(
             if mode == "top_products" {
                 let rows = sqlx::query(
                     "SELECT oi.product_name_snapshot, oi.unit_snapshot,
-                            SUM(oi.qty) AS qty_sum, SUM(oi.line_total) AS rev,
+                            CAST(SUM(oi.qty) AS REAL) AS qty_sum, SUM(oi.line_total) AS rev,
                             SUM(oi.line_total - ROUND(oi.qty * oi.unit_cost_snapshot)) AS prof
                      FROM order_items oi JOIN orders o ON o.id = oi.order_id
                      WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND o.order_date >= ? AND o.order_date <= ?
@@ -2857,23 +2873,37 @@ pub async fn reports_page(
                     let prof: i64 = r.get("prof");
                     total_revenue += rev;
                     total_profit += prof;
-                    all_generic_rows.push(ReportTableRow {
-                        cells: vec![
-                            rcell(r.get::<String, _>("product_name_snapshot"), false, None),
-                            rcell(r.get::<String, _>("unit_snapshot"), false, None),
-                            rcell(format!("{:.2}", r.get::<f64, _>("qty_sum")), true, None),
-                            rcell(format_idr(rev), true, None),
-                            rcell(format_idr(prof), true, None),
-                        ],
-                    });
+                    let mut cells = vec![
+                        rcell(r.get::<String, _>("product_name_snapshot"), false, None),
+                        rcell(r.get::<String, _>("unit_snapshot"), false, None),
+                        rcell(
+                            format!("{:.2}", r.try_get::<f64, _>("qty_sum").unwrap_or(0.0)),
+                            true,
+                            None,
+                        ),
+                        rcell(format_idr(rev), true, None),
+                    ];
+                    if show_profit {
+                        cells.push(rcell(format_idr(prof), true, None));
+                    }
+                    all_generic_rows.push(ReportTableRow { cells });
                 }
-                generic_totals = vec![
-                    rcell("TOTAL", false, None),
-                    rcell("", false, None),
-                    rcell("", true, None),
-                    rcell(format_idr(total_revenue), true, None),
-                    rcell(format_idr(total_profit), true, None),
-                ];
+                generic_totals = if show_profit {
+                    vec![
+                        rcell("TOTAL", false, None),
+                        rcell("", false, None),
+                        rcell("", true, None),
+                        rcell(format_idr(total_revenue), true, None),
+                        rcell(format_idr(total_profit), true, None),
+                    ]
+                } else {
+                    vec![
+                        rcell("TOTAL", false, None),
+                        rcell("", false, None),
+                        rcell("", true, None),
+                        rcell(format_idr(total_revenue), true, None),
+                    ]
+                };
             } else {
                 let rows = sqlx::query(
                     "SELECT o.id, o.order_date, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS cname,
@@ -3078,13 +3108,23 @@ pub async fn reports_page(
             ];
         }
         "sales_rep" => {
-            generic_headers = vec![
-                "Sales / Pembuat".into(),
-                "Total Penawaran".into(),
-                "Jadi PO".into(),
-                "Total Omzet PO".into(),
-                "Total Profit".into(),
-            ];
+            let show_profit = user.can_view_cost_and_profit();
+            generic_headers = if show_profit {
+                vec![
+                    "Sales / Pembuat".into(),
+                    "Total Penawaran".into(),
+                    "Jadi PO".into(),
+                    "Total Omzet PO".into(),
+                    "Total Profit".into(),
+                ]
+            } else {
+                vec![
+                    "Sales / Pembuat".into(),
+                    "Total Penawaran".into(),
+                    "Jadi PO".into(),
+                    "Total Omzet PO".into(),
+                ]
+            };
             let rows = sqlx::query(
                 "SELECT COALESCE(NULLIF(created_by,''), 'Admin') AS rep,
                         COUNT(*) AS tot_q,
@@ -3099,27 +3139,37 @@ pub async fn reports_page(
                 let prof: i64 = r.get("prof");
                 total_revenue += rev;
                 total_profit += prof;
-                all_generic_rows.push(ReportTableRow {
-                    cells: vec![
-                        rcell(r.get::<String, _>("rep"), false, None),
-                        rcell(format!("{}", r.get::<i64, _>("tot_q")), true, None),
-                        rcell(
-                            format!("{}", r.get::<Option<i64>, _>("po_cnt").unwrap_or(0)),
-                            true,
-                            None,
-                        ),
-                        rcell(format_idr(rev), true, None),
-                        rcell(format_idr(prof), true, None),
-                    ],
-                });
+                let mut cells = vec![
+                    rcell(r.get::<String, _>("rep"), false, None),
+                    rcell(format!("{}", r.get::<i64, _>("tot_q")), true, None),
+                    rcell(
+                        format!("{}", r.get::<Option<i64>, _>("po_cnt").unwrap_or(0)),
+                        true,
+                        None,
+                    ),
+                    rcell(format_idr(rev), true, None),
+                ];
+                if show_profit {
+                    cells.push(rcell(format_idr(prof), true, None));
+                }
+                all_generic_rows.push(ReportTableRow { cells });
             }
-            generic_totals = vec![
-                rcell("TOTAL", false, None),
-                rcell("", true, None),
-                rcell("", true, None),
-                rcell(format_idr(total_revenue), true, None),
-                rcell(format_idr(total_profit), true, None),
-            ];
+            generic_totals = if show_profit {
+                vec![
+                    rcell("TOTAL", false, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_revenue), true, None),
+                    rcell(format_idr(total_profit), true, None),
+                ]
+            } else {
+                vec![
+                    rcell("TOTAL", false, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_revenue), true, None),
+                ]
+            };
         }
         "balance_sheet" => {
             generic_headers = vec!["Pos Neraca".into(), "Kategori".into(), "Nilai (Rp)".into()];
@@ -3443,7 +3493,11 @@ pub async fn reports_export_xlsx(
         .await
         .unwrap_or_default();
 
-    match export_orders_xlsx("Laporan Penjualan KKM", &orders) {
+    match export_orders_xlsx_filtered(
+        "Laporan Penjualan",
+        &orders,
+        user.can_view_cost_and_profit(),
+    ) {
         Ok(bytes) => (
             StatusCode::OK,
             [
@@ -5676,7 +5730,7 @@ pub async fn expenses_page(
     State(state): State<AppState>,
     Query(q): Query<ExpensesQuery>,
 ) -> Response {
-    if !user.can_record_payment() && !user.can_view_cost_and_profit() {
+    if !user.can_view_cost_and_profit() {
         return (
             StatusCode::FORBIDDEN,
             "Role Anda tidak memiliki izin membuka Biaya Operasional",
@@ -5744,7 +5798,7 @@ pub async fn expense_save(
     State(state): State<AppState>,
     Form(f): Form<ExpenseForm>,
 ) -> Response {
-    if !user.can_record_payment() && !user.can_view_cost_and_profit() {
+    if !user.can_view_cost_and_profit() {
         return (
             StatusCode::FORBIDDEN,
             "Role Anda tidak memiliki izin mencatat biaya operasional",
@@ -5812,7 +5866,7 @@ pub async fn expense_delete(
 // ==================== AKUN PEMBAYARAN & HEADER NOTIFICATIONS ====================
 
 pub async fn accounts_page(AuthUser(user): AuthUser, State(state): State<AppState>) -> Response {
-    if !user.can_record_payment() && !user.can_view_cost_and_profit() {
+    if !user.can_view_cost_and_profit() {
         return (
             StatusCode::FORBIDDEN,
             "Role Anda tidak memiliki izin membuka Akun Pembayaran & Saldo Bank",

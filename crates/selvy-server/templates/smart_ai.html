@@ -183,11 +183,11 @@
     </div>
   </div>
 
-  <!-- 4. Analisis Profitabilitas Pelanggan -->
+  <!-- 4. Analisis Profitabilitas / Pelanggan Terbaik -->
   <div class="ai-box">
     <div class="ai-box-head" style="background:#1d4ed8;">
-      <span>4. Analisis Profitabilitas Pelanggan (Customer Profitability)</span>
-      <span style="font-size:12px;opacity:.9;">Top Margin</span>
+      <span>{% if can_view_profit %}4. Analisis Profitabilitas Pelanggan (Customer Profitability){% else %}4. Pelanggan Terbaik (Top Belanja){% endif %}</span>
+      <span style="font-size:12px;opacity:.9;">{% if can_view_profit %}Top Margin{% else %}Top Omzet{% endif %}</span>
     </div>
     <div class="ai-box-body">
       <table>
@@ -196,7 +196,7 @@
         </thead>
         <tbody>
           {% if ai.customer_profitability.is_empty() %}
-          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Belum ada data transaksi PO.</td></tr>
+          <tr><td colspan="{% if can_view_profit %}4{% else %}2{% endif %}" class="muted" style="text-align:center;padding:18px;">Belum ada data transaksi PO.</td></tr>
           {% else %}
           {% for cp in ai.customer_profitability %}
           <tr>
@@ -218,13 +218,13 @@
 <!-- Tabs lanjutan: Antrean Penagihan, Analisa Produk, & Rekomendasi -->
 <div class="tabs">
   <a class="tab {% if active_tab == "overview" || active_tab == "crm" %}active{% endif %}" href="/smart-ai?tab=overview&preset={{ preset }}">Antrean Penagihan (AR: {{ ai.collection_queue.len() }})</a>
-  <a class="tab {% if active_tab == "products" %}active{% endif %}" href="/smart-ai?tab=products&preset={{ preset }}">Analisa Produk &amp; Margin ({{ ai.product_insights.len() }})</a>
+  <a class="tab {% if active_tab == "products" %}active{% endif %}" href="/smart-ai?tab=products&preset={{ preset }}">{% if can_view_profit %}Analisa Produk &amp; Margin{% else %}Analisa Produk{% endif %} ({{ ai.product_insights.len() }})</a>
   <a class="tab {% if active_tab == "strategy" %}active{% endif %}" href="/smart-ai?tab=strategy&preset={{ preset }}">Rekomendasi Strategis ({{ ai.recommendations.len() }})</a>
 </div>
 
 {% if active_tab == "products" %}
 <div class="card">
-  <h2>Matriks Profitabilitas &amp; Performa Produk</h2>
+  <h2>{% if can_view_profit %}Matriks Profitabilitas &amp; Performa Produk{% else %}Performa Penjualan Produk{% endif %}</h2>
   <div class="table-wrap">
     <table>
       <thead>

@@ -713,8 +713,9 @@
         {% if user.can_manage_products() %}<a class="hdr-pop-item" href="/purchases/new">+ Pembelian Barang</a>{% endif %}
         {% if user.can_manage_customers() %}<a class="hdr-pop-item" href="/customers?action=new">+ Customer Baru</a>{% endif %}
         {% if user.can_manage_products() %}<a class="hdr-pop-item" href="/suppliers?action=new">+ Supplier Baru</a>{% endif %}
+        {% if user.can_manage_products() %}<a class="hdr-pop-item" href="/purchases/compare">+ Perbandingan Harga Toko</a>{% endif %}
         {% if user.can_manage_products() %}<a class="hdr-pop-item" href="/products?action=new">+ Barang Baru</a>{% endif %}
-        {% if user.can_manage_products() %}<a class="hdr-pop-item" href="/expenses?action=new">+ Biaya Operasional</a>{% endif %}
+        {% if user.can_view_cost_and_profit() %}<a class="hdr-pop-item" href="/expenses?action=new">+ Biaya Operasional</a>{% endif %}
       </div>
     </div>
 
@@ -872,7 +873,7 @@
         </div>
       </div>
 
-      {% if user.can_record_payment() || user.can_view_cost_and_profit() %}
+      {% if user.can_view_cost_and_profit() %}
       <div class="nav-group {% if active_nav == "expenses" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
@@ -908,9 +909,9 @@
           <span class="nav-arrow">›</span>
         </button>
         <div class="nav-sub">
-          <a href="/reports?mode=profit_loss">Laporan Laba / Rugi</a>
-          <a href="/reports?mode=buy_sell">Pembelian &amp; Penjualan</a>
-          <a href="/reports?mode=tax">Laporan Pajak (PPN)</a>
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=profit_loss">Laporan Laba / Rugi</a>{% endif %}
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=buy_sell">Pembelian &amp; Penjualan</a>{% endif %}
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=tax">Laporan Pajak (PPN)</a>{% endif %}
           <a href="/reports?mode=contact_ledger">Laporan Pemasok &amp; Pelanggan</a>
           <a href="/reports?mode=stock">Laporan Stok &amp; Katalog</a>
           <a href="/reports?mode=top_products">Produk Terlaris</a>
@@ -919,11 +920,11 @@
           <a href="/reports?mode=sell_items">Laporan Penjualan Produk</a>
           <a href="/reports?mode=purchase_payments">Laporan Pembayaran Pembelian</a>
           <a href="/reports?mode=sell_payments">Laporan Pembayaran Penjualan</a>
-          <a href="/reports?mode=expenses_report">Laporan Biaya</a>
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=expenses_report">Laporan Biaya</a>{% endif %}
           <a href="/reports?mode=sales_rep">Laporan Sales Representative</a>
           <a href="/reports?mode=unpaid">Buku Besar Piutang (AR)</a>
           <a href="/reports?mode=payables">Buku Besar Hutang (AP)</a>
-          <a href="/reports?mode=activity_log">Log Aktivitas (Audit)</a>
+          {% if user.can_manage_settings() || user.can_manage_users() %}<a href="/reports?mode=activity_log">Log Aktivitas (Audit)</a>{% endif %}
         </div>
       </div>
       {% endif %}

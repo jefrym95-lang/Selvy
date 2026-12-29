@@ -894,21 +894,21 @@ async fn test_staff_admin_role_anti_fraud_permissions() {
         .unwrap()
         .expect("staff_admin must authenticate");
 
-    // Operational permissions allowed
+    // Operational permissions allowed (complete Pembelian -> Penjualan without sensitive profit/admin)
     assert_eq!(staff.role_code, "STAFF_ADMIN");
     assert!(staff.can_manage_orders());
     assert!(staff.can_approve_po());
     assert!(staff.can_manage_delivery());
+    assert!(staff.can_record_payment());
     assert!(staff.can_manage_customers());
+    assert!(staff.can_manage_pricing());
     assert!(staff.can_manage_products());
+    assert!(staff.can_view_reports());
+    assert!(staff.can_export_reports());
 
-    // Anti-fraud sensitive permissions strictly denied
+    // Anti-fraud & sensitive permissions strictly denied
     assert!(!staff.can_view_cost_and_profit());
     assert!(!staff.can_approve_quotation());
-    assert!(!staff.can_record_payment());
-    assert!(!staff.can_manage_pricing());
-    assert!(!staff.can_view_reports());
-    assert!(!staff.can_export_reports());
     assert!(!staff.can_manage_settings());
     assert!(!staff.can_manage_users());
 }

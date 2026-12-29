@@ -14,7 +14,7 @@ pub mod repo_smart_ai;
 
 pub use auth::{AuthRepo, RoleRepo};
 pub use db::{backup_database, create_pool, run_verified_backup, spawn_daily_backup_worker};
-pub use export_xlsx::export_orders_xlsx;
+pub use export_xlsx::{export_orders_xlsx, export_orders_xlsx_filtered};
 pub use gsheets_sync::{
     BackupSnapshot, build_backup_snapshot, spawn_backup_sync_worker, sync_backup_to_google_sheets,
 };

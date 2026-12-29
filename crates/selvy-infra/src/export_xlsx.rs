@@ -2,6 +2,14 @@ use rust_xlsxwriter::{Color, Format, Workbook};
 use selvy_domain::Order;
 
 pub fn export_orders_xlsx(sheet_title: &str, orders: &[Order]) -> anyhow::Result<Vec<u8>> {
+    export_orders_xlsx_filtered(sheet_title, orders, true)
+}
+
+pub fn export_orders_xlsx_filtered(
+    sheet_title: &str,
+    orders: &[Order],
+    include_profit: bool,
+) -> anyhow::Result<Vec<u8>> {
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
     let safe_name: String = sheet_title.chars().take(31).collect();
@@ -13,7 +21,7 @@ pub fn export_orders_xlsx(sheet_title: &str, orders: &[Order]) -> anyhow::Result
         .set_font_color(Color::White);
     let money_fmt = Format::new().set_num_format("\"Rp\"#,##0");
 
-    let headers = [
+    let mut headers = vec![
         "Tgl Order",
         "No Penawaran",
         "No Invoice",
@@ -28,9 +36,11 @@ pub fn export_orders_xlsx(sheet_title: &str, orders: &[Order]) -> anyhow::Result
         "DP",
         "Terbayar",
         "Sisa Tagihan",
-        "HPP (COGS)",
-        "Profit",
     ];
+    if include_profit {
+        headers.push("HPP (COGS)");
+        headers.push("Profit");
+    }
 
     for (col, h) in headers.iter().enumerate() {
         worksheet.write_string_with_format(0, col as u16, *h, &header_fmt)?;
@@ -52,8 +62,10 @@ pub fn export_orders_xlsx(sheet_title: &str, orders: &[Order]) -> anyhow::Result
         worksheet.write_number_with_format(row, 11, o.dp_amount as f64, &money_fmt)?;
         worksheet.write_number_with_format(row, 12, o.paid_amount as f64, &money_fmt)?;
         worksheet.write_number_with_format(row, 13, o.remaining_amount as f64, &money_fmt)?;
-        worksheet.write_number_with_format(row, 14, o.total_cogs as f64, &money_fmt)?;
-        worksheet.write_number_with_format(row, 15, o.total_profit as f64, &money_fmt)?;
+        if include_profit {
+            worksheet.write_number_with_format(row, 14, o.total_cogs as f64, &money_fmt)?;
+            worksheet.write_number_with_format(row, 15, o.total_profit as f64, &money_fmt)?;
+        }
     }
 
     worksheet.autofit();
