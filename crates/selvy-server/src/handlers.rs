@@ -887,6 +887,21 @@ pub async fn order_detail_page(
         String::new()
     };
 
+    let po_history = OrderRepo::list_po_history(&state.pool, &id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(
+            |(timestamp, action_label, old_po_no, new_po_no, actor_name)| PoHistoryRow {
+                timestamp,
+                action_label,
+                old_po_no,
+                new_po_no,
+                actor_name,
+            },
+        )
+        .collect();
+
     HtmlTemplate(OrderDetailTemplate {
         active_nav: "orders",
         can_view_profit: user.can_view_cost_and_profit(),
@@ -904,6 +919,7 @@ pub async fn order_detail_page(
         company,
         detail,
         banks,
+        po_history,
         today: today_wita_str(),
         flash: q.flash,
     })
@@ -947,7 +963,7 @@ pub async fn order_mark_sent(
 
 #[derive(Deserialize)]
 pub struct ReceivePoForm {
-    pub po_number: String,
+    pub po_number: Option<String>,
     pub po_received_at: String,
 }
 
@@ -964,21 +980,77 @@ pub async fn order_receive_po(
         )
             .into_response();
     }
+    let po_raw = form.po_number.as_deref().unwrap_or("");
+    let was_empty = po_raw.trim().is_empty();
     match OrderRepo::record_po_received(
         &state.pool,
         &id,
-        &form.po_number,
+        po_raw,
         &form.po_received_at,
         Some(&user.id),
         &user.full_name,
     )
     .await
     {
-        Ok(_) => Redirect::to(&format!(
-            "/orders/{id}?flash=PO+diterima.+Nomor+Invoice+%26+Surat+Jalan+otomatis+terbit"
+        Ok(detail) => {
+            let msg = if was_empty {
+                format!(
+                    "PO+otomatis+terbit+({}).+Invoice+%26+Surat+Jalan+siap",
+                    detail.order.po_number
+                )
+            } else {
+                "PO+diterima.+Nomor+Invoice+%26+Surat+Jalan+otomatis+terbit".to_string()
+            };
+            Redirect::to(&format!("/orders/{id}?flash={msg}")).into_response()
+        }
+        Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UpdatePoNumberForm {
+    pub po_number: Option<String>,
+    pub po_received_at: Option<String>,
+}
+
+pub async fn order_update_po_number(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<UpdatePoNumberForm>,
+) -> Response {
+    if !user.can_approve_po()
+        && !user.can_manage_orders()
+        && !user.can_approve_quotation()
+        && !user.can_manage_settings()
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengubah nomor PO",
+        )
+            .into_response();
+    }
+    let po_raw = form.po_number.as_deref().unwrap_or("");
+    match OrderRepo::update_po_number(
+        &state.pool,
+        &id,
+        po_raw,
+        form.po_received_at.as_deref(),
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(detail) => Redirect::to(&format!(
+            "/orders/{id}?flash=Nomor+PO+diperbarui+menjadi+{}",
+            wa_percent_encode(&detail.order.po_number)
         ))
         .into_response(),
-        Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
     }
 }
 

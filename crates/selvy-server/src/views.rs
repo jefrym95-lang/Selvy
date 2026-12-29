@@ -198,6 +198,14 @@ pub struct OrderNewTemplate {
     pub default_dp_pct: String,
 }
 
+pub struct PoHistoryRow {
+    pub timestamp: String,
+    pub action_label: String,
+    pub old_po_no: String,
+    pub new_po_no: String,
+    pub actor_name: String,
+}
+
 #[derive(Template)]
 #[template(path = "order_detail.html")]
 pub struct OrderDetailTemplate {
@@ -206,6 +214,7 @@ pub struct OrderDetailTemplate {
     pub company: CompanySettings,
     pub detail: OrderDetail,
     pub banks: Vec<BankAccount>,
+    pub po_history: Vec<PoHistoryRow>,
     pub today: String,
     pub can_view_profit: bool,
     pub can_record_payment: bool,

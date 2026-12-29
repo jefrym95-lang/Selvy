@@ -236,11 +236,58 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     <form method="post" action="/orders/{{ detail.order.id }}/receive-po" style="margin-bottom:14px;padding:12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;">
       <h3>2. Terima PO dari Perusahaan Customer</h3>
       <div class="form-row">
-        <div><label>Nomor PO Customer *</label><input type="text" name="po_number" required placeholder="Contoh: PO-26-1020-231"></div>
+        <div>
+          <label>Nomor PO Customer (Opsional)</label>
+          <input type="text" name="po_number" placeholder="Kosongkan untuk otomatis (PO-YYMM-001)">
+        </div>
         <div><label>Tanggal Terima PO *</label><input type="date" name="po_received_at" value="{{ today }}" required></div>
       </div>
+      <div class="muted" style="font-size:11.5px;margin-bottom:8px;">Jika perusahaan customer tidak memakai nomor PO, kosongkan saja kolom Nomor PO — sistem otomatis membuat nomor PO urut.</div>
       <button type="submit" class="btn btn-sm">Terima PO &amp; Terbitkan Invoice + Surat Jalan</button>
     </form>
+    {% endif %}
+
+    {% if detail.order.status.has_po() %}
+    <div style="margin-bottom:14px;padding:12px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h3 style="margin:0;">2. Nomor PO Customer &amp; Histori</h3>
+        <span class="badge" style="background:#fef3c7;color:#92400e;font-family:var(--font-mono);">{{ detail.order.po_number }}</span>
+      </div>
+      {% if user.can_approve_po() || user.can_manage_orders() || user.can_approve_quotation() || user.can_manage_settings() %}
+      <form method="post" action="/orders/{{ detail.order.id }}/po-number" style="margin-bottom:8px;">
+        <div class="form-row" style="margin-bottom:8px;align-items:end;">
+          <div>
+            <label>Edit Nomor PO (jika salah isi)</label>
+            <input type="text" name="po_number" value="{{ detail.order.po_number }}" placeholder="Kosongkan untuk generate otomatis">
+          </div>
+          <div>
+            <label>Tanggal PO</label>
+            <input type="date" name="po_received_at" value="{{ detail.order.po_received_at.as_deref().unwrap_or("") }}">
+          </div>
+          <div>
+            <button type="submit" class="btn btn-secondary btn-sm" style="width:100%;justify-content:center;">Simpan Nomor PO</button>
+          </div>
+        </div>
+      </form>
+      {% endif %}
+      {% if !po_history.is_empty() %}
+      <div style="border-top:1px dashed #fcd34d;padding-top:8px;">
+        <div style="font-size:11.5px;font-weight:700;color:#92400e;margin-bottom:4px;">Histori Nomor PO ({{ po_history.len() }})</div>
+        <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;">
+          {% for ph in po_history %}
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#ffffff;border:1px solid #fde68a;border-radius:6px;padding:5px 8px;">
+            <span>
+              <strong>{{ ph.action_label }}</strong>:
+              {% if !ph.old_po_no.is_empty() %}<span class="muted mono" style="text-decoration:line-through;">{{ ph.old_po_no }}</span> → {% endif %}
+              <strong class="mono">{{ ph.new_po_no }}</strong>
+            </span>
+            <span class="muted">{{ ph.timestamp|date_id }} • {{ ph.actor_name }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
     {% endif %}
 
     {% if detail.order.status.has_po() %}
@@ -515,7 +562,7 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
     <h2 style="margin:0;">Daftar Item Barang (Harga Tersimpan Permanen / Snapshot)</h2>
-    {% if detail.order.status.as_str() != "CANCELLED" && detail.order.paid_amount == 0 && ((!detail.order.status.has_po() && user.can_manage_orders()) || user.can_approve_quotation() || user.can_manage_settings()) %}
+    {% if detail.order.status.as_str() != "CANCELLED" && ((!detail.order.status.has_po() && detail.order.paid_amount == 0 && user.can_manage_orders()) || user.can_approve_quotation() || user.can_manage_settings()) %}
     <button type="button" class="btn btn-secondary btn-sm" id="toggleEditItemsBtn" onclick="toggleEditItemsBox()">✎ Edit / Revisi Item</button>
     {% endif %}
   </div>
@@ -564,7 +611,7 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     </table>
   </div>
 
-  {% if detail.order.status.as_str() != "CANCELLED" && detail.order.paid_amount == 0 && ((!detail.order.status.has_po() && user.can_manage_orders()) || user.can_approve_quotation() || user.can_manage_settings()) %}
+  {% if detail.order.status.as_str() != "CANCELLED" && ((!detail.order.status.has_po() && detail.order.paid_amount == 0 && user.can_manage_orders()) || user.can_approve_quotation() || user.can_manage_settings()) %}
   <form method="post" action="/orders/{{ detail.order.id }}/items" id="editItemsForm" onsubmit="return submitEditedItems()" style="display:none;margin-top:8px;">
     <input type="hidden" name="items_json" id="editItemsJson" value="[]">
     <div style="padding:10px 12px;margin-bottom:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#92400e;">

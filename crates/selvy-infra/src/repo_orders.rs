@@ -146,6 +146,33 @@ impl OrderRepo {
         Err(anyhow!("Gagal membuat nomor surat jalan unik"))
     }
 
+    async fn po_number_exists(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        candidate: &str,
+    ) -> anyhow::Result<bool> {
+        let found: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM orders WHERE po_number = ? LIMIT 1")
+                .bind(candidate)
+                .fetch_optional(&mut **tx)
+                .await?;
+        Ok(found.is_some())
+    }
+
+    async fn next_unique_po_no(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        date: NaiveDate,
+    ) -> anyhow::Result<String> {
+        let key = format!("PO-{}", date.format("%Y-%m"));
+        for _ in 0..5000 {
+            let seq = Self::next_daily_sequence(tx, &key).await?;
+            let cand = format_compact_number("PO", date, seq);
+            if !Self::po_number_exists(tx, &cand).await? {
+                return Ok(cand);
+            }
+        }
+        Err(anyhow!("Gagal membuat nomor PO otomatis unik"))
+    }
+
     pub async fn create_order(
         pool: &SqlitePool,
         input: CreateOrderInput,
@@ -444,11 +471,6 @@ impl OrderRepo {
         if detail.order.status == OrderStatus::Cancelled {
             return Err(anyhow!("Tidak bisa mengedit item order yang sudah batal"));
         }
-        if detail.order.paid_amount > 0 {
-            return Err(anyhow!(
-                "Tidak bisa mengubah item karena sudah ada pembayaran tercatat"
-            ));
-        }
 
         let existing_products = ProductRepo::list(pool, None, 10_000).await?;
         let mut prod_by_key: HashMap<String, (String, String, i64)> = HashMap::new();
@@ -457,12 +479,15 @@ impl OrderRepo {
             prod_by_key.entry(k).or_insert((p.id, p.name, p.buy_price));
         }
 
-        // Preserve prior unit_cost snapshot by canonical product name for non-profit editors
+        // Preserve prior unit_cost snapshot and order_item ID by canonical product name
         let mut prev_cost_by_key: HashMap<String, i64> = HashMap::new();
+        let mut prev_id_by_key: HashMap<String, Vec<String>> = HashMap::new();
         for prev in &detail.items {
+            let pk = canonical_product_key(&prev.product_name_snapshot);
             prev_cost_by_key
-                .entry(canonical_product_key(&prev.product_name_snapshot))
+                .entry(pk.clone())
                 .or_insert(prev.unit_cost_snapshot);
+            prev_id_by_key.entry(pk).or_default().push(prev.id.clone());
         }
 
         let mut normalized_items: Vec<CreateOrderItemInput> = Vec::with_capacity(raw_items.len());
@@ -583,6 +608,17 @@ impl OrderRepo {
             .await?;
 
         for (line_no, item, line_total, line_cogs, line_profit) in &computed_items {
+            let pk = canonical_product_key(&item.product_name);
+            let reused_id = prev_id_by_key
+                .get_mut(&pk)
+                .and_then(|ids| {
+                    if ids.is_empty() {
+                        None
+                    } else {
+                        Some(ids.remove(0))
+                    }
+                })
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
             sqlx::query(
                 "INSERT INTO order_items (
                     id, order_id, product_id, line_no, product_name_snapshot, unit_snapshot,
@@ -590,7 +626,7 @@ impl OrderRepo {
                     line_total, line_cogs, line_profit, item_note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
-            .bind(Uuid::new_v4().to_string())
+            .bind(reused_id)
             .bind(order_id)
             .bind(item.product_id.as_deref())
             .bind(line_no)
@@ -607,9 +643,22 @@ impl OrderRepo {
             .await?;
         }
 
+        let next_status = if detail.order.status == OrderStatus::Paid && remaining > 0 {
+            if detail.order.delivered_at.is_some() {
+                OrderStatus::Delivered.as_str()
+            } else if !detail.deliveries.is_empty() {
+                OrderStatus::Delivering.as_str()
+            } else {
+                OrderStatus::PoReceived.as_str()
+            }
+        } else {
+            detail.order.status.as_str()
+        };
+
         if reset_approval_to_pending {
             sqlx::query(
                 "UPDATE orders SET
+                    status = ?,
                     subtotal_amount = ?, tax_amount = ?, grand_total = ?,
                     dp_amount = ?, remaining_amount = ?, payment_status = ?,
                     total_cogs = ?, total_profit = ?,
@@ -617,6 +666,7 @@ impl OrderRepo {
                     updated_at = ?
                  WHERE id = ?",
             )
+            .bind(next_status)
             .bind(fin.subtotal_amount)
             .bind(fin.tax_amount)
             .bind(fin.grand_total)
@@ -632,11 +682,13 @@ impl OrderRepo {
         } else {
             sqlx::query(
                 "UPDATE orders SET
+                    status = ?,
                     subtotal_amount = ?, tax_amount = ?, grand_total = ?,
                     dp_amount = ?, remaining_amount = ?, payment_status = ?,
                     total_cogs = ?, total_profit = ?, updated_at = ?
                  WHERE id = ?",
             )
+            .bind(next_status)
             .bind(fin.subtotal_amount)
             .bind(fin.tax_amount)
             .bind(fin.grand_total)
@@ -722,9 +774,6 @@ impl OrderRepo {
         actor_id: Option<&str>,
         actor_name: &str,
     ) -> anyhow::Result<OrderDetail> {
-        if po_number.trim().is_empty() {
-            return Err(anyhow!("Nomor PO dari perusahaan customer wajib diisi"));
-        }
         let detail = Self::get_detail(pool, order_id)
             .await?
             .context("Order tidak ditemukan")?;
@@ -738,6 +787,12 @@ impl OrderRepo {
             .or_else(|_| NaiveDate::parse_from_str(detail.order.order_date.trim(), "%Y-%m-%d"))
             .unwrap_or_else(|_| Utc::now().date_naive());
         let mut tx = pool.begin().await?;
+
+        let (final_po_no, is_auto_po) = if po_number.trim().is_empty() {
+            (Self::next_unique_po_no(&mut tx, po_date).await?, true)
+        } else {
+            (po_number.trim().to_string(), false)
+        };
 
         let invoice_no = match detail
             .order
@@ -801,7 +856,7 @@ impl OrderRepo {
              WHERE id = ?",
         )
         .bind(&sent_at)
-        .bind(po_number.trim())
+        .bind(&final_po_no)
         .bind(po_received_at.trim())
         .bind(&invoice_no)
         .bind(po_received_at.trim())
@@ -820,7 +875,8 @@ impl OrderRepo {
             actor_id,
             actor_name,
             serde_json::json!({
-                "po_number": po_number.trim(),
+                "po_number": final_po_no,
+                "auto_generated": is_auto_po,
                 "po_received_at": po_received_at.trim(),
                 "invoice_no": invoice_no,
                 "do_no": do_no,
@@ -831,6 +887,130 @@ impl OrderRepo {
         Self::get_detail(pool, order_id)
             .await?
             .context("Order tidak ditemukan")
+    }
+
+    pub async fn update_po_number(
+        pool: &SqlitePool,
+        order_id: &str,
+        new_po_number: &str,
+        po_received_at: Option<&str>,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if !detail.order.status.has_po() {
+            return Err(anyhow!(
+                "Nomor PO hanya dapat diedit setelah order berstatus PO"
+            ));
+        }
+
+        let old_po_no = detail.order.po_number.clone();
+        let old_po_date = detail.order.po_received_at.clone().unwrap_or_default();
+        let new_date_str = po_received_at
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(old_po_date.as_str())
+            .to_string();
+        let parsed_date = NaiveDate::parse_from_str(&new_date_str, "%Y-%m-%d")
+            .or_else(|_| NaiveDate::parse_from_str(detail.order.order_date.trim(), "%Y-%m-%d"))
+            .unwrap_or_else(|_| Utc::now().date_naive());
+
+        let mut tx = pool.begin().await?;
+        let (final_po_no, is_auto_po) = if new_po_number.trim().is_empty() {
+            (Self::next_unique_po_no(&mut tx, parsed_date).await?, true)
+        } else {
+            (new_po_number.trim().to_string(), false)
+        };
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE orders SET po_number = ?, po_received_at = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(&final_po_no)
+        .bind(if new_date_str.is_empty() {
+            None
+        } else {
+            Some(new_date_str.as_str())
+        })
+        .bind(&now)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "UPDATE_PO_NUMBER",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "old_po_number": old_po_no,
+                "new_po_number": final_po_no,
+                "old_po_date": old_po_date,
+                "new_po_date": new_date_str,
+                "auto_generated": is_auto_po,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn list_po_history(
+        pool: &SqlitePool,
+        order_id: &str,
+    ) -> anyhow::Result<Vec<(String, String, String, String, String)>> {
+        let rows = sqlx::query(
+            "SELECT action, actor_name, detail_json, created_at
+             FROM audit_logs
+             WHERE entity_type = 'ORDER' AND entity_id = ?
+               AND action IN ('PO_RECEIVED', 'UPDATE_PO_NUMBER')
+             ORDER BY created_at DESC",
+        )
+        .bind(order_id)
+        .fetch_all(pool)
+        .await?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let action: String = r.get("action");
+            let actor: String = r.get("actor_name");
+            let payload_str: String = r.get("detail_json");
+            let created_at: String = r.get("created_at");
+            let payload: serde_json::Value =
+                serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
+            let label = if action == "PO_RECEIVED" {
+                let auto = payload
+                    .get("auto_generated")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if auto {
+                    "PO Awal (Otomatis)".to_string()
+                } else {
+                    "PO Awal".to_string()
+                }
+            } else {
+                "Edit Nomor PO".to_string()
+            };
+            let old_po = payload
+                .get("old_po_number")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let new_po = payload
+                .get("new_po_number")
+                .or_else(|| payload.get("po_number"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("-")
+                .to_string();
+            out.push((created_at, label, old_po, new_po, actor));
+        }
+        Ok(out)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1508,7 +1688,8 @@ impl OrderRepo {
 
         // Every Surat Jalan (including partial batches) receives its own official compact SJ number.
         // Batch #1 reuses the order's initial compact SJ number if reserved and unused by any batch;
-        // Batch #2, #3, ... each allocate the next unique sequential SJ number (giving 2+ numbers).
+        // Batch #2, #3, ... derive sequentially from the order's base SJ number ({BASE}-2, {BASE}-3, ...)
+        // so Tahap 1, Tahap 2, Tahap 3 of the same order are always strictly sequential.
         let batch_do_no = if next_batch == 1 {
             let existing_first = detail
                 .order
@@ -1531,7 +1712,32 @@ impl OrderRepo {
                 Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
             }
         } else {
-            Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
+            let base_do = detail
+                .deliveries
+                .iter()
+                .find(|d| d.delivery.batch_no == 1)
+                .map(|d| d.delivery.do_no.as_str())
+                .or(detail.order.do_no.as_deref())
+                .map(str::trim)
+                .filter(|s| is_compact_doc_number(s))
+                .map(str::to_string);
+            if let Some(base) = base_do {
+                let mut chosen = String::new();
+                for suffix in (next_batch..).take(500) {
+                    let cand = format!("{base}-{suffix}");
+                    if !Self::do_no_exists(&mut tx, &cand).await? {
+                        chosen = cand;
+                        break;
+                    }
+                }
+                if chosen.is_empty() {
+                    Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
+                } else {
+                    chosen
+                }
+            } else {
+                Self::next_unique_do_no(&mut tx, &settings.do_prefix, deliv_date, None).await?
+            }
         };
 
         sqlx::query(

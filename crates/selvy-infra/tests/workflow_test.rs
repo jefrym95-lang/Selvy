@@ -1112,7 +1112,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     )
     .await
     .unwrap();
-    assert_eq!(batch2.delivery.do_no, "DO-2612-002");
+    assert_eq!(batch2.delivery.do_no, "DO-2612-001-2");
     assert_eq!(batch2.delivery.sender_name, "Supir Rizal");
 
     OrderRepo::confirm_partial_delivery(
@@ -1151,7 +1151,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     assert_eq!(final_det.deliveries.len(), 2);
     assert_eq!(
         final_det.order.do_no.as_deref(),
-        Some("DO-2612-001, DO-2612-002")
+        Some("DO-2612-001, DO-2612-001-2")
     );
     assert!(!final_det.has_remaining_delivery());
 
@@ -1419,4 +1419,131 @@ async fn test_supplier_quote_comparison_multi_store() {
         .await
         .unwrap();
     assert_eq!(comps3[0].quotes.len(), 2);
+}
+
+#[tokio::test]
+async fn test_auto_po_edit_history_and_revise_paid_order() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT Auto PO",
+        "Jl. Sudirman",
+        "",
+        "Samarinda",
+        "0812345678",
+        "Hendra",
+        "0812345678",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let prod = ProductRepo::upsert(&pool, None, None, "Baut M10", "PCS", 10_000, 6_000)
+        .await
+        .unwrap();
+
+    let order = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id,
+            order_date: "2026-12-29".into(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "".into(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: prod.unit_code.clone(),
+                qty: 5.0,
+                unit_price: 10_000,
+                unit_cost: 6_000,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    // 1. Auto-generate PO number when blank
+    let po_detail = OrderRepo::record_po_received(
+        &pool,
+        &order.order.id,
+        "",
+        "2026-12-29",
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(po_detail.order.po_number, "PO-2612-001");
+
+    // 2. Edit PO number and verify history
+    let edited_po = OrderRepo::update_po_number(
+        &pool,
+        &order.order.id,
+        "PO-CUST-8899",
+        Some("2026-12-29"),
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(edited_po.order.po_number, "PO-CUST-8899");
+
+    let hist = OrderRepo::list_po_history(&pool, &order.order.id)
+        .await
+        .unwrap();
+    assert_eq!(hist.len(), 2);
+    assert_eq!(hist[0].2, "PO-2612-001");
+    assert_eq!(hist[0].3, "PO-CUST-8899");
+    assert_eq!(hist[1].3, "PO-2612-001");
+
+    // 3. Pay in full -> PAID, then revise item qty/price -> status reopens to PO_RECEIVED with remaining balance
+    OrderRepo::record_payment(
+        &pool,
+        RecordPaymentInput {
+            order_id: order.order.id.clone(),
+            payment_date: "2026-12-29".into(),
+            amount: 50_000,
+            payment_type: PaymentType::Full,
+            method: "TRANSFER".into(),
+            bank_account_id: None,
+            reference_no: "TRX-1".into(),
+            notes: "".into(),
+            idempotency_key: None,
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    let revised = OrderRepo::replace_order_items(
+        &pool,
+        &order.order.id,
+        vec![CreateOrderItemInput {
+            product_id: Some(prod.id),
+            product_name: prod.name,
+            unit_code: prod.unit_code,
+            qty: 8.0,
+            unit_price: 12_000,
+            unit_cost: 6_000,
+            item_note: "Revisi setelah selesai".into(),
+        }],
+        false,
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(revised.order.grand_total, 96_000);
+    assert_eq!(revised.order.paid_amount, 50_000);
+    assert_eq!(revised.order.remaining_amount, 46_000);
+    assert_eq!(revised.order.payment_status, PaymentStatus::Partial);
+    assert_eq!(revised.order.status, OrderStatus::PoReceived);
 }
