@@ -336,15 +336,169 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
   </div>
 </div>
 
-<div class="card">
-  <h2>Daftar Item Barang (Harga Tersimpan Permanen / Snapshot)</h2>
+{% if detail.order.status.has_po() %}
+<div class="card" id="partialDeliveryCard">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+    <div>
+      <h2 style="margin:0;">Surat Jalan Parsial (Pengiriman Bertahap)</h2>
+      <div class="muted" style="font-size:12px;margin-top:2px;">
+        Gunakan fitur ini jika barang dikirim beberapa tahap. Setiap tahap menerbitkan nomor Surat Jalan terpisah (<code>-P1</code>, <code>-P2</code>, dst.) lengkap dengan PDF &amp; Print A4 masing-masing.
+      </div>
+    </div>
+    {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
+    <button type="button" class="btn btn-sm" onclick="togglePartialDoForm()">+ Buat Surat Jalan Parsial</button>
+    {% endif %}
+  </div>
+
+  {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
+  <form method="post" action="/orders/{{ detail.order.id }}/deliveries" id="partialDoForm" onsubmit="return submitPartialDo()" style="display:none;margin-bottom:16px;padding:14px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;">
+    <h3 style="margin-top:0;">Terbitkan Surat Jalan Parsial Baru</h3>
+    <input type="hidden" name="items_json" id="partialDoItemsJson" value="[]">
+    <div class="form-row">
+      <div><label>Tanggal Kirim *</label><input type="date" name="delivery_date" value="{{ today }}" required></div>
+      <div><label>Tanggal Diterima (Opsional)</label><input type="date" name="delivered_at"></div>
+      <div><label>Nama Penerima / Supir</label><input type="text" name="receiver_name" placeholder="Nama penerima di lokasi"></div>
+      <div><label>Catatan Pengiriman</label><input type="text" name="notes" placeholder="Contoh: Pengiriman tahap 1 via ekspedisi"></div>
+    </div>
+    <div class="table-wrap" style="margin-bottom:10px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Nama Barang</th>
+            <th class="num" style="width:90px;">Qty Order</th>
+            <th class="num" style="width:95px;">Sudah Kirim</th>
+            <th class="num" style="width:95px;">Sisa Kirim</th>
+            <th style="width:125px;">Kirim Sekarang *</th>
+            <th style="width:180px;">Catatan Item</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for it in detail.items %}
+          {% if it.qty_remaining() > 0.0001 %}
+          <tr class="pd-row" data-oi-id="{{ it.id }}">
+            <td><strong>{{ it.product_name_snapshot }}</strong> <span class="muted">({{ it.unit_snapshot }})</span></td>
+            <td class="num">{{ it.qty|qty_fmt }}</td>
+            <td class="num">{{ it.qty_delivered|qty_fmt }}</td>
+            <td class="num"><strong style="color:var(--primary);">{{ it.qty_remaining()|qty_fmt }}</strong></td>
+            <td><input type="number" step="0.01" min="0" max="{{ it.qty_remaining() }}" class="pd-qty" value="{{ it.qty_remaining() }}" style="min-height:34px;padding:5px 8px;"></td>
+            <td><input type="text" class="pd-note" placeholder="Opsional" style="min-height:34px;padding:5px 8px;"></td>
+          </tr>
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="submit" class="btn btn-sm">✓ Terbitkan Surat Jalan Parsial</button>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="togglePartialDoForm()">Batal</button>
+    </div>
+  </form>
+  {% endif %}
+
+  {% if detail.deliveries.is_empty() %}
+    <div class="muted" style="font-size:12.5px;">Belum ada Surat Jalan Parsial diterbitkan (Anda dapat mengirim penuh lewat panel di atas atau klik <strong>+ Buat Surat Jalan Parsial</strong> untuk pengiriman bertahap).</div>
+  {% else %}
   <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tahap &amp; No. Surat Jalan</th>
+          <th>Tgl Kirim</th>
+          <th>Rincian Item Dikirim</th>
+          <th>Status / Penerima</th>
+          <th>Dokumen SJ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in detail.deliveries %}
+        <tr>
+          <td class="mono" style="white-space:nowrap;">
+            <span class="badge b-deliv">Tahap #{{ d.delivery.batch_no }}</span><br>
+            <strong>{{ d.delivery.do_no }}</strong>
+          </td>
+          <td style="white-space:nowrap;">{{ d.delivery.delivery_date }}</td>
+          <td>
+            <ul style="margin:0;padding-left:16px;font-size:12.5px;">
+              {% for di in d.items %}
+              <li><strong>{{ di.product_name_snapshot }}</strong> — {{ di.qty_delivered|qty_fmt }} {{ di.unit_snapshot }}{% if !di.item_note.is_empty() %} <span class="muted">({{ di.item_note }})</span>{% endif %}</li>
+              {% endfor %}
+            </ul>
+            {% if !d.delivery.notes.is_empty() %}<div class="muted" style="font-size:11.5px;margin-top:4px;">Catatan: {{ d.delivery.notes }}</div>{% endif %}
+          </td>
+          <td>
+            {% match d.delivery.delivered_at %}
+              {% when Some with (dt) %}
+                <span class="badge b-paid">✓ Diterima ({{ dt }})</span>
+                {% if !d.delivery.receiver_name.is_empty() %}<div style="font-size:12px;margin-top:3px;">Penerima: <strong>{{ d.delivery.receiver_name }}</strong></div>{% endif %}
+              {% when None %}
+                <span class="badge b-po">Dalam Pengiriman</span>
+                {% if user.can_manage_delivery() %}
+                <form method="post" action="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/confirm" style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                  <input type="date" name="delivered_at" value="{{ today }}" required style="width:130px;min-height:30px;padding:3px 6px;font-size:12px;">
+                  <input type="text" name="receiver_name" value="{{ d.delivery.receiver_name }}" placeholder="Nama penerima" style="width:130px;min-height:30px;padding:3px 6px;font-size:12px;">
+                  <button type="submit" class="btn btn-secondary btn-sm" style="min-height:30px;padding:4px 8px;">Tandai Diterima</button>
+                </form>
+                {% endif %}
+            {% endmatch %}
+          </td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/pdf" target="_blank" class="btn-doc btn-doc-pdf">PDF</a>
+              <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/print" target="_blank" class="btn-doc btn-doc-print">Print / WA</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+<script>
+function togglePartialDoForm() {
+  var f = document.getElementById('partialDoForm');
+  if (f) f.style.display = (f.style.display === 'none' || !f.style.display) ? 'block' : 'none';
+}
+function submitPartialDo() {
+  var items = [];
+  document.querySelectorAll('#partialDoForm .pd-row').forEach(function(tr) {
+    var qty = parseFloat(tr.querySelector('.pd-qty').value) || 0;
+    if (qty > 0) {
+      items.push({
+        order_item_id: tr.dataset.oiId,
+        qty_delivered: qty,
+        item_note: (tr.querySelector('.pd-note').value || '').trim()
+      });
+    }
+  });
+  if (items.length === 0) {
+    alert('Masukkan minimal 1 item dengan Qty kirim > 0.');
+    return false;
+  }
+  document.getElementById('partialDoItemsJson').value = JSON.stringify(items);
+  return true;
+}
+</script>
+{% endif %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+    <h2 style="margin:0;">Daftar Item Barang (Harga Tersimpan Permanen / Snapshot)</h2>
+    {% if detail.order.status.as_str() != "CANCELLED" && detail.order.paid_amount == 0 && ((!detail.order.status.has_po() && user.can_manage_orders()) || user.can_approve_quotation() || user.can_manage_settings()) %}
+    <button type="button" class="btn btn-secondary btn-sm" id="toggleEditItemsBtn" onclick="toggleEditItemsBox()">✎ Edit / Revisi Item</button>
+    {% endif %}
+  </div>
+
+  <div id="viewItemsBox" class="table-wrap">
     <table>
       <thead>
         <tr>
           <th>No</th>
           <th>Nama Barang</th>
           <th class="num">Qty</th>
+          {% if detail.order.status.has_po() && !detail.deliveries.is_empty() %}
+          <th class="num">Terkirim / Sisa</th>
+          {% endif %}
           <th>Unit</th>
           <th class="num">Harga Satuan</th>
           <th class="num">Total Harga</th>
@@ -360,6 +514,12 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
           <td>{{ it.line_no }}</td>
           <td>{{ it.product_name_snapshot }}</td>
           <td class="num">{{ it.qty|qty_fmt }}</td>
+          {% if detail.order.status.has_po() && !detail.deliveries.is_empty() %}
+          <td class="num" style="white-space:nowrap;">
+            <span style="color:var(--ok);font-weight:600;">{{ it.qty_delivered|qty_fmt }}</span> /
+            <span style="color:{% if it.qty_remaining() > 0.0001 %}var(--warn){% else %}var(--muted){% endif %};">{{ it.qty_remaining()|qty_fmt }}</span>
+          </td>
+          {% endif %}
           <td>{{ it.unit_snapshot }}</td>
           <td class="num">{{ it.unit_price_snapshot|idr }}</td>
           <td class="num"><strong>{{ it.line_total|idr }}</strong></td>
@@ -372,5 +532,133 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
       </tbody>
     </table>
   </div>
+
+  {% if detail.order.status.as_str() != "CANCELLED" && detail.order.paid_amount == 0 && ((!detail.order.status.has_po() && user.can_manage_orders()) || user.can_approve_quotation() || user.can_manage_settings()) %}
+  <form method="post" action="/orders/{{ detail.order.id }}/items" id="editItemsForm" onsubmit="return submitEditedItems()" style="display:none;margin-top:8px;">
+    <input type="hidden" name="items_json" id="editItemsJson" value="[]">
+    <div style="padding:10px 12px;margin-bottom:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#92400e;">
+      <strong>Mode Revisi Item:</strong> Ubah qty, harga, nama barang, atau tambah/hapus baris. Total, PPN, dan DP akan dihitung ulang otomatis.
+      {% if !user.can_approve_quotation() && !user.can_manage_settings() %}
+      <br><em>Catatan: Jika penawaran sudah di-ACC, revisi oleh Staff Admin otomatis mengembalikan status ke Menunggu ACC Owner.</em>
+      {% endif %}
+    </div>
+    <div class="table-wrap" style="margin-bottom:10px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Nama Barang *</th>
+            <th style="width:90px;">Qty *</th>
+            <th style="width:95px;">Unit</th>
+            <th style="width:155px;">Harga Satuan (Rp)</th>
+            {% if can_view_profit %}<th style="width:140px;">HPP (Rp)</th>{% endif %}
+            <th class="num" style="width:130px;">Subtotal</th>
+            <th style="width:46px;"></th>
+          </tr>
+        </thead>
+        <tbody id="editItemsBody">
+          {% for it in detail.items %}
+          <tr>
+            <td>
+              <input type="hidden" class="ei-pid" value="{{ it.product_id.as_deref().unwrap_or("") }}">
+              <input type="text" class="ei-name" value="{{ it.product_name_snapshot }}" required style="min-height:36px;">
+            </td>
+            <td><input type="number" step="0.01" min="0.01" class="ei-qty" value="{{ it.qty }}" oninput="recalcEditItems()" style="min-height:36px;"></td>
+            <td><input type="text" class="ei-unit" value="{{ it.unit_snapshot }}" style="min-height:36px;"></td>
+            <td><input type="text" inputmode="numeric" data-ribuan="1" class="ei-price" value="{{ it.unit_price_snapshot }}" oninput="recalcEditItems()" style="min-height:36px;"></td>
+            {% if can_view_profit %}
+            <td><input type="text" inputmode="numeric" data-ribuan="1" class="ei-cost" value="{{ it.unit_cost_snapshot }}" style="min-height:36px;"></td>
+            {% else %}
+            <input type="hidden" class="ei-cost" value="0">
+            {% endif %}
+            <td class="num"><strong class="ei-line">{{ it.line_total|idr }}</strong></td>
+            <td><button type="button" class="btn btn-danger btn-sm" onclick="removeEditItemRow(this)">×</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="addEditItemRow()">+ Tambah Baris Item</button>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div style="font-size:13.5px;">Subtotal Revisi: <strong id="editItemsSubtotal">{{ detail.order.subtotal_amount|idr }}</strong></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="toggleEditItemsBox()">Batal</button>
+        <button type="submit" class="btn btn-sm">✓ Simpan Revisi Item</button>
+      </div>
+    </div>
+  </form>
+  <script>
+  function toggleEditItemsBox() {
+    var view = document.getElementById('viewItemsBox');
+    var form = document.getElementById('editItemsForm');
+    var btn = document.getElementById('toggleEditItemsBtn');
+    if (!view || !form) return;
+    var opening = form.style.display === 'none' || !form.style.display;
+    form.style.display = opening ? 'block' : 'none';
+    view.style.display = opening ? 'none' : 'block';
+    if (btn) btn.textContent = opening ? '← Batal Edit' : '✎ Edit / Revisi Item';
+    if (opening) {
+      initRibuanInputs(form);
+      recalcEditItems();
+    }
+  }
+  function addEditItemRow() {
+    var tb = document.getElementById('editItemsBody');
+    var tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="hidden" class="ei-pid" value=""><input type="text" class="ei-name" placeholder="Nama barang baru..." required style="min-height:36px;"></td>
+      <td><input type="number" step="0.01" min="0.01" class="ei-qty" value="1" oninput="recalcEditItems()" style="min-height:36px;"></td>
+      <td><input type="text" class="ei-unit" value="PCS" style="min-height:36px;"></td>
+      <td><input type="text" inputmode="numeric" data-ribuan="1" class="ei-price" value="0" oninput="recalcEditItems()" style="min-height:36px;"></td>
+      {% if can_view_profit %}<td><input type="text" inputmode="numeric" data-ribuan="1" class="ei-cost" value="0" style="min-height:36px;"></td>{% else %}<input type="hidden" class="ei-cost" value="0">{% endif %}
+      <td class="num"><strong class="ei-line">Rp0</strong></td>
+      <td><button type="button" class="btn btn-danger btn-sm" onclick="removeEditItemRow(this)">×</button></td>
+    `;
+    tb.appendChild(tr);
+    initRibuanInputs(tr);
+    recalcEditItems();
+  }
+  function removeEditItemRow(btn) {
+    var tb = document.getElementById('editItemsBody');
+    if (tb.children.length <= 1) { alert('Minimal harus tersisa 1 item barang.'); return; }
+    btn.closest('tr').remove();
+    recalcEditItems();
+  }
+  function recalcEditItems() {
+    var sub = 0;
+    document.querySelectorAll('#editItemsBody tr').forEach(function(tr) {
+      var qty = parseFloat(tr.querySelector('.ei-qty').value) || 0;
+      var price = parseRibuan(tr.querySelector('.ei-price').value);
+      var line = Math.round(qty * price);
+      sub += line;
+      var el = tr.querySelector('.ei-line');
+      if (el) el.textContent = 'Rp' + line.toLocaleString('id-ID');
+    });
+    var subEl = document.getElementById('editItemsSubtotal');
+    if (subEl) subEl.textContent = 'Rp' + sub.toLocaleString('id-ID');
+  }
+  function submitEditedItems() {
+    var items = [];
+    document.querySelectorAll('#editItemsBody tr').forEach(function(tr) {
+      var name = (tr.querySelector('.ei-name').value || '').trim();
+      if (!name) return;
+      items.push({
+        product_id: (tr.querySelector('.ei-pid').value || '').trim() || null,
+        product_name: name,
+        unit_code: (tr.querySelector('.ei-unit').value || 'PCS').trim() || 'PCS',
+        qty: parseFloat(tr.querySelector('.ei-qty').value) || 1,
+        unit_price: parseRibuan(tr.querySelector('.ei-price').value),
+        unit_cost: parseRibuan(tr.querySelector('.ei-cost').value),
+        item_note: ''
+      });
+    });
+    if (items.length === 0) {
+      alert('Minimal masukkan 1 barang.');
+      return false;
+    }
+    document.getElementById('editItemsJson').value = JSON.stringify(items);
+    return true;
+  }
+  </script>
+  {% endif %}
 </div>
 {% endblock %}

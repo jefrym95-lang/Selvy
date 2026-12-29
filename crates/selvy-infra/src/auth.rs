@@ -558,6 +558,127 @@ impl AuthRepo {
         Ok(())
     }
 
+    pub async fn update_user_profile(
+        pool: &SqlitePool,
+        user_id: &str,
+        username: &str,
+        full_name: &str,
+        email: &str,
+        raw_role_code: &str,
+        new_password: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let uname = username.trim();
+        let fname = full_name.trim();
+        let em = email.trim();
+        if uname.is_empty() {
+            return Err(anyhow!("Username tidak boleh kosong"));
+        }
+        if fname.is_empty() {
+            return Err(anyhow!("Nama lengkap tidak boleh kosong"));
+        }
+
+        let dup: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1",
+        )
+        .bind(uname)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+        if dup.is_some() {
+            return Err(anyhow!("Username '{uname}' sudah digunakan oleh user lain"));
+        }
+
+        let role_code = sanitize_role_code(raw_role_code);
+        let role_def = RoleRepo::get_role(pool, &role_code)
+            .await?
+            .ok_or_else(|| anyhow!("Role '{role_code}' tidak ditemukan"))?;
+        let legacy_str = UserRole::parse(&role_def.code)
+            .unwrap_or(UserRole::Sales)
+            .legacy_column_str();
+        let now = Utc::now().to_rfc3339();
+
+        let pw_clean = new_password.map(str::trim).filter(|s| !s.is_empty());
+        if let Some(pw) = pw_clean {
+            if pw.len() < 8 {
+                return Err(anyhow!("Password baru minimal 8 karakter"));
+            }
+            let hash = hash_password(pw)?;
+            sqlx::query(
+                "UPDATE users
+                 SET username = ?, full_name = ?, email = ?, role = ?, role_code = ?, password_hash = ?, updated_at = ?
+                 WHERE id = ? AND COALESCE(is_hidden, 0) = 0",
+            )
+            .bind(uname)
+            .bind(fname)
+            .bind(em)
+            .bind(legacy_str)
+            .bind(&role_def.code)
+            .bind(&hash)
+            .bind(&now)
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+
+            // Force re-login for target user after password reset
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+                .bind(user_id)
+                .execute(pool)
+                .await?;
+        } else {
+            sqlx::query(
+                "UPDATE users
+                 SET username = ?, full_name = ?, email = ?, role = ?, role_code = ?, updated_at = ?
+                 WHERE id = ? AND COALESCE(is_hidden, 0) = 0",
+            )
+            .bind(uname)
+            .bind(fname)
+            .bind(em)
+            .bind(legacy_str)
+            .bind(&role_def.code)
+            .bind(&now)
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn delete_user(pool: &SqlitePool, user_id: &str) -> anyhow::Result<()> {
+        let target: Option<(String, i64)> = sqlx::query_as(
+            "SELECT COALESCE(NULLIF(role_code, ''), role), COALESCE(is_hidden, 0) FROM users WHERE id = ?",
+        )
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some((role_code, is_hidden)) = target else {
+            return Err(anyhow!("User tidak ditemukan"));
+        };
+        if is_hidden != 0 {
+            return Err(anyhow!("Akun sistem terproteksi tidak dapat dihapus"));
+        }
+        if role_code == "OWNER" {
+            let owner_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM users WHERE COALESCE(is_hidden, 0) = 0 AND is_active = 1 AND COALESCE(NULLIF(role_code, ''), role) = 'OWNER'",
+            )
+            .fetch_one(pool)
+            .await?;
+            if owner_count <= 1 {
+                return Err(anyhow!(
+                    "Tidak dapat menghapus satu-satunya akun OWNER aktif"
+                ));
+            }
+        }
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+        sqlx::query("DELETE FROM users WHERE id = ? AND COALESCE(is_hidden, 0) = 0")
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn change_password(
         pool: &SqlitePool,
         user_id: &str,

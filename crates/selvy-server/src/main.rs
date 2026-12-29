@@ -58,9 +58,26 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/orders/{id}/receive-po", post(handlers::order_receive_po))
         .route("/orders/{id}/terms", post(handlers::order_update_terms))
+        .route("/orders/{id}/items", post(handlers::order_update_items))
         .route(
             "/orders/{id}/delivery",
             post(handlers::order_update_delivery),
+        )
+        .route(
+            "/orders/{id}/deliveries",
+            post(handlers::order_create_partial_delivery),
+        )
+        .route(
+            "/orders/{id}/deliveries/{delivery_id}/confirm",
+            post(handlers::order_confirm_partial_delivery),
+        )
+        .route(
+            "/orders/{id}/deliveries/{delivery_id}/pdf",
+            get(handlers::order_partial_delivery_pdf),
+        )
+        .route(
+            "/orders/{id}/deliveries/{delivery_id}/print",
+            get(handlers::order_partial_delivery_print),
         )
         .route(
             "/orders/{id}/payments",
@@ -147,6 +164,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/settings/users/{id}/role",
             post(handlers::settings_update_user_role),
+        )
+        .route(
+            "/settings/users/{id}/edit",
+            post(handlers::settings_update_user),
+        )
+        .route(
+            "/settings/users/{id}/delete",
+            post(handlers::settings_delete_user),
         )
         .route(
             "/settings/users/{id}/toggle",

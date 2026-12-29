@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, anyhow};
 use chrono::{NaiveDate, Utc};
 use selvy_domain::{
-    CreateOrderInput, Order, OrderDetail, OrderItem, OrderStatus, Payment, PaymentStatus,
-    PaymentType, RecordPaymentInput, compute_line_amounts, compute_order_financials,
+    CreateOrderInput, CreateOrderItemInput, Order, OrderDetail, OrderItem, OrderStatus, Payment,
+    PaymentStatus, PaymentType, RecordPaymentInput, compute_line_amounts, compute_order_financials,
     format_document_number, swap_document_prefix,
 };
 use sqlx::{Row, SqlitePool};
@@ -314,6 +316,254 @@ impl OrderRepo {
                 "dp_percent_bps": fin.dp_percent_bps,
                 "dp_amount": fin.dp_amount,
                 "grand_total": fin.grand_total,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    /// Replaces items on a quotation (or unpaid order for Owner), recalculates totals & COGS,
+    /// auto-creates any new product in Master Barang, and optionally resets Owner approval.
+    pub async fn replace_order_items(
+        pool: &SqlitePool,
+        order_id: &str,
+        raw_items: Vec<CreateOrderItemInput>,
+        reset_approval_to_pending: bool,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        if raw_items.is_empty() {
+            return Err(anyhow!("Order minimal harus memiliki 1 item barang"));
+        }
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if detail.order.status == OrderStatus::Cancelled {
+            return Err(anyhow!("Tidak bisa mengedit item order yang sudah batal"));
+        }
+        if detail.order.paid_amount > 0 {
+            return Err(anyhow!(
+                "Tidak bisa mengubah item karena sudah ada pembayaran tercatat"
+            ));
+        }
+
+        let existing_products = ProductRepo::list(pool, None, 10_000).await?;
+        let mut prod_by_key: HashMap<String, (String, String, i64)> = HashMap::new();
+        for p in existing_products {
+            let k = canonical_product_key(&p.name);
+            prod_by_key.entry(k).or_insert((p.id, p.name, p.buy_price));
+        }
+
+        // Preserve prior unit_cost snapshot by canonical product name for non-profit editors
+        let mut prev_cost_by_key: HashMap<String, i64> = HashMap::new();
+        for prev in &detail.items {
+            prev_cost_by_key
+                .entry(canonical_product_key(&prev.product_name_snapshot))
+                .or_insert(prev.unit_cost_snapshot);
+        }
+
+        let mut normalized_items: Vec<CreateOrderItemInput> = Vec::with_capacity(raw_items.len());
+        let mut line_key_idx: HashMap<(String, String, i64, String), usize> = HashMap::new();
+
+        for mut item in raw_items {
+            if item.qty <= 0.0 {
+                return Err(anyhow!(
+                    "Qty barang '{}' harus lebih dari 0",
+                    item.product_name
+                ));
+            }
+            let clean_name = clean_product_display_name(&item.product_name);
+            if clean_name.is_empty() {
+                return Err(anyhow!("Nama barang tidak boleh kosong"));
+            }
+            let unit = if item.unit_code.trim().is_empty() {
+                "PCS".to_string()
+            } else {
+                item.unit_code.trim().to_uppercase()
+            };
+            let key = canonical_product_key(&clean_name);
+
+            let has_pid = item
+                .product_id
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+
+            if !has_pid {
+                if let Some((pid, cname, bp)) = prod_by_key.get(&key) {
+                    item.product_id = Some(pid.clone());
+                    item.product_name = cname.clone();
+                    if item.unit_cost <= 0 {
+                        item.unit_cost = prev_cost_by_key
+                            .get(&key)
+                            .copied()
+                            .filter(|&c| c > 0)
+                            .unwrap_or(*bp);
+                    }
+                } else {
+                    let created = ProductRepo::upsert(
+                        pool,
+                        None,
+                        None,
+                        &clean_name,
+                        &unit,
+                        item.unit_price.max(0),
+                        item.unit_cost.max(0),
+                    )
+                    .await?;
+                    prod_by_key.insert(
+                        key.clone(),
+                        (created.id.clone(), created.name.clone(), created.buy_price),
+                    );
+                    item.product_id = Some(created.id);
+                    item.product_name = created.name;
+                }
+            } else {
+                item.product_name = clean_name;
+                if item.unit_cost <= 0 {
+                    if let Some(&prev_c) = prev_cost_by_key.get(&key).filter(|&&c| c > 0) {
+                        item.unit_cost = prev_c;
+                    } else if let Some(pid) = item.product_id.as_deref()
+                        && let Ok(Some(bp)) = sqlx::query_scalar::<_, i64>(
+                            "SELECT buy_price FROM products WHERE id = ?",
+                        )
+                        .bind(pid)
+                        .fetch_optional(pool)
+                        .await
+                    {
+                        item.unit_cost = bp.max(0);
+                    }
+                }
+            }
+            item.unit_code = unit.clone();
+
+            let merge_key = (
+                key,
+                unit,
+                item.unit_price.max(0),
+                item.item_note.trim().to_string(),
+            );
+            if let Some(&pos) = line_key_idx.get(&merge_key) {
+                normalized_items[pos].qty += item.qty;
+            } else {
+                line_key_idx.insert(merge_key, normalized_items.len());
+                normalized_items.push(item);
+            }
+        }
+
+        let mut subtotal = 0i64;
+        let mut total_cogs = 0i64;
+        let mut computed_items = Vec::with_capacity(normalized_items.len());
+        for (idx, item) in normalized_items.into_iter().enumerate() {
+            let (line_total, line_cogs, line_profit) =
+                compute_line_amounts(item.qty, item.unit_price.max(0), item.unit_cost.max(0));
+            subtotal += line_total;
+            total_cogs += line_cogs;
+            computed_items.push((idx as i32 + 1, item, line_total, line_cogs, line_profit));
+        }
+
+        let fin = compute_order_financials(
+            subtotal,
+            total_cogs,
+            detail.order.tax_rate_bps,
+            detail.order.dp_percent_bps,
+            None,
+        );
+        let remaining = (fin.grand_total - detail.order.paid_amount).max(0);
+        let payment_status = PaymentStatus::from_amounts(fin.grand_total, detail.order.paid_amount);
+        let now = Utc::now().to_rfc3339();
+
+        let mut tx = pool.begin().await?;
+        sqlx::query("DELETE FROM order_items WHERE order_id = ?")
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+
+        for (line_no, item, line_total, line_cogs, line_profit) in &computed_items {
+            sqlx::query(
+                "INSERT INTO order_items (
+                    id, order_id, product_id, line_no, product_name_snapshot, unit_snapshot,
+                    qty, unit_price_snapshot, unit_cost_snapshot,
+                    line_total, line_cogs, line_profit, item_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(order_id)
+            .bind(item.product_id.as_deref())
+            .bind(line_no)
+            .bind(item.product_name.trim())
+            .bind(item.unit_code.trim())
+            .bind(item.qty)
+            .bind(item.unit_price.max(0))
+            .bind(item.unit_cost.max(0))
+            .bind(line_total)
+            .bind(line_cogs)
+            .bind(line_profit)
+            .bind(item.item_note.trim())
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        if reset_approval_to_pending {
+            sqlx::query(
+                "UPDATE orders SET
+                    subtotal_amount = ?, tax_amount = ?, grand_total = ?,
+                    dp_amount = ?, remaining_amount = ?, payment_status = ?,
+                    total_cogs = ?, total_profit = ?,
+                    approval_status = 'PENDING_OWNER', approved_by = '', approved_at = NULL,
+                    updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(fin.subtotal_amount)
+            .bind(fin.tax_amount)
+            .bind(fin.grand_total)
+            .bind(fin.dp_amount)
+            .bind(remaining)
+            .bind(payment_status.as_str())
+            .bind(fin.total_cogs)
+            .bind(fin.total_profit)
+            .bind(&now)
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE orders SET
+                    subtotal_amount = ?, tax_amount = ?, grand_total = ?,
+                    dp_amount = ?, remaining_amount = ?, payment_status = ?,
+                    total_cogs = ?, total_profit = ?, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(fin.subtotal_amount)
+            .bind(fin.tax_amount)
+            .bind(fin.grand_total)
+            .bind(fin.dp_amount)
+            .bind(remaining)
+            .bind(payment_status.as_str())
+            .bind(fin.total_cogs)
+            .bind(fin.total_profit)
+            .bind(&now)
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "EDIT_ORDER_ITEMS",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "items_count": computed_items.len(),
+                "old_grand_total": detail.order.grand_total,
+                "new_grand_total": fin.grand_total,
+                "approval_reset": reset_approval_to_pending,
             }),
         )
         .await;
@@ -863,22 +1113,87 @@ impl OrderRepo {
         .fetch_all(pool)
         .await?;
 
+        // Load partial deliveries (Surat Jalan Parsial)
+        let deliv_rows = sqlx::query(
+            "SELECT id, order_id, batch_no, do_no, delivery_date, delivered_at,
+                    receiver_name, notes, created_by, created_at
+             FROM delivery_orders
+             WHERE order_id = ?
+             ORDER BY batch_no ASC, created_at ASC",
+        )
+        .bind(order_id)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+
+        let mut delivered_by_item: HashMap<String, f64> = HashMap::new();
+        let mut deliveries = Vec::with_capacity(deliv_rows.len());
+        for dr in deliv_rows {
+            let did: String = dr.get("id");
+            let di_rows = sqlx::query(
+                "SELECT id, delivery_order_id, order_item_id, product_name_snapshot,
+                        unit_snapshot, qty_delivered, item_note
+                 FROM delivery_order_items
+                 WHERE delivery_order_id = ?
+                 ORDER BY rowid ASC",
+            )
+            .bind(&did)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+            let mut d_items = Vec::with_capacity(di_rows.len());
+            for dir in di_rows {
+                let oi_id: String = dir.get("order_item_id");
+                let qd: f64 = dir.get("qty_delivered");
+                *delivered_by_item.entry(oi_id.clone()).or_insert(0.0) += qd;
+                d_items.push(selvy_domain::DeliveryOrderItem {
+                    id: dir.get("id"),
+                    delivery_order_id: dir.get("delivery_order_id"),
+                    order_item_id: oi_id,
+                    product_name_snapshot: dir.get("product_name_snapshot"),
+                    unit_snapshot: dir.get("unit_snapshot"),
+                    qty_delivered: qd,
+                    item_note: dir.get("item_note"),
+                });
+            }
+            deliveries.push(selvy_domain::DeliveryOrderDetail {
+                delivery: selvy_domain::DeliveryOrder {
+                    id: did,
+                    order_id: dr.get("order_id"),
+                    batch_no: dr.get("batch_no"),
+                    do_no: dr.get("do_no"),
+                    delivery_date: dr.get("delivery_date"),
+                    delivered_at: dr.get("delivered_at"),
+                    receiver_name: dr.get("receiver_name"),
+                    notes: dr.get("notes"),
+                    created_by: dr.get("created_by"),
+                    created_at: dr.get("created_at"),
+                },
+                items: d_items,
+            });
+        }
+
         let items = item_rows
             .into_iter()
-            .map(|r| OrderItem {
-                id: r.get("id"),
-                order_id: r.get("order_id"),
-                product_id: r.get("product_id"),
-                line_no: r.get("line_no"),
-                product_name_snapshot: r.get("product_name_snapshot"),
-                unit_snapshot: r.get("unit_snapshot"),
-                qty: r.get("qty"),
-                unit_price_snapshot: r.get("unit_price_snapshot"),
-                unit_cost_snapshot: r.get("unit_cost_snapshot"),
-                line_total: r.get("line_total"),
-                line_cogs: r.get("line_cogs"),
-                line_profit: r.get("line_profit"),
-                item_note: r.get("item_note"),
+            .map(|r| {
+                let id: String = r.get("id");
+                let qd = delivered_by_item.get(&id).copied().unwrap_or(0.0);
+                OrderItem {
+                    id,
+                    order_id: r.get("order_id"),
+                    product_id: r.get("product_id"),
+                    line_no: r.get("line_no"),
+                    product_name_snapshot: r.get("product_name_snapshot"),
+                    unit_snapshot: r.get("unit_snapshot"),
+                    qty: r.get("qty"),
+                    qty_delivered: qd,
+                    unit_price_snapshot: r.get("unit_price_snapshot"),
+                    unit_cost_snapshot: r.get("unit_cost_snapshot"),
+                    line_total: r.get("line_total"),
+                    line_cogs: r.get("line_cogs"),
+                    line_profit: r.get("line_profit"),
+                    item_note: r.get("item_note"),
+                }
             })
             .collect();
 
@@ -914,7 +1229,262 @@ impl OrderRepo {
             order,
             items,
             payments,
+            deliveries,
         }))
+    }
+
+    pub async fn create_partial_delivery(
+        pool: &SqlitePool,
+        order_id: &str,
+        input: selvy_domain::CreatePartialDeliveryInput,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<selvy_domain::DeliveryOrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if !detail.order.status.has_po() || detail.order.status == OrderStatus::Cancelled {
+            return Err(anyhow!(
+                "Surat Jalan Parsial hanya dapat dibuat setelah PO diterima"
+            ));
+        }
+
+        let item_map: HashMap<String, &OrderItem> =
+            detail.items.iter().map(|i| (i.id.clone(), i)).collect();
+        let mut to_ship = Vec::new();
+        for req in input.items {
+            if req.qty_delivered <= 0.0 {
+                continue;
+            }
+            let Some(oi) = item_map.get(&req.order_item_id) else {
+                return Err(anyhow!("Item order tidak ditemukan"));
+            };
+            let rem = oi.qty_remaining();
+            if req.qty_delivered > rem + 0.0001 {
+                return Err(anyhow!(
+                    "Qty kirim untuk '{}' ({}) melebihi sisa yang belum dikirim ({})",
+                    oi.product_name_snapshot,
+                    req.qty_delivered,
+                    rem
+                ));
+            }
+            to_ship.push(((*oi).clone(), req.qty_delivered, req.item_note));
+        }
+        if to_ship.is_empty() {
+            return Err(anyhow!(
+                "Isi minimal 1 barang dengan Qty kirim lebih dari 0"
+            ));
+        }
+
+        let next_batch: i32 = sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(MAX(batch_no), 0) + 1 FROM delivery_orders WHERE order_id = ?",
+        )
+        .bind(order_id)
+        .fetch_one(pool)
+        .await? as i32;
+
+        let base_do = detail
+            .order
+            .do_no
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| swap_document_prefix(&detail.order.quotation_no, "DO"));
+        let batch_do_no = format!("{base_do}-P{next_batch}");
+        let deliv_id = Uuid::new_v4().to_string();
+        let now = Utc::now().to_rfc3339();
+        let delivered_at = input
+            .delivered_at
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO delivery_orders (
+                id, order_id, batch_no, do_no, delivery_date, delivered_at,
+                receiver_name, notes, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&deliv_id)
+        .bind(order_id)
+        .bind(next_batch)
+        .bind(&batch_do_no)
+        .bind(input.delivery_date.trim())
+        .bind(&delivered_at)
+        .bind(input.receiver_name.trim())
+        .bind(input.notes.trim())
+        .bind(actor_name)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        let mut created_items = Vec::with_capacity(to_ship.len());
+        let mut shipped_now: HashMap<String, f64> = HashMap::new();
+        for (oi, qty_deliv, note) in to_ship {
+            let di_id = Uuid::new_v4().to_string();
+            let note_trim = note.trim().to_string();
+            sqlx::query(
+                "INSERT INTO delivery_order_items (
+                    id, delivery_order_id, order_item_id, product_name_snapshot,
+                    unit_snapshot, qty_delivered, item_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&di_id)
+            .bind(&deliv_id)
+            .bind(&oi.id)
+            .bind(&oi.product_name_snapshot)
+            .bind(&oi.unit_snapshot)
+            .bind(qty_deliv)
+            .bind(&note_trim)
+            .execute(&mut *tx)
+            .await?;
+
+            *shipped_now.entry(oi.id.clone()).or_insert(0.0) += qty_deliv;
+            created_items.push(selvy_domain::DeliveryOrderItem {
+                id: di_id,
+                delivery_order_id: deliv_id.clone(),
+                order_item_id: oi.id,
+                product_name_snapshot: oi.product_name_snapshot,
+                unit_snapshot: oi.unit_snapshot,
+                qty_delivered: qty_deliv,
+                item_note: note_trim,
+            });
+        }
+
+        // Determine if all order items are now fully delivered
+        let all_shipped = detail.items.iter().all(|oi| {
+            let add = shipped_now.get(&oi.id).copied().unwrap_or(0.0);
+            oi.qty_delivered + add + 0.0001 >= oi.qty
+        });
+
+        let next_status = if detail.order.status == OrderStatus::Paid {
+            OrderStatus::Paid
+        } else if all_shipped && delivered_at.is_some() {
+            OrderStatus::Delivered
+        } else {
+            OrderStatus::Delivering
+        };
+
+        sqlx::query(
+            "UPDATE orders SET
+                status = ?,
+                delivery_date = COALESCE(NULLIF(?, ''), delivery_date),
+                delivered_at = CASE WHEN ? THEN COALESCE(?, delivered_at) ELSE delivered_at END,
+                receiver_name = CASE WHEN ? != '' THEN ? ELSE receiver_name END,
+                updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(next_status.as_str())
+        .bind(input.delivery_date.trim())
+        .bind(all_shipped && delivered_at.is_some())
+        .bind(&delivered_at)
+        .bind(input.receiver_name.trim())
+        .bind(input.receiver_name.trim())
+        .bind(&now)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "PARTIAL_DELIVERY_CREATED",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "delivery_id": deliv_id,
+                "do_no": batch_do_no,
+                "batch_no": next_batch,
+                "items_count": created_items.len(),
+                "all_shipped": all_shipped,
+            }),
+        )
+        .await;
+
+        Ok(selvy_domain::DeliveryOrderDetail {
+            delivery: selvy_domain::DeliveryOrder {
+                id: deliv_id,
+                order_id: order_id.to_string(),
+                batch_no: next_batch,
+                do_no: batch_do_no,
+                delivery_date: input.delivery_date.trim().to_string(),
+                delivered_at,
+                receiver_name: input.receiver_name.trim().to_string(),
+                notes: input.notes.trim().to_string(),
+                created_by: actor_name.to_string(),
+                created_at: now,
+            },
+            items: created_items,
+        })
+    }
+
+    pub async fn confirm_partial_delivery(
+        pool: &SqlitePool,
+        order_id: &str,
+        delivery_id: &str,
+        delivered_at: &str,
+        receiver_name: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        let d_at = delivered_at.trim();
+        let recv = receiver_name.trim();
+        sqlx::query(
+            "UPDATE delivery_orders
+             SET delivered_at = ?, receiver_name = CASE WHEN ? != '' THEN ? ELSE receiver_name END
+             WHERE id = ? AND order_id = ?",
+        )
+        .bind(d_at)
+        .bind(recv)
+        .bind(recv)
+        .bind(delivery_id)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        if let Some(detail) = Self::get_detail(pool, order_id).await? {
+            let all_shipped = !detail.has_remaining_delivery();
+            let all_confirmed = !detail.deliveries.is_empty()
+                && detail.deliveries.iter().all(|d| {
+                    d.delivery
+                        .delivered_at
+                        .as_deref()
+                        .is_some_and(|s| !s.is_empty())
+                });
+            if all_shipped && all_confirmed && detail.order.status != OrderStatus::Paid {
+                sqlx::query(
+                    "UPDATE orders SET status = 'DELIVERED', delivered_at = ?, receiver_name = CASE WHEN ? != '' THEN ? ELSE receiver_name END, updated_at = ? WHERE id = ?",
+                )
+                .bind(d_at)
+                .bind(recv)
+                .bind(recv)
+                .bind(&now)
+                .bind(order_id)
+                .execute(pool)
+                .await?;
+            }
+        }
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "PARTIAL_DELIVERY_CONFIRMED",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "delivery_id": delivery_id,
+                "delivered_at": d_at,
+                "receiver_name": recv,
+            }),
+        )
+        .await;
+        Ok(())
     }
 
     pub async fn list_all_payments_with_order(

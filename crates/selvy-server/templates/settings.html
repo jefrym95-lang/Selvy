@@ -472,21 +472,83 @@
                   <button type="submit" class="btn btn-secondary btn-sm">Ubah</button>
                 </form>
               </td>
-              <td>
-                {% if u.id != user.id %}
-                <form method="post" action="/settings/users/{{ u.id }}/toggle" style="margin:0;">
-                  <input type="hidden" name="active" value="{% if u.is_active %}0{% else %}1{% endif %}">
-                  <button type="submit" class="btn btn-secondary btn-sm">{% if u.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
-                </form>
-                {% else %}
-                <span class="muted" style="font-size:11.5px;">Akun Anda</span>
-                {% endif %}
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="btn btn-sm"
+                    data-id="{{ u.id }}"
+                    data-username="{{ u.username }}"
+                    data-fullname="{{ u.full_name }}"
+                    data-email="{{ u.email }}"
+                    data-role="{{ u.role_code }}"
+                    onclick="openEditUserModal(this)">Edit Akun</button>
+                  {% if u.id != user.id %}
+                  <form method="post" action="/settings/users/{{ u.id }}/toggle" style="margin:0;">
+                    <input type="hidden" name="active" value="{% if u.is_active %}0{% else %}1{% endif %}">
+                    <button type="submit" class="btn btn-secondary btn-sm">{% if u.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
+                  </form>
+                  <form method="post" action="/settings/users/{{ u.id }}/delete" style="margin:0;" onsubmit="return confirm('Hapus permanen akun {{ u.username }}?');">
+                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                  </form>
+                  {% else %}
+                  <span class="muted" style="font-size:11.5px;">Akun Anda</span>
+                  {% endif %}
+                </div>
               </td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+
+      <div class="modal-backdrop" id="editUserModal" onclick="if(event.target===this)closeEditUserModal()">
+        <div class="modal-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h2 id="euTitle" style="margin:0;">Edit Akun User</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditUserModal()">Tutup</button>
+          </div>
+          <form method="post" id="editUserForm" action="">
+            <div class="form-row">
+              <div><label>Username *</label><input type="text" name="username" id="euUsername" required></div>
+              <div><label>Nama Lengkap *</label><input type="text" name="full_name" id="euFullName" required></div>
+            </div>
+            <div class="form-row">
+              <div><label>Email</label><input type="email" name="email" id="euEmail" placeholder="email@perusahaan.co.id"></div>
+              <div>
+                <label>Role *</label>
+                <select name="role" id="euRole">
+                  {% for r in roles %}
+                  <option value="{{ r.code }}">{{ r.name }} ({{ r.code }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <div style="margin-bottom:12px;">
+              <label>Reset Password Baru (Opsional — kosongkan jika tidak ingin mengubah password)</label>
+              <input type="password" name="new_password" id="euPassword" minlength="8" placeholder="Minimal 8 karakter jika ingin reset password">
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary" onclick="closeEditUserModal()">Batal</button>
+              <button type="submit" class="btn">Simpan Perubahan Akun</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <script>
+      function openEditUserModal(btn) {
+        var id = btn.dataset.id || '';
+        document.getElementById('editUserForm').action = '/settings/users/' + encodeURIComponent(id) + '/edit';
+        document.getElementById('euUsername').value = btn.dataset.username || '';
+        document.getElementById('euFullName').value = btn.dataset.fullname || '';
+        document.getElementById('euEmail').value = btn.dataset.email || '';
+        document.getElementById('euRole').value = btn.dataset.role || 'STAFF_ADMIN';
+        document.getElementById('euPassword').value = '';
+        document.getElementById('euTitle').textContent = 'Edit Akun: ' + (btn.dataset.username || '');
+        document.getElementById('editUserModal').classList.add('open');
+      }
+      function closeEditUserModal() {
+        document.getElementById('editUserModal').classList.remove('open');
+      }
+      </script>
 
       <h3>Tambah User Baru</h3>
       <form method="post" action="/settings/users">

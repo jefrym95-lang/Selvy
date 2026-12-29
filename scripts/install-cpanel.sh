@@ -7,17 +7,26 @@ DATA_DIR="${APP_DIR}/data"
 PORT="${SILEM_PORT:-38080}"
 DOMAIN_NAME="$(basename "${APP_DIR}")"
 
-echo "==> 1. Bersihkan instalasi lama (jika ada)..."
+echo "==> 1. Hentikan server sementara & buat backup otomatis database sebelum upgrade..."
 for old_dir in "${HOME}/selvy-data" "${DATA_DIR}"; do
   if [ -f "${old_dir}/server.pid" ]; then
     OLD_PID="$(cat "${old_dir}/server.pid" || true)"
     if [ -n "${OLD_PID}" ] && kill -0 "${OLD_PID}" 2>/dev/null; then
       kill "${OLD_PID}" || true
-      sleep 1
+      sleep 2
     fi
   fi
 done
 rm -rf "${HOME}/selvy-app" "${HOME}/selvy-data"
+
+mkdir -p "${DATA_DIR}/backups"
+if [ -f "${DATA_DIR}/silem.db" ]; then
+  TS="$(date +%Y%m%d-%H%M%S)"
+  cp -f "${DATA_DIR}/silem.db" "${DATA_DIR}/backups/pre-upgrade-${TS}.db"
+  [ -f "${DATA_DIR}/silem.db-wal" ] && cp -f "${DATA_DIR}/silem.db-wal" "${DATA_DIR}/backups/pre-upgrade-${TS}.db-wal" || true
+  [ -f "${DATA_DIR}/silem.db-shm" ] && cp -f "${DATA_DIR}/silem.db-shm" "${DATA_DIR}/backups/pre-upgrade-${TS}.db-shm" || true
+  echo "    Backup otomatis tersimpan: ${DATA_DIR}/backups/pre-upgrade-${TS}.db (data Anda 100% aman)."
+fi
 
 echo "==> 2. Unduh / perbarui aplikasi ke ${APP_DIR}..."
 mkdir -p "${APP_DIR}"

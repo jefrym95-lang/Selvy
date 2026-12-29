@@ -286,12 +286,67 @@ pub struct OrderItem {
     pub product_name_snapshot: String,
     pub unit_snapshot: String,
     pub qty: f64,
+    #[serde(default)]
+    pub qty_delivered: f64,
     pub unit_price_snapshot: i64,
     pub unit_cost_snapshot: i64,
     pub line_total: i64,
     pub line_cogs: i64,
     pub line_profit: i64,
     pub item_note: String,
+}
+
+impl OrderItem {
+    pub fn qty_remaining(&self) -> f64 {
+        (self.qty - self.qty_delivered).max(0.0)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeliveryOrder {
+    pub id: String,
+    pub order_id: String,
+    pub batch_no: i32,
+    pub do_no: String,
+    pub delivery_date: String,
+    pub delivered_at: Option<String>,
+    pub receiver_name: String,
+    pub notes: String,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeliveryOrderItem {
+    pub id: String,
+    pub delivery_order_id: String,
+    pub order_item_id: String,
+    pub product_name_snapshot: String,
+    pub unit_snapshot: String,
+    pub qty_delivered: f64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeliveryOrderDetail {
+    pub delivery: DeliveryOrder,
+    pub items: Vec<DeliveryOrderItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatePartialDeliveryItemInput {
+    pub order_item_id: String,
+    pub qty_delivered: f64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatePartialDeliveryInput {
+    pub delivery_date: String,
+    pub delivered_at: Option<String>,
+    pub receiver_name: String,
+    pub notes: String,
+    pub items: Vec<CreatePartialDeliveryItemInput>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -313,6 +368,14 @@ pub struct OrderDetail {
     pub order: Order,
     pub items: Vec<OrderItem>,
     pub payments: Vec<Payment>,
+    #[serde(default)]
+    pub deliveries: Vec<DeliveryOrderDetail>,
+}
+
+impl OrderDetail {
+    pub fn has_remaining_delivery(&self) -> bool {
+        self.items.iter().any(|it| it.qty_remaining() > 0.0001)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

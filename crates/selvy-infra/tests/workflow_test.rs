@@ -916,3 +916,220 @@ async fn test_staff_admin_role_anti_fraud_permissions() {
     assert!(!staff.can_manage_settings());
     assert!(!staff.can_manage_users());
 }
+
+#[tokio::test]
+async fn test_user_edit_item_revision_and_partial_deliveries() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    // 1. Edit user profile & reset password
+    let u = selvy_infra::AuthRepo::create_user_with_role_code(
+        &pool,
+        "staf_lama",
+        "Staf Lama",
+        "lama@test.id",
+        "PasswordAwal1!",
+        "STAFF_ADMIN",
+    )
+    .await
+    .unwrap();
+    selvy_infra::AuthRepo::update_user_profile(
+        &pool,
+        &u.id,
+        "staf_baru",
+        "Staf Baru",
+        "baru@test.id",
+        "SALES",
+        Some("PasswordBaru99!"),
+    )
+    .await
+    .unwrap();
+    let authed = selvy_infra::AuthRepo::authenticate(&pool, "staf_baru", "PasswordBaru99!")
+        .await
+        .unwrap()
+        .expect("Edited user must log in with new username and password");
+    assert_eq!(authed.full_name, "Staf Baru");
+    assert_eq!(authed.role_code, "SALES");
+
+    // 2. Create order, revise items, verify approval reset & total recalculation
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        Some("ID888"),
+        "PT Parsial Jaya",
+        "Jl. Tes",
+        "",
+        "Samarinda",
+        "08123",
+        "PIC",
+        "08123",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        Some("BRG-P1"),
+        "Oli Hidrolik",
+        "DRUM",
+        2_000_000,
+        1_500_000,
+    )
+    .await
+    .unwrap();
+
+    let created = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-28".into(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "".into(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: "DRUM".into(),
+                qty: 5.0,
+                unit_price: 2_000_000,
+                unit_cost: 1_500_000,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.order.grand_total, 10_000_000);
+
+    // Revise qty from 5 -> 10 drums & price -> 2.100.000
+    let revised = OrderRepo::replace_order_items(
+        &pool,
+        &created.order.id,
+        vec![CreateOrderItemInput {
+            product_id: Some(prod.id.clone()),
+            product_name: prod.name.clone(),
+            unit_code: "DRUM".into(),
+            qty: 10.0,
+            unit_price: 2_100_000,
+            unit_cost: 0, // auto-filled from Master Barang / prior snapshot!
+            item_note: "".into(),
+        }],
+        true,
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(revised.order.grand_total, 21_000_000);
+    assert_eq!(revised.order.total_cogs, 15_000_000);
+    assert_eq!(revised.order.approval_status, "PENDING_OWNER");
+
+    // 3. Receive PO & issue 2 partial delivery batches (4 drums + 6 drums)
+    let po = OrderRepo::record_po_received(
+        &pool,
+        &created.order.id,
+        "PO-PARSIAL-01",
+        "2026-12-28",
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+    let oi_id = po.items[0].id.clone();
+
+    let batch1 = OrderRepo::create_partial_delivery(
+        &pool,
+        &po.order.id,
+        selvy_domain::CreatePartialDeliveryInput {
+            delivery_date: "2026-12-28".into(),
+            delivered_at: Some("2026-12-28".into()),
+            receiver_name: "Budi Gudang".into(),
+            notes: "Tahap 1".into(),
+            items: vec![selvy_domain::CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 4.0,
+                item_note: "Kirim pertama".into(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert!(batch1.delivery.do_no.ends_with("-P1"));
+
+    let mid = OrderRepo::get_detail(&pool, &po.order.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(mid.order.status, OrderStatus::Delivering);
+    assert_eq!(mid.items[0].qty_delivered, 4.0);
+    assert_eq!(mid.items[0].qty_remaining(), 6.0);
+
+    // Over-shipment (7 > remaining 6) must fail
+    let over = OrderRepo::create_partial_delivery(
+        &pool,
+        &po.order.id,
+        selvy_domain::CreatePartialDeliveryInput {
+            delivery_date: "2026-12-29".into(),
+            delivered_at: None,
+            receiver_name: "".into(),
+            notes: "".into(),
+            items: vec![selvy_domain::CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 7.0,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await;
+    assert!(over.is_err());
+
+    // Ship remaining 6 drums -> batch 2 (-P2), confirm receipt -> DELIVERED
+    let batch2 = OrderRepo::create_partial_delivery(
+        &pool,
+        &po.order.id,
+        selvy_domain::CreatePartialDeliveryInput {
+            delivery_date: "2026-12-29".into(),
+            delivered_at: None,
+            receiver_name: "".into(),
+            notes: "Tahap 2 pelunasan barang".into(),
+            items: vec![selvy_domain::CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 6.0,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert!(batch2.delivery.do_no.ends_with("-P2"));
+
+    OrderRepo::confirm_partial_delivery(
+        &pool,
+        &po.order.id,
+        &batch2.delivery.id,
+        "2026-12-29",
+        "Andi Lokasi",
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    let final_det = OrderRepo::get_detail(&pool, &po.order.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(final_det.order.status, OrderStatus::Delivered);
+    assert_eq!(final_det.deliveries.len(), 2);
+    assert!(!final_det.has_remaining_delivery());
+}

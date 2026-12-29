@@ -1032,6 +1032,91 @@ pub async fn order_update_terms(
 }
 
 #[derive(Deserialize)]
+pub struct UpdateOrderItemsForm {
+    pub items_json: String,
+}
+
+pub async fn order_update_items(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<UpdateOrderItemsForm>,
+) -> Response {
+    if !user.can_manage_orders() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin merevisi item penawaran",
+        )
+            .into_response();
+    }
+    let Some(detail) = OrderRepo::get_detail(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Order tidak ditemukan").into_response();
+    };
+    let is_owner = user.can_approve_quotation() || user.can_manage_settings();
+    if detail.order.status.has_po() && !is_owner {
+        return (
+            StatusCode::FORBIDDEN,
+            "Order sudah menjadi PO/Invoice — hanya Owner yang dapat merevisi item",
+        )
+            .into_response();
+    }
+    let raw_items: Vec<RawFormItem> = match serde_json::from_str(&form.items_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return Redirect::to(&format!(
+                "/orders/{id}?flash=Format+item+tidak+valid:+{}",
+                wa_percent_encode(&e.to_string())
+            ))
+            .into_response();
+        }
+    };
+    let can_view_cost = user.can_view_cost_and_profit();
+    let items: Vec<CreateOrderItemInput> = raw_items
+        .into_iter()
+        .map(|r| CreateOrderItemInput {
+            product_id: r.product_id,
+            product_name: r.product_name,
+            unit_code: r.unit_code,
+            qty: r.qty,
+            unit_price: r.unit_price,
+            unit_cost: if can_view_cost { r.unit_cost } else { 0 },
+            item_note: r.item_note,
+        })
+        .collect();
+
+    // Anti-fraud: if a non-Owner edits an already-approved quotation, reset approval to PENDING_OWNER
+    let reset_approval = !is_owner && detail.order.approval_status == "APPROVED";
+
+    match OrderRepo::replace_order_items(
+        &state.pool,
+        &id,
+        items,
+        reset_approval,
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(_) => {
+            let msg = if reset_approval {
+                "Item+penawaran+direvisi.+Status+ACC+direset+ke+Menunggu+ACC+Owner"
+            } else {
+                "Revisi+item+penawaran+berhasil+disimpan"
+            };
+            Redirect::to(&format!("/orders/{id}?flash={msg}")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
 pub struct DeliveryForm {
     pub delivery_date: Option<String>,
     pub delivered_at: Option<String>,
@@ -1488,6 +1573,283 @@ pub async fn order_print_preview(
         doc_kind,
         company,
         detail,
+        banks,
+        doc_date_str,
+        wa_url,
+    })
+    .into_response()
+}
+
+fn build_partial_delivery_order_detail(
+    detail: &selvy_domain::OrderDetail,
+    delivery_id: &str,
+) -> Option<selvy_domain::OrderDetail> {
+    let batch = detail
+        .deliveries
+        .iter()
+        .find(|d| d.delivery.id == delivery_id)?;
+    let mut order = detail.order.clone();
+    order.do_no = Some(batch.delivery.do_no.clone());
+    order.delivery_date = Some(batch.delivery.delivery_date.clone());
+    order.delivered_at = batch.delivery.delivered_at.clone();
+    order.receiver_name = batch.delivery.receiver_name.clone();
+    order.delivery_notes = if batch.delivery.notes.trim().is_empty() {
+        format!("Pengiriman Parsial (Tahap #{})", batch.delivery.batch_no)
+    } else {
+        format!(
+            "Pengiriman Parsial (Tahap #{}) — {}",
+            batch.delivery.batch_no,
+            batch.delivery.notes.trim()
+        )
+    };
+    let items: Vec<selvy_domain::OrderItem> = batch
+        .items
+        .iter()
+        .enumerate()
+        .map(|(idx, di)| selvy_domain::OrderItem {
+            id: di.id.clone(),
+            order_id: order.id.clone(),
+            product_id: None,
+            line_no: (idx + 1) as i32,
+            product_name_snapshot: di.product_name_snapshot.clone(),
+            unit_snapshot: di.unit_snapshot.clone(),
+            qty: di.qty_delivered,
+            qty_delivered: di.qty_delivered,
+            unit_price_snapshot: 0,
+            unit_cost_snapshot: 0,
+            line_total: 0,
+            line_cogs: 0,
+            line_profit: 0,
+            item_note: di.item_note.clone(),
+        })
+        .collect();
+    Some(selvy_domain::OrderDetail {
+        order,
+        items,
+        payments: Vec::new(),
+        deliveries: Vec::new(),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct PartialDeliveryForm {
+    pub delivery_date: String,
+    pub delivered_at: Option<String>,
+    pub receiver_name: Option<String>,
+    pub notes: Option<String>,
+    pub items_json: String,
+}
+
+#[derive(Deserialize)]
+struct RawPartialItem {
+    order_item_id: String,
+    qty_delivered: f64,
+    #[serde(default)]
+    item_note: String,
+}
+
+pub async fn order_create_partial_delivery(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<PartialDeliveryForm>,
+) -> Response {
+    if !user.can_manage_delivery() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menerbitkan Surat Jalan Parsial",
+        )
+            .into_response();
+    }
+    let raw_items: Vec<RawPartialItem> = match serde_json::from_str(&form.items_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return Redirect::to(&format!(
+                "/orders/{id}?flash=Format+item+pengiriman+tidak+valid:+{}",
+                wa_percent_encode(&e.to_string())
+            ))
+            .into_response();
+        }
+    };
+    let input = selvy_domain::CreatePartialDeliveryInput {
+        delivery_date: form.delivery_date,
+        delivered_at: form.delivered_at,
+        receiver_name: form.receiver_name.unwrap_or_default(),
+        notes: form.notes.unwrap_or_default(),
+        items: raw_items
+            .into_iter()
+            .map(|r| selvy_domain::CreatePartialDeliveryItemInput {
+                order_item_id: r.order_item_id,
+                qty_delivered: r.qty_delivered,
+                item_note: r.item_note,
+            })
+            .collect(),
+    };
+    match OrderRepo::create_partial_delivery(
+        &state.pool,
+        &id,
+        input,
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(batch) => Redirect::to(&format!(
+            "/orders/{id}?flash=Surat+Jalan+Parsial+{}+berhasil+diterbitkan",
+            wa_percent_encode(&batch.delivery.do_no)
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ConfirmPartialDeliveryForm {
+    pub delivered_at: String,
+    pub receiver_name: Option<String>,
+}
+
+pub async fn order_confirm_partial_delivery(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, delivery_id)): Path<(String, String)>,
+    Form(form): Form<ConfirmPartialDeliveryForm>,
+) -> Response {
+    if !user.can_manage_delivery() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match OrderRepo::confirm_partial_delivery(
+        &state.pool,
+        &id,
+        &delivery_id,
+        &form.delivered_at,
+        form.receiver_name.as_deref().unwrap_or(""),
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(()) => Redirect::to(&format!(
+            "/orders/{id}?flash=Penerimaan+Surat+Jalan+Parsial+dikonfirmasi"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn order_partial_delivery_pdf(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, delivery_id)): Path<(String, String)>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(detail) = OrderRepo::get_detail(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Order tidak ditemukan").into_response();
+    };
+    let Some(batch_detail) = build_partial_delivery_order_detail(&detail, &delivery_id) else {
+        return (StatusCode::NOT_FOUND, "Surat Jalan Parsial tidak ditemukan").into_response();
+    };
+    let filename = format!(
+        "SuratJalan_{}.pdf",
+        batch_detail
+            .order
+            .do_no
+            .as_deref()
+            .unwrap_or(&detail.order.quotation_no)
+            .replace('/', "-")
+    );
+    match generate_delivery_order_pdf(&batch_detail, &company) {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/pdf".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{filename}\""),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Gagal generate PDF: {e}"),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn order_partial_delivery_print(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, delivery_id)): Path<(String, String)>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let banks = SettingsRepo::list_bank_accounts(&state.pool)
+        .await
+        .unwrap_or_default();
+    let Some(detail) = OrderRepo::get_detail(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Order tidak ditemukan").into_response();
+    };
+    let Some(batch_detail) = build_partial_delivery_order_detail(&detail, &delivery_id) else {
+        return (StatusCode::NOT_FOUND, "Surat Jalan Parsial tidak ditemukan").into_response();
+    };
+    let ref_date = batch_detail
+        .order
+        .delivery_date
+        .as_deref()
+        .unwrap_or(&detail.order.order_date);
+    let doc_date_str = NaiveDate::parse_from_str(ref_date, "%Y-%m-%d")
+        .map(format_date_id)
+        .unwrap_or_else(|_| ref_date.to_string());
+
+    let cust_opt = CustomerRepo::get_by_id(&state.pool, &detail.order.customer_id)
+        .await
+        .unwrap_or(None);
+    let cust_phone = cust_opt
+        .as_ref()
+        .map(|c| {
+            if !c.pic_phone.trim().is_empty() {
+                c.pic_phone.as_str()
+            } else {
+                c.phone.as_str()
+            }
+        })
+        .unwrap_or("");
+    let pic_name = cust_opt.as_ref().map(|c| c.pic_name.as_str()).unwrap_or("");
+    let wa_url = build_order_wa_url(
+        &company,
+        &batch_detail,
+        &banks,
+        cust_phone,
+        pic_name,
+        "DELIVERY",
+        None,
+    );
+    HtmlTemplate(PrintDocTemplate {
+        doc_kind: "DELIVERY".to_string(),
+        company,
+        detail: batch_detail,
         banks,
         doc_date_str,
         wa_url,
@@ -3625,6 +3987,110 @@ pub async fn settings_toggle_user(
     let active = f.active == "1" || f.active.eq_ignore_ascii_case("true");
     let _ = AuthRepo::toggle_user_active(&state.pool, &id, active).await;
     Redirect::to("/settings?tab=users&flash=Status+user+diperbarui").into_response()
+}
+
+#[derive(Deserialize)]
+pub struct EditUserForm {
+    pub username: String,
+    pub full_name: String,
+    pub email: Option<String>,
+    pub role: String,
+    pub new_password: Option<String>,
+}
+
+pub async fn settings_update_user(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<EditUserForm>,
+) -> Response {
+    if !user.can_manage_users() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    if id == user.id && f.role.trim().to_uppercase() != "OWNER" {
+        return Redirect::to(
+            "/settings?tab=users&flash=Error:+Tidak+dapat+menurunkan+role+akun+sendiri",
+        )
+        .into_response();
+    }
+    let has_pw_reset = f
+        .new_password
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
+    match AuthRepo::update_user_profile(
+        &state.pool,
+        &id,
+        &f.username,
+        &f.full_name,
+        f.email.as_deref().unwrap_or(""),
+        &f.role,
+        f.new_password.as_deref(),
+    )
+    .await
+    {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "USER",
+                &id,
+                "UPDATE_USER",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "username": f.username.trim(),
+                    "full_name": f.full_name.trim(),
+                    "role": f.role.trim(),
+                    "password_reset": has_pw_reset,
+                }),
+            )
+            .await;
+            let msg = if has_pw_reset {
+                "Data+akun+%26+password+user+berhasil+diperbarui"
+            } else {
+                "Data+akun+user+berhasil+diperbarui"
+            };
+            Redirect::to(&format!("/settings?tab=users&flash={msg}")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=users&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn settings_delete_user(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_users() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    if id == user.id {
+        return Redirect::to("/settings?tab=users&flash=Error:+Tidak+dapat+menghapus+akun+sendiri")
+            .into_response();
+    }
+    match AuthRepo::delete_user(&state.pool, &id).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "USER",
+                &id,
+                "DELETE_USER",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "deleted_user_id": id }),
+            )
+            .await;
+            Redirect::to("/settings?tab=users&flash=Akun+user+berhasil+dihapus").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=users&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
 }
 
 pub async fn trigger_gsheets_sync(
