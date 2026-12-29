@@ -251,7 +251,7 @@
         {% else %}
         {% for p in purchases %}
         <tr>
-          <td>{{ p.purchase_date }}</td>
+          <td style="white-space:nowrap;">{{ p.purchase_date|date_id }}</td>
           <td><a href="/purchases/{{ p.id }}"><strong>{{ p.purchase_no }}</strong></a></td>
           <td>{{ p.supplier_name }}</td>
           <td>{{ p.status_label() }}</td>
@@ -282,7 +282,7 @@
       <tbody>
         {% for o in orders %}
         <tr>
-          <td>{{ o.order_date }}</td>
+          <td style="white-space:nowrap;">{{ o.order_date|date_id }}</td>
           <td><a href="/orders/{{ o.id }}"><strong>{{ o.invoice_no.as_deref().unwrap_or(o.quotation_no.as_str()) }}</strong></a></td>
           <td>{{ o.customer_name }}</td>
           <td>{{ o.status.label_id() }}</td>

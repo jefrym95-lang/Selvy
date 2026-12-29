@@ -136,7 +136,7 @@
               </div>
             </div>
           </td>
-          <td style="white-space:nowrap;">{{ p.purchase_date }}</td>
+          <td style="white-space:nowrap;">{{ p.purchase_date|date_id }}</td>
           <td style="white-space:nowrap;"><a href="/purchases/{{ p.id }}"><strong>{{ p.purchase_no }}</strong></a></td>
           <td><strong>{{ p.supplier_name }}</strong></td>
           <td class="mono">{{ p.supplier_invoice_no }}</td>

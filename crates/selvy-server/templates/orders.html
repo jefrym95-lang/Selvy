@@ -202,7 +202,7 @@
               </div>
             </div>
           </td>
-          <td style="white-space:nowrap;">{{ o.order_date }}</td>
+          <td style="white-space:nowrap;">{{ o.order_date|date_id }}</td>
           <td style="white-space:nowrap;">
             <div class="mono"><a href="/orders/{{ o.id }}"><strong>{{ o.quotation_no }}</strong></a></div>
             {% match o.invoice_no %}

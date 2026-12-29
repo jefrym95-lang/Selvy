@@ -1169,7 +1169,7 @@ function dismissGuide() {
   const dEl = document.getElementById('hdrTodayDate');
   if (dEl) {
     const now = new Date();
-    dEl.textContent = String(now.getDate()).padStart(2,'0') + '/' + String(now.getMonth()+1).padStart(2,'0') + '/' + now.getFullYear();
+    dEl.textContent = String(now.getDate()).padStart(2,'0') + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + now.getFullYear();
   }
   fetch('/api/v1/header/notifications').then(r => r.ok ? r.json() : null).then(data => {
     if (!data) return;

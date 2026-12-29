@@ -2206,8 +2206,14 @@ pub struct ReportQuery {
 }
 
 fn rcell(text: impl Into<String>, is_num: bool, href: Option<String>) -> ReportCell {
+    let raw = text.into();
+    let formatted = if is_num {
+        raw
+    } else {
+        selvy_domain::format_ddmmyyyy(&raw)
+    };
     ReportCell {
-        text: text.into(),
+        text: formatted,
         is_num,
         href,
     }
@@ -4380,7 +4386,7 @@ fn build_order_wa_url(
             lines.push(format!("• No. PO Customer: {}", o.po_number));
             lines.push(format!(
                 "• Tanggal Kirim: {}",
-                o.delivery_date.as_deref().unwrap_or(&o.order_date)
+                selvy_domain::format_ddmmyyyy(o.delivery_date.as_deref().unwrap_or(&o.order_date))
             ));
             if !o.receiver_name.trim().is_empty() {
                 lines.push(format!("• Penerima: {}", o.receiver_name));
@@ -4420,7 +4426,7 @@ fn build_order_wa_url(
             lines.push(format!("• No. PO Customer: {}", o.po_number));
             lines.push(format!(
                 "• Tanggal: {}",
-                o.invoice_date.as_deref().unwrap_or(&o.order_date)
+                selvy_domain::format_ddmmyyyy(o.invoice_date.as_deref().unwrap_or(&o.order_date))
             ));
             lines.push(String::new());
             lines.push("*Rincian Item:*".to_string());
@@ -4467,7 +4473,10 @@ fn build_order_wa_url(
                 company.company_name
             ));
             lines.push(format!("• No. Penawaran: {}", o.quotation_no));
-            lines.push(format!("• Tanggal: {}", o.order_date));
+            lines.push(format!(
+                "• Tanggal: {}",
+                selvy_domain::format_ddmmyyyy(&o.order_date)
+            ));
             lines.push(String::new());
             lines.push("*Daftar Item Barang:*".to_string());
             for it in &detail.items {
@@ -4753,7 +4762,7 @@ pub async fn api_customer_recap(
                 "{}. *{}* ({}) — {} | Total: {} | Sisa: *{}*",
                 idx + 1,
                 doc,
-                o.order_date,
+                selvy_domain::format_ddmmyyyy(&o.order_date),
                 po_label,
                 fmt_idr_wa(o.grand_total),
                 fmt_idr_wa(o.remaining_amount)
@@ -4767,7 +4776,7 @@ pub async fn api_customer_recap(
                     "{}. *{}* ({}) — {} | Nilai: {}",
                     idx + 1,
                     o.quotation_no,
-                    o.order_date,
+                    selvy_domain::format_ddmmyyyy(&o.order_date),
                     o.status.label_id(),
                     fmt_idr_wa(o.grand_total)
                 ));

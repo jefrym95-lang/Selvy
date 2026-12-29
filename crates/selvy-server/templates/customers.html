@@ -112,7 +112,7 @@
             <div>{{ c.pic_phone }} {% if c.pic_phone.is_empty() %}{{ c.phone }}{% endif %}</div>
             {% if !c.alt_phone.is_empty() %}<div class="muted" style="font-size:11px;">Cadangan: {{ c.alt_phone }}</div>{% endif %}
           </td>
-          <td>{{ c.pic_birthday.as_deref().unwrap_or("-") }}</td>
+          <td style="white-space:nowrap;">{{ c.pic_birthday.as_deref().unwrap_or("-")|date_id }}</td>
         </tr>
         {% endfor %}
       </tbody>

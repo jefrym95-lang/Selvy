@@ -65,6 +65,10 @@ pub mod filters {
             Ok(format!("{v:.2}"))
         }
     }
+
+    pub fn date_id<T: AsRef<str>>(val: T) -> ::askama::Result<String> {
+        Ok(selvy_domain::format_ddmmyyyy(val.as_ref()))
+    }
 }
 
 #[derive(Template)]

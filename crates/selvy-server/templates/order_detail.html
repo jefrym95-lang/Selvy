@@ -5,7 +5,7 @@
   <div>
     <h1>{{ detail.order.quotation_no }}</h1>
     <div class="muted" style="font-size:12px;">
-      {{ detail.order.customer_code }} — <strong>{{ detail.order.customer_name }}</strong> | Tgl Order: {{ detail.order.order_date }}
+      {{ detail.order.customer_code }} — <strong>{{ detail.order.customer_name }}</strong> | Tgl Order: {{ detail.order.order_date|date_id }}
     </div>
   </div>
   <div class="doc-actions-bar">
@@ -224,16 +224,156 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     {% endif %}
 
     {% if detail.order.status.has_po() %}
-    <form method="post" action="/orders/{{ detail.order.id }}/delivery" style="margin-bottom:14px;padding:12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;">
-      <h3>3. Pengiriman / Surat Jalan</h3>
-      <div class="form-row">
-        <div><label>Tanggal Kirim</label><input type="date" name="delivery_date" value="{{ detail.order.delivery_date.as_deref().unwrap_or(today.as_str()) }}"></div>
-        <div><label>Tanggal Diterima</label><input type="date" name="delivered_at" value="{{ detail.order.delivered_at.as_deref().unwrap_or("") }}"></div>
-        <div><label>Nama Penerima</label><input type="text" name="receiver_name" value="{{ detail.order.receiver_name }}" placeholder="Nama penerima di lokasi"></div>
+    <div style="margin-bottom:14px;padding:12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 style="margin:0;">3. Pengiriman / Surat Jalan</h3>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="sjTabFullBtn" onclick="switchSjTab('full')">Utama (Penuh)</button>
+          {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
+          <button type="button" class="btn btn-secondary btn-sm" id="sjTabPartBtn" onclick="switchSjTab('partial')">Parsial (Bertahap)</button>
+          {% endif %}
+          <button type="button" class="btn btn-secondary btn-sm" id="sjTabHistBtn" onclick="switchSjTab('history')">Histori ({{ detail.deliveries.len() }})</button>
+        </div>
       </div>
-      <div style="margin-bottom:8px;"><label>Catatan Pengiriman</label><input type="text" name="delivery_notes" value="{{ detail.order.delivery_notes }}"></div>
-      <button type="submit" class="btn btn-accent btn-sm">Simpan Status Pengiriman</button>
-    </form>
+
+      <form method="post" action="/orders/{{ detail.order.id }}/delivery" id="sjPaneFull">
+        <div class="form-row">
+          <div><label>Tanggal Kirim</label><input type="date" name="delivery_date" value="{{ detail.order.delivery_date.as_deref().unwrap_or(today.as_str()) }}"></div>
+          <div><label>Tanggal Diterima</label><input type="date" name="delivered_at" value="{{ detail.order.delivered_at.as_deref().unwrap_or("") }}"></div>
+          <div><label>Nama Penerima</label><input type="text" name="receiver_name" value="{{ detail.order.receiver_name }}" placeholder="Nama penerima di lokasi"></div>
+        </div>
+        <div style="margin-bottom:8px;"><label>Catatan Pengiriman</label><input type="text" name="delivery_notes" value="{{ detail.order.delivery_notes }}"></div>
+        <button type="submit" class="btn btn-accent btn-sm">Simpan Status Pengiriman</button>
+      </form>
+
+      {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
+      <form method="post" action="/orders/{{ detail.order.id }}/deliveries" id="sjPanePartial" onsubmit="return submitPartialDo()" style="display:none;">
+        <input type="hidden" name="items_json" id="partialDoItemsJson" value="[]">
+        <div class="form-row">
+          <div><label>Tanggal Kirim *</label><input type="date" name="delivery_date" value="{{ today }}" required></div>
+          <div><label>Tanggal Diterima</label><input type="date" name="delivered_at"></div>
+          <div><label>Penerima / Supir</label><input type="text" name="receiver_name" placeholder="Nama penerima"></div>
+        </div>
+        <div style="margin-bottom:8px;"><label>Catatan Tahap Pengiriman</label><input type="text" name="notes" placeholder="Contoh: Pengiriman tahap 1 via ekspedisi"></div>
+        <div class="table-wrap" style="margin-bottom:10px;background:#fff;border-radius:8px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Barang</th>
+                <th class="num">Sisa</th>
+                <th style="width:95px;">Kirim *</th>
+                <th style="width:130px;">Catatan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for it in detail.items %}
+              {% if it.qty_remaining() > 0.0001 %}
+              <tr class="pd-row" data-oi-id="{{ it.id }}">
+                <td><strong style="font-size:12px;">{{ it.product_name_snapshot }}</strong> <span class="muted" style="font-size:11px;">({{ it.unit_snapshot }})</span></td>
+                <td class="num"><strong style="color:var(--primary);">{{ it.qty_remaining()|qty_fmt }}</strong></td>
+                <td><input type="number" step="0.01" min="0" max="{{ it.qty_remaining() }}" class="pd-qty" value="{{ it.qty_remaining() }}" style="min-height:32px;padding:4px 6px;"></td>
+                <td><input type="text" class="pd-note" placeholder="Opsional" style="min-height:32px;padding:4px 6px;"></td>
+              </tr>
+              {% endif %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <button type="submit" class="btn btn-sm">✓ Terbitkan Surat Jalan Parsial</button>
+      </form>
+      {% endif %}
+
+      <div id="sjPaneHistory" style="display:none;">
+        {% if detail.deliveries.is_empty() %}
+          <div style="padding:10px;background:#fff;border:1px solid var(--border);border-radius:8px;font-size:12.5px;">
+            <div><strong>Surat Jalan Utama:</strong> <span class="mono">{{ detail.order.do_no.as_deref().unwrap_or("-") }}</span></div>
+            <div class="muted" style="margin-top:4px;">
+              Tgl Kirim: {{ detail.order.delivery_date.as_deref().unwrap_or("-")|date_id }} •
+              Diterima: {{ detail.order.delivered_at.as_deref().unwrap_or("Belum diterima")|date_id }}
+              {% if !detail.order.receiver_name.is_empty() %} • Penerima: <strong>{{ detail.order.receiver_name }}</strong>{% endif %}
+            </div>
+            <div class="muted" style="font-size:11.5px;margin-top:4px;">Belum ada tahap pengiriman parsial. Gunakan tab <strong>Parsial (Bertahap)</strong> jika barang dikirim bertahap.</div>
+          </div>
+        {% else %}
+          <div style="display:grid;gap:8px;">
+            {% for d in detail.deliveries %}
+            <div style="padding:10px 12px;background:#fff;border:1px solid var(--border);border-radius:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <span class="badge b-deliv">Tahap #{{ d.delivery.batch_no }}</span>
+                  <strong class="mono" style="font-size:12.5px;margin-left:4px;">{{ d.delivery.do_no }}</strong>
+                  <div class="muted" style="font-size:11.5px;margin-top:3px;">Tgl Kirim: <strong>{{ d.delivery.delivery_date|date_id }}</strong>{% if !d.delivery.notes.is_empty() %} • {{ d.delivery.notes }}{% endif %}</div>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/pdf" target="_blank" class="btn-doc btn-doc-pdf">PDF</a>
+                  <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/print" target="_blank" class="btn-doc btn-doc-print">Print / WA</a>
+                </div>
+              </div>
+              <ul style="margin:6px 0 6px;padding-left:16px;font-size:12px;">
+                {% for di in d.items %}
+                <li><strong>{{ di.product_name_snapshot }}</strong> — {{ di.qty_delivered|qty_fmt }} {{ di.unit_snapshot }}{% if !di.item_note.is_empty() %} <span class="muted">({{ di.item_note }})</span>{% endif %}</li>
+                {% endfor %}
+              </ul>
+              <div>
+                {% match d.delivery.delivered_at %}
+                  {% when Some with (dt) %}
+                    <span class="badge b-paid">✓ Diterima {{ dt|date_id }}</span>
+                    {% if !d.delivery.receiver_name.is_empty() %}<span style="font-size:12px;margin-left:6px;">Penerima: <strong>{{ d.delivery.receiver_name }}</strong></span>{% endif %}
+                  {% when None %}
+                    <span class="badge b-po">Dalam Pengiriman</span>
+                    {% if user.can_manage_delivery() %}
+                    <form method="post" action="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/confirm" style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                      <input type="date" name="delivered_at" value="{{ today }}" required style="width:130px;min-height:30px;padding:3px 6px;font-size:12px;">
+                      <input type="text" name="receiver_name" value="{{ d.delivery.receiver_name }}" placeholder="Nama penerima" style="width:130px;min-height:30px;padding:3px 6px;font-size:12px;">
+                      <button type="submit" class="btn btn-secondary btn-sm" style="min-height:30px;padding:4px 8px;">Tandai Diterima</button>
+                    </form>
+                    {% endif %}
+                {% endmatch %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+    <script>
+    function switchSjTab(tab) {
+      var full = document.getElementById('sjPaneFull');
+      var part = document.getElementById('sjPanePartial');
+      var hist = document.getElementById('sjPaneHistory');
+      var bF = document.getElementById('sjTabFullBtn');
+      var bP = document.getElementById('sjTabPartBtn');
+      var bH = document.getElementById('sjTabHistBtn');
+      if (full) full.style.display = (tab === 'full') ? 'block' : 'none';
+      if (part) part.style.display = (tab === 'partial') ? 'block' : 'none';
+      if (hist) hist.style.display = (tab === 'history') ? 'block' : 'none';
+      [ [bF,'full'], [bP,'partial'], [bH,'history'] ].forEach(function(pair) {
+        if (!pair[0]) return;
+        if (pair[1] === tab) { pair[0].classList.remove('btn-secondary'); }
+        else { pair[0].classList.add('btn-secondary'); }
+      });
+    }
+    function submitPartialDo() {
+      var items = [];
+      document.querySelectorAll('#sjPanePartial .pd-row').forEach(function(tr) {
+        var qty = parseFloat(tr.querySelector('.pd-qty').value) || 0;
+        if (qty > 0) {
+          items.push({
+            order_item_id: tr.dataset.oiId,
+            qty_delivered: qty,
+            item_note: (tr.querySelector('.pd-note').value || '').trim()
+          });
+        }
+      });
+      if (items.length === 0) {
+        alert('Masukkan minimal 1 item dengan Qty kirim > 0.');
+        return false;
+      }
+      document.getElementById('partialDoItemsJson').value = JSON.stringify(items);
+      return true;
+    }
+    {% if !detail.deliveries.is_empty() %}switchSjTab('history');{% endif %}
+    </script>
     {% endif %}
 
     {% if detail.order.status.as_str() != "CANCELLED" && (user.can_approve_quotation() || user.can_manage_settings()) %}
@@ -322,7 +462,7 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
           {% else %}
           {% for p in detail.payments %}
           <tr>
-            <td>{{ p.payment_date }}</td>
+            <td style="white-space:nowrap;">{{ p.payment_date|date_id }}</td>
             <td><span class="badge b-paid">{{ p.payment_type.as_str() }}</span></td>
             <td>{{ p.method }}</td>
             <td class="num"><strong>{{ p.amount|idr }}</strong></td>
@@ -335,151 +475,6 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     </div>
   </div>
 </div>
-
-{% if detail.order.status.has_po() %}
-<div class="card" id="partialDeliveryCard">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-    <div>
-      <h2 style="margin:0;">Surat Jalan Parsial (Pengiriman Bertahap)</h2>
-      <div class="muted" style="font-size:12px;margin-top:2px;">
-        Gunakan fitur ini jika barang dikirim beberapa tahap. Setiap tahap menerbitkan nomor Surat Jalan terpisah (<code>-P1</code>, <code>-P2</code>, dst.) lengkap dengan PDF &amp; Print A4 masing-masing.
-      </div>
-    </div>
-    {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
-    <button type="button" class="btn btn-sm" onclick="togglePartialDoForm()">+ Buat Surat Jalan Parsial</button>
-    {% endif %}
-  </div>
-
-  {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
-  <form method="post" action="/orders/{{ detail.order.id }}/deliveries" id="partialDoForm" onsubmit="return submitPartialDo()" style="display:none;margin-bottom:16px;padding:14px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;">
-    <h3 style="margin-top:0;">Terbitkan Surat Jalan Parsial Baru</h3>
-    <input type="hidden" name="items_json" id="partialDoItemsJson" value="[]">
-    <div class="form-row">
-      <div><label>Tanggal Kirim *</label><input type="date" name="delivery_date" value="{{ today }}" required></div>
-      <div><label>Tanggal Diterima (Opsional)</label><input type="date" name="delivered_at"></div>
-      <div><label>Nama Penerima / Supir</label><input type="text" name="receiver_name" placeholder="Nama penerima di lokasi"></div>
-      <div><label>Catatan Pengiriman</label><input type="text" name="notes" placeholder="Contoh: Pengiriman tahap 1 via ekspedisi"></div>
-    </div>
-    <div class="table-wrap" style="margin-bottom:10px;">
-      <table>
-        <thead>
-          <tr>
-            <th>Nama Barang</th>
-            <th class="num" style="width:90px;">Qty Order</th>
-            <th class="num" style="width:95px;">Sudah Kirim</th>
-            <th class="num" style="width:95px;">Sisa Kirim</th>
-            <th style="width:125px;">Kirim Sekarang *</th>
-            <th style="width:180px;">Catatan Item</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for it in detail.items %}
-          {% if it.qty_remaining() > 0.0001 %}
-          <tr class="pd-row" data-oi-id="{{ it.id }}">
-            <td><strong>{{ it.product_name_snapshot }}</strong> <span class="muted">({{ it.unit_snapshot }})</span></td>
-            <td class="num">{{ it.qty|qty_fmt }}</td>
-            <td class="num">{{ it.qty_delivered|qty_fmt }}</td>
-            <td class="num"><strong style="color:var(--primary);">{{ it.qty_remaining()|qty_fmt }}</strong></td>
-            <td><input type="number" step="0.01" min="0" max="{{ it.qty_remaining() }}" class="pd-qty" value="{{ it.qty_remaining() }}" style="min-height:34px;padding:5px 8px;"></td>
-            <td><input type="text" class="pd-note" placeholder="Opsional" style="min-height:34px;padding:5px 8px;"></td>
-          </tr>
-          {% endif %}
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button type="submit" class="btn btn-sm">✓ Terbitkan Surat Jalan Parsial</button>
-      <button type="button" class="btn btn-secondary btn-sm" onclick="togglePartialDoForm()">Batal</button>
-    </div>
-  </form>
-  {% endif %}
-
-  {% if detail.deliveries.is_empty() %}
-    <div class="muted" style="font-size:12.5px;">Belum ada Surat Jalan Parsial diterbitkan (Anda dapat mengirim penuh lewat panel di atas atau klik <strong>+ Buat Surat Jalan Parsial</strong> untuk pengiriman bertahap).</div>
-  {% else %}
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Tahap &amp; No. Surat Jalan</th>
-          <th>Tgl Kirim</th>
-          <th>Rincian Item Dikirim</th>
-          <th>Status / Penerima</th>
-          <th>Dokumen SJ</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for d in detail.deliveries %}
-        <tr>
-          <td class="mono" style="white-space:nowrap;">
-            <span class="badge b-deliv">Tahap #{{ d.delivery.batch_no }}</span><br>
-            <strong>{{ d.delivery.do_no }}</strong>
-          </td>
-          <td style="white-space:nowrap;">{{ d.delivery.delivery_date }}</td>
-          <td>
-            <ul style="margin:0;padding-left:16px;font-size:12.5px;">
-              {% for di in d.items %}
-              <li><strong>{{ di.product_name_snapshot }}</strong> — {{ di.qty_delivered|qty_fmt }} {{ di.unit_snapshot }}{% if !di.item_note.is_empty() %} <span class="muted">({{ di.item_note }})</span>{% endif %}</li>
-              {% endfor %}
-            </ul>
-            {% if !d.delivery.notes.is_empty() %}<div class="muted" style="font-size:11.5px;margin-top:4px;">Catatan: {{ d.delivery.notes }}</div>{% endif %}
-          </td>
-          <td>
-            {% match d.delivery.delivered_at %}
-              {% when Some with (dt) %}
-                <span class="badge b-paid">✓ Diterima ({{ dt }})</span>
-                {% if !d.delivery.receiver_name.is_empty() %}<div style="font-size:12px;margin-top:3px;">Penerima: <strong>{{ d.delivery.receiver_name }}</strong></div>{% endif %}
-              {% when None %}
-                <span class="badge b-po">Dalam Pengiriman</span>
-                {% if user.can_manage_delivery() %}
-                <form method="post" action="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/confirm" style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-                  <input type="date" name="delivered_at" value="{{ today }}" required style="width:130px;min-height:30px;padding:3px 6px;font-size:12px;">
-                  <input type="text" name="receiver_name" value="{{ d.delivery.receiver_name }}" placeholder="Nama penerima" style="width:130px;min-height:30px;padding:3px 6px;font-size:12px;">
-                  <button type="submit" class="btn btn-secondary btn-sm" style="min-height:30px;padding:4px 8px;">Tandai Diterima</button>
-                </form>
-                {% endif %}
-            {% endmatch %}
-          </td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/pdf" target="_blank" class="btn-doc btn-doc-pdf">PDF</a>
-              <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/print" target="_blank" class="btn-doc btn-doc-print">Print / WA</a>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
-</div>
-<script>
-function togglePartialDoForm() {
-  var f = document.getElementById('partialDoForm');
-  if (f) f.style.display = (f.style.display === 'none' || !f.style.display) ? 'block' : 'none';
-}
-function submitPartialDo() {
-  var items = [];
-  document.querySelectorAll('#partialDoForm .pd-row').forEach(function(tr) {
-    var qty = parseFloat(tr.querySelector('.pd-qty').value) || 0;
-    if (qty > 0) {
-      items.push({
-        order_item_id: tr.dataset.oiId,
-        qty_delivered: qty,
-        item_note: (tr.querySelector('.pd-note').value || '').trim()
-      });
-    }
-  });
-  if (items.length === 0) {
-    alert('Masukkan minimal 1 item dengan Qty kirim > 0.');
-    return false;
-  }
-  document.getElementById('partialDoItemsJson').value = JSON.stringify(items);
-  return true;
-}
-</script>
-{% endif %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">

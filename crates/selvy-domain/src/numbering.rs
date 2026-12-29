@@ -66,6 +66,33 @@ pub fn format_date_id(date: NaiveDate) -> String {
     format!("{:02} {} {}", date.day(), month, date.year())
 }
 
+/// Formats ISO date (`YYYY-MM-DD`) or ISO timestamp (`YYYY-MM-DDTHH:MM...`) into Indonesian `DD-MM-YYYY` (or `DD-MM-YYYY HH:MM`).
+pub fn format_ddmmyyyy(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() < 10 {
+        return s.to_string();
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[0..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        let yyyy = &s[0..4];
+        let mm = &s[5..7];
+        let dd = &s[8..10];
+        if s.len() >= 16 && (bytes[10] == b'T' || bytes[10] == b' ') && bytes[13] == b':' {
+            let hhmm = &s[11..16];
+            return format!("{dd}-{mm}-{yyyy} {hhmm}");
+        }
+        if s.len() == 10 {
+            return format!("{dd}-{mm}-{yyyy}");
+        }
+    }
+    s.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,5 +114,16 @@ mod tests {
         assert_eq!(aging_bucket(30), "14-30 HARI");
         assert_eq!(aging_bucket(45), "1-2 BULAN");
         assert_eq!(aging_bucket(90), "> 2 BULAN");
+    }
+
+    #[test]
+    fn test_format_ddmmyyyy() {
+        assert_eq!(format_ddmmyyyy("2026-12-29"), "29-12-2026");
+        assert_eq!(
+            format_ddmmyyyy("2026-12-29T08:15:30+08:00"),
+            "29-12-2026 08:15"
+        );
+        assert_eq!(format_ddmmyyyy("-"), "-");
+        assert_eq!(format_ddmmyyyy("KKM-001/ID020"), "KKM-001/ID020");
     }
 }

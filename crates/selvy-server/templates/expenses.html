@@ -117,7 +117,7 @@
               </div>
             </div>
           </td>
-          <td>{{ e.expense_date }}</td>
+          <td style="white-space:nowrap;">{{ e.expense_date|date_id }}</td>
           <td><strong>{{ e.expense_no }}</strong></td>
           <td><span class="badge b-draft">{{ e.category }}</span></td>
           <td><div>{{ e.description }}</div>{% if !e.notes.is_empty() %}<div class="muted" style="font-size:11px;">{{ e.notes }}</div>{% endif %}</td>

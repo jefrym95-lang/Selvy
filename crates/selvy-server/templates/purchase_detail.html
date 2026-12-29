@@ -5,7 +5,7 @@
   <div>
     <h1>{{ detail.purchase.purchase_no }} — {{ detail.purchase.supplier_name }}</h1>
     <div class="subtitle">
-      Tanggal: {{ detail.purchase.purchase_date }} •
+      Tanggal: {{ detail.purchase.purchase_date|date_id }} •
       No. Nota Supplier: <strong>{% if detail.purchase.supplier_invoice_no.is_empty() %}-{% else %}{{ detail.purchase.supplier_invoice_no }}{% endif %}</strong>
     </div>
   </div>
@@ -131,7 +131,7 @@
           {% else %}
           {% for pay in detail.payments %}
           <tr>
-            <td>{{ pay.payment_date }}</td>
+            <td>{{ pay.payment_date|date_id }}</td>
             <td>{{ pay.method }}</td>
             <td class="mono">{{ pay.reference_no }}</td>
             <td class="num"><strong>{{ pay.amount|idr }}</strong></td>

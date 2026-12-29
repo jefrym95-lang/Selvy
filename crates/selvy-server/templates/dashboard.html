@@ -341,7 +341,7 @@
   <div style="display:grid;gap:8px;">
     {% for c in overview.upcoming_birthdays %}
     <div style="padding:10px 12px;border-radius:8px;background:var(--surface-subtle);font-size:13px;">
-      <strong>{{ c.pic_name }}</strong> ({{ c.name }}) — {{ c.pic_birthday.as_deref().unwrap_or("") }} • HP: {{ c.pic_phone }}
+      <strong>{{ c.pic_name }}</strong> ({{ c.name }}) — {{ c.pic_birthday.as_deref().unwrap_or("")|date_id }} • HP: {{ c.pic_phone }}
     </div>
     {% endfor %}
   </div>

@@ -653,7 +653,7 @@
             <tbody>
               {% for a in audit_logs %}
               <tr>
-                <td style="font-size:11px;">{{ a.created_at }}</td>
+                <td style="font-size:11px;white-space:nowrap;">{{ a.created_at|date_id }}</td>
                 <td>{{ a.actor_name }}</td>
                 <td><strong>{{ a.action }}</strong></td>
                 <td style="font-size:11px;">{{ a.entity_type }}</td>

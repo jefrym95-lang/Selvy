@@ -89,7 +89,7 @@
             <td><strong>{{ hp.customer_name }}</strong></td>
             <td>
               <a href="/orders/{{ hp.order_id }}"><strong>{{ hp.doc_no }}</strong></a>
-              <div class="muted" style="font-size:11px;">{{ hp.ref_date }} ({{ hp.days }} hr)</div>
+              <div class="muted" style="font-size:11px;">{{ hp.ref_date|date_id }} ({{ hp.days }} hr)</div>
             </td>
             <td class="num"><strong>{{ hp.amount|idr }}</strong></td>
             <td>
@@ -127,7 +127,7 @@
               <strong>{{ rr.customer_name }}</strong>
               <div class="muted" style="font-size:11px;">{{ rr.last_item_name }}</div>
             </td>
-            <td class="muted">{{ rr.last_order_date }}</td>
+            <td class="muted" style="white-space:nowrap;">{{ rr.last_order_date|date_id }}</td>
             <td><span class="badge b-ok">{{ rr.days_since }} Hari</span></td>
             <td>
               <button type="button" class="btn-wa-sm"
@@ -279,7 +279,7 @@
         <tr>
           <td><a href="/orders/{{ col.order_id }}"><strong>{{ col.doc_no }}</strong></a></td>
           <td>{{ col.customer_name }}</td>
-          <td>{{ col.ref_date }}</td>
+          <td style="white-space:nowrap;">{{ col.ref_date|date_id }}</td>
           <td>{{ col.days_overdue }} hari</td>
           <td class="num" style="color:var(--danger);font-weight:700;">{{ col.remaining_amount|idr }}</td>
           <td><span class="badge {% if col.risk_level == "KRITIS" %}b-cancel{% else %}b-wait{% endif %}">{{ col.risk_level }}</span></td>
