@@ -336,6 +336,72 @@ impl DashboardRepo {
             })
             .collect();
 
+        // Fast-moving prioritized Stock Alerts (Habis / Menipis / Fast-Moving rendah, diurutkan paling laris teratas)
+        let stock_alert_rows = sqlx::query(
+            "WITH sales_vel AS (
+                SELECT oi.product_id,
+                       COUNT(DISTINCT oi.order_id) AS order_freq,
+                       COALESCE(SUM(CAST(oi.qty AS REAL)), 0.0) AS sold_qty
+                FROM order_items oi
+                JOIN orders o ON o.id = oi.order_id
+                WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+                  AND oi.product_id IS NOT NULL
+                GROUP BY oi.product_id
+             )
+             SELECT p.id, p.sku, p.name, p.unit_code,
+                    CAST(p.stock_qty AS REAL) AS stock_qty,
+                    CAST(p.min_stock_qty AS REAL) AS min_stock_qty,
+                    COALESCE(s.order_freq, 0) AS order_freq,
+                    COALESCE(s.sold_qty, 0.0) AS sold_qty
+             FROM products p
+             LEFT JOIN sales_vel s ON s.product_id = p.id
+             WHERE p.is_active = 1
+               AND p.track_stock = 1
+               AND (
+                   CAST(p.stock_qty AS REAL) <= 0.0
+                   OR (CAST(p.min_stock_qty AS REAL) > 0.0 AND CAST(p.stock_qty AS REAL) <= CAST(p.min_stock_qty AS REAL))
+                   OR ((COALESCE(s.order_freq, 0) >= 2 OR COALESCE(s.sold_qty, 0.0) >= 5.0) AND CAST(p.stock_qty AS REAL) <= 5.0)
+               )
+             ORDER BY
+               CASE WHEN COALESCE(s.order_freq, 0) >= 2 OR COALESCE(s.sold_qty, 0.0) >= 5.0 THEN 1 ELSE 0 END DESC,
+               COALESCE(s.order_freq, 0) DESC,
+               COALESCE(s.sold_qty, 0.0) DESC,
+               CASE WHEN CAST(p.stock_qty AS REAL) <= 0.0 THEN 1 ELSE 0 END DESC,
+               CAST(p.stock_qty AS REAL) ASC,
+               p.name ASC
+             LIMIT 20",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let stock_alerts: Vec<selvy_domain::StockAlertRow> = stock_alert_rows
+            .into_iter()
+            .map(|r| {
+                let stock_qty: f64 = r.try_get::<f64, _>("stock_qty").unwrap_or(0.0);
+                let min_stock_qty: f64 = r.try_get::<f64, _>("min_stock_qty").unwrap_or(0.0);
+                let order_freq: i64 = r.get("order_freq");
+                let sold_qty: f64 = r.try_get::<f64, _>("sold_qty").unwrap_or(0.0);
+                let is_fast_moving = order_freq >= 2 || sold_qty >= 5.0;
+                let status_code = if stock_qty <= 0.0 {
+                    "OUT".to_string()
+                } else {
+                    "LOW".to_string()
+                };
+                selvy_domain::StockAlertRow {
+                    product_id: r.get("id"),
+                    sku: r.get("sku"),
+                    product_name: r.get("name"),
+                    unit_code: r.get("unit_code"),
+                    stock_qty,
+                    min_stock_qty,
+                    order_freq,
+                    sold_qty,
+                    is_fast_moving,
+                    status_code,
+                }
+            })
+            .collect();
+
         let last_sync = SyncLogRepo::latest(pool).await?;
 
         Ok(DashboardOverview {
@@ -376,6 +442,7 @@ impl DashboardRepo {
             top_customers,
             overdue_receivables,
             aging_prospects,
+            stock_alerts,
             upcoming_birthdays,
             last_sync,
         })

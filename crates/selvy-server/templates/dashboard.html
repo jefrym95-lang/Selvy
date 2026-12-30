@@ -1,20 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Dashboard Overview — {{ company.company_name }}{% endblock %}
+{% block title %}Dashboard — {{ company.company_name }}{% endblock %}
 {% block content %}
 <div class="topbar">
   <div>
     <h1>Halo, {{ user.full_name }}</h1>
     <div class="subtitle">
-      Dashboard Periode: <strong>{{ period_label }}</strong> •
-      {% match overview.last_sync %}
-        {% when Some with (s) %}
-          Backup Sheet: <strong>{{ s.status }}</strong> ({{ s.synced_at }})
-        {% when None %}
-          Backup Sheet: Aktifkan di Pengaturan
-      {% endmatch %}
+      {% if user.role_code == "STAFF_ADMIN" %}
+        Fokus Harian Staff Admin: <strong>Stok Alert (Fast Moving), Piutang Belum Lunas &amp; Follow-up Customer</strong>
+      {% else %}
+        Dashboard Periode: <strong>{{ period_label }}</strong> •
+        {% match overview.last_sync %}
+          {% when Some with (s) %}
+            Backup Sheet: <strong>{{ s.status }}</strong> ({{ s.synced_at }})
+          {% when None %}
+            Backup Sheet: Aktifkan di Pengaturan
+        {% endmatch %}
+      {% endif %}
     </div>
   </div>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    {% if user.role_code != "STAFF_ADMIN" %}
     <form method="get" action="/" class="period-bar" id="dashPeriodForm">
       <select name="preset" id="dashPreset" aria-label="Pilih Periode" onchange="onDashPresetChange(this)">
         <option value="this_month" {% if preset == "this_month" %}selected{% endif %}>Bulan Ini</option>
@@ -31,17 +36,13 @@
     <script>
       function onDashPresetChange(sel) {
         if (sel.value !== 'custom') {
-          if (sel.value === 'all_time') {
-            document.getElementById('dashDf').value = '';
-            document.getElementById('dashDt').value = '';
-          } else {
-            document.getElementById('dashDf').value = '';
-            document.getElementById('dashDt').value = '';
-          }
+          document.getElementById('dashDf').value = '';
+          document.getElementById('dashDt').value = '';
           document.getElementById('dashPeriodForm').submit();
         }
       }
     </script>
+    {% endif %}
     {% if user.can_manage_orders() %}
     <a href="/orders/new" class="btn">+ Penawaran Baru</a>
     {% endif %}
@@ -62,6 +63,7 @@
 </div>
 {% endif %}
 
+{% if user.role_code != "STAFF_ADMIN" %}
 {% if company.enable_quick_guide %}
 <div class="guide-box" id="quickGuideBox">
   <div class="guide-head">
@@ -304,14 +306,99 @@
     </div>
   </div>
 </div>
+{% endif %}
+
+<div class="card" style="border-left:4px solid #d97706;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+    <div>
+      <h2 style="margin:0;">⚠ Stok Alert — Barang Fast Moving Paling Atas ({{ overview.stock_alerts.len() }})</h2>
+      <div class="muted" style="font-size:12px;margin-top:2px;">Barang yang sering terjual (Fast Moving) dengan stok habis atau menipis selalu diprioritaskan paling atas agar tidak kehabisan barang.</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="/stock" class="btn btn-secondary btn-sm">Kelola Semua Stok</a>
+      {% if user.can_manage_products() || user.can_manage_delivery() %}
+      <a href="/stock/adjustments/new?adj_type=OPNAME" class="btn btn-sm">+ Stock Opname</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Barang</th>
+          <th>Prioritas</th>
+          <th class="num">Stok Saat Ini</th>
+          <th class="num">Min. Stok</th>
+          <th class="num">Riwayat Terjual</th>
+          {% if user.can_manage_products() || user.can_manage_delivery() %}
+          <th style="width:170px;">Aksi Cepat</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% if overview.stock_alerts.is_empty() %}
+        <tr><td colspan="{% if user.can_manage_products() || user.can_manage_delivery() %}6{% else %}5{% endif %}" class="muted" style="text-align:center;padding:18px;">Semua stok barang saat ini dalam kondisi aman.</td></tr>
+        {% else %}
+        {% for sa in overview.stock_alerts %}
+        <tr>
+          <td>
+            <a href="/stock?tab=ledger&product_id={{ sa.product_id }}" style="font-weight:700;color:var(--text);text-decoration:none;border-bottom:1px dashed var(--primary);">{{ sa.product_name }}</a>
+            <div class="mono muted" style="font-size:11px;">{{ sa.sku }} • {{ sa.unit_code }}</div>
+          </td>
+          <td style="white-space:nowrap;">
+            {% if sa.is_fast_moving %}
+              <span class="badge" style="background:#ffedd5;color:#9a3412;border:1px solid #fdba74;font-weight:800;">🔥 Fast Moving</span>
+            {% endif %}
+            {% if sa.status_code == "OUT" %}
+              <span class="badge b-cancel">Habis</span>
+            {% else %}
+              <span class="badge b-wait">Menipis</span>
+            {% endif %}
+          </td>
+          <td class="num" style="white-space:nowrap;">
+            {% if sa.stock_qty <= 0.0 %}
+              <strong style="color:#dc2626;">{{ sa.stock_qty|qty_fmt }} {{ sa.unit_code }}</strong>
+            {% else %}
+              <strong style="color:#d97706;">{{ sa.stock_qty|qty_fmt }} {{ sa.unit_code }}</strong>
+            {% endif %}
+          </td>
+          <td class="num">{{ sa.min_stock_qty|qty_fmt }}</td>
+          <td class="num" style="white-space:nowrap;">
+            {% if sa.order_freq > 0 %}
+              <strong>{{ sa.sold_qty|qty_fmt }} {{ sa.unit_code }}</strong>
+              <span class="muted" style="font-size:11px;">({{ sa.order_freq }}× PO)</span>
+            {% else %}
+              <span class="muted">Belum ada PO</span>
+            {% endif %}
+          </td>
+          {% if user.can_manage_products() || user.can_manage_delivery() %}
+          <td style="white-space:nowrap;">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              {% if user.can_manage_products() %}
+              <a href="/purchases/compare?product_id={{ sa.product_id }}" class="btn btn-secondary btn-sm">Cek Toko</a>
+              {% endif %}
+              <a href="/stock/adjustments/new?product_id={{ sa.product_id }}&adj_type=OPNAME" class="btn btn-secondary btn-sm">Opname</a>
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
 
 <div class="grid grid-2">
   <div class="card">
-    <h2>Piutang Belum Lunas (Aging AR)</h2>
+    <h2>Piutang Belum Lunas (Tagihan Customer)</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Invoice</th><th>Customer</th><th>Jatuh Tempo</th><th class="num">Sisa</th></tr></thead>
         <tbody>
+          {% if overview.overdue_receivables.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Tidak ada piutang belum lunas saat ini.</td></tr>
+          {% else %}
           {% for r in overview.overdue_receivables %}
           <tr>
             <td class="mono" style="white-space:nowrap;"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
@@ -327,17 +414,21 @@
             <td class="num"><strong>{{ r.amount|idr }}</strong></td>
           </tr>
           {% endfor %}
+          {% endif %}
         </tbody>
       </table>
     </div>
   </div>
 
   <div class="card">
-    <h2>Prospek Menunggu PO (Follow-up)</h2>
+    <h2>Follow-up Customer (Penawaran Menunggu PO)</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>No Penawaran</th><th>Customer</th><th>Umur</th><th class="num">Nilai</th></tr></thead>
         <tbody>
+          {% if overview.aging_prospects.is_empty() %}
+          <tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Belum ada penawaran yang menunggu follow-up.</td></tr>
+          {% else %}
           {% for r in overview.aging_prospects %}
           <tr>
             <td class="mono"><a href="/orders/{{ r.order_id }}">{{ r.doc_no }}</a></td>
@@ -346,13 +437,14 @@
             <td class="num">{{ r.amount|idr }}</td>
           </tr>
           {% endfor %}
+          {% endif %}
         </tbody>
       </table>
     </div>
   </div>
 </div>
 
-{% if !overview.upcoming_birthdays.is_empty() %}
+{% if user.role_code != "STAFF_ADMIN" && !overview.upcoming_birthdays.is_empty() %}
 <div class="card">
   <h2>Reminder Ulang Tahun PIC Customer Bulan Ini</h2>
   <div style="display:grid;gap:8px;">

@@ -605,6 +605,20 @@ pub struct AgingSummaryRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockAlertRow {
+    pub product_id: String,
+    pub sku: String,
+    pub product_name: String,
+    pub unit_code: String,
+    pub stock_qty: f64,
+    pub min_stock_qty: f64,
+    pub order_freq: i64,
+    pub sold_qty: f64,
+    pub is_fast_moving: bool,
+    pub status_code: String, // OUT | LOW
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashboardOverview {
     pub year: i32,
     pub month: u32,
@@ -627,6 +641,8 @@ pub struct DashboardOverview {
     pub top_customers: Vec<TopCustomer>,
     pub overdue_receivables: Vec<AgingSummaryRow>,
     pub aging_prospects: Vec<AgingSummaryRow>,
+    #[serde(default)]
+    pub stock_alerts: Vec<StockAlertRow>,
     pub upcoming_birthdays: Vec<Customer>,
     pub last_sync: Option<SyncLog>,
 }
