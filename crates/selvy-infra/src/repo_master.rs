@@ -585,7 +585,10 @@ impl ProductRepo {
         let rows = if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
             let pat = format!("%{}%", q.trim());
             sqlx::query(
-                "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+                "SELECT id, sku, name, unit_code, sell_price, buy_price,
+                        CAST(stock_qty AS REAL) AS stock_qty,
+                        CAST(min_stock_qty AS REAL) AS min_stock_qty,
+                        track_stock, is_active, created_at, updated_at
                  FROM products
                  WHERE is_active = 1 AND (name LIKE ? OR sku LIKE ? OR unit_code LIKE ?)
                  ORDER BY name ASC LIMIT ?",
@@ -598,7 +601,10 @@ impl ProductRepo {
             .await?
         } else {
             sqlx::query(
-                "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+                "SELECT id, sku, name, unit_code, sell_price, buy_price,
+                        CAST(stock_qty AS REAL) AS stock_qty,
+                        CAST(min_stock_qty AS REAL) AS min_stock_qty,
+                        track_stock, is_active, created_at, updated_at
                  FROM products WHERE is_active = 1 ORDER BY name ASC LIMIT ?",
             )
             .bind(limit)
@@ -644,7 +650,10 @@ impl ProductRepo {
         offset: i64,
     ) -> anyhow::Result<Vec<Product>> {
         let mut qb = sqlx::QueryBuilder::new(
-            "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+            "SELECT id, sku, name, unit_code, sell_price, buy_price,
+                    CAST(stock_qty AS REAL) AS stock_qty,
+                    CAST(min_stock_qty AS REAL) AS min_stock_qty,
+                    track_stock, is_active, created_at, updated_at
              FROM products WHERE is_active = 1",
         );
         if let Some(q) = search.filter(|s| !s.trim().is_empty()) {
@@ -670,7 +679,10 @@ impl ProductRepo {
 
     pub async fn get_by_id(pool: &SqlitePool, id: &str) -> anyhow::Result<Option<Product>> {
         let row = sqlx::query(
-            "SELECT id, sku, name, unit_code, sell_price, buy_price, is_active, created_at, updated_at
+            "SELECT id, sku, name, unit_code, sell_price, buy_price,
+                    CAST(stock_qty AS REAL) AS stock_qty,
+                    CAST(min_stock_qty AS REAL) AS min_stock_qty,
+                    track_stock, is_active, created_at, updated_at
              FROM products WHERE id = ?",
         )
         .bind(id)
@@ -758,6 +770,9 @@ fn row_to_product(r: sqlx::sqlite::SqliteRow) -> Product {
         unit_code: r.get("unit_code"),
         sell_price: r.get("sell_price"),
         buy_price: r.get("buy_price"),
+        stock_qty: r.try_get::<f64, _>("stock_qty").unwrap_or(0.0),
+        min_stock_qty: r.try_get::<f64, _>("min_stock_qty").unwrap_or(0.0),
+        track_stock: r.try_get::<i64, _>("track_stock").unwrap_or(1) != 0,
         is_active: r.get::<i64, _>("is_active") != 0,
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),

@@ -1807,6 +1807,38 @@ impl OrderRepo {
 
         tx.commit().await?;
 
+        // Record immutable stock-out ledger entries for every shipped item linked to a product
+        let oi_prod_map: HashMap<String, (Option<String>, i64)> = detail
+            .items
+            .iter()
+            .map(|oi| {
+                (
+                    oi.id.clone(),
+                    (oi.product_id.clone(), oi.unit_cost_snapshot),
+                )
+            })
+            .collect();
+        for di in &created_items {
+            if let Some((Some(pid), cost)) = oi_prod_map.get(&di.order_item_id) {
+                let _ = crate::repo_stock::StockRepo::record_movement(
+                    pool,
+                    crate::repo_stock::StockMovementInput {
+                        entry_date: input.delivery_date.trim().to_string(),
+                        product_id: pid.clone(),
+                        voucher_type: "DELIVERY_OUT".to_string(),
+                        voucher_id: order_id.to_string(),
+                        voucher_no: batch_do_no.clone(),
+                        qty_delta: -di.qty_delivered,
+                        unit_cost_override: Some(*cost),
+                        reason: format!("Pengiriman ke {}", detail.order.customer_name),
+                        notes: di.item_note.clone(),
+                        actor_name: actor_name.to_string(),
+                    },
+                )
+                .await;
+            }
+        }
+
         let _ = AuditRepo::log(
             pool,
             "ORDER",
@@ -2134,7 +2166,13 @@ impl OrderRepo {
             .execute(&mut *tx)
             .await?;
 
-        for (oi_id, pname, unit, qty, note) in prepared {
+        let prev_by_oi: HashMap<String, f64> = existing
+            .items
+            .iter()
+            .map(|di| (di.order_item_id.clone(), di.qty_delivered))
+            .collect();
+
+        for (oi_id, pname, unit, qty, note) in &prepared {
             sqlx::query(
                 "INSERT INTO delivery_order_items (
                     id, delivery_order_id, order_item_id, product_name_snapshot,
@@ -2143,17 +2181,57 @@ impl OrderRepo {
             )
             .bind(Uuid::new_v4().to_string())
             .bind(delivery_id)
-            .bind(&oi_id)
-            .bind(&pname)
-            .bind(&unit)
-            .bind(qty)
-            .bind(&note)
+            .bind(oi_id)
+            .bind(pname)
+            .bind(unit)
+            .bind(*qty)
+            .bind(note)
             .execute(&mut *tx)
             .await?;
         }
 
         tx.commit().await?;
         Self::sync_order_delivery_summary(pool, order_id).await?;
+
+        // Reconcile immutable stock ledger for any qty delta changed in this Surat Jalan edit
+        let mut new_by_oi: HashMap<String, f64> = HashMap::new();
+        for (oi_id, _, _, qty, _) in &prepared {
+            *new_by_oi.entry(oi_id.clone()).or_insert(0.0) += *qty;
+        }
+        let mut all_oi_ids: std::collections::HashSet<String> =
+            prev_by_oi.keys().cloned().collect();
+        all_oi_ids.extend(new_by_oi.keys().cloned());
+        for oi_id in all_oi_ids {
+            let old_q = prev_by_oi.get(&oi_id).copied().unwrap_or(0.0);
+            let new_q = new_by_oi.get(&oi_id).copied().unwrap_or(0.0);
+            let diff_shipped = new_q - old_q; // positive = shipped MORE -> stock goes DOWN (-diff)
+            if diff_shipped.abs() > 0.0001
+                && let Some(oi) = item_by_id.get(&oi_id)
+                && let Some(ref pid) = oi.product_id
+            {
+                let vtype = if diff_shipped > 0.0 {
+                    "DELIVERY_OUT"
+                } else {
+                    "DELIVERY_REVERSAL"
+                };
+                let _ = crate::repo_stock::StockRepo::record_movement(
+                    pool,
+                    crate::repo_stock::StockMovementInput {
+                        entry_date: delivery_date.clone(),
+                        product_id: pid.clone(),
+                        voucher_type: vtype.to_string(),
+                        voucher_id: order_id.to_string(),
+                        voucher_no: new_do_no.clone(),
+                        qty_delta: -diff_shipped,
+                        unit_cost_override: Some(oi.unit_cost_snapshot),
+                        reason: format!("Revisi Surat Jalan ({})", detail.order.customer_name),
+                        notes: format!("Qty SJ diubah {:.2} → {:.2}", old_q, new_q),
+                        actor_name: actor_name.to_string(),
+                    },
+                )
+                .await;
+            }
+        }
 
         let _ = AuditRepo::log(
             pool,
@@ -2183,13 +2261,16 @@ impl OrderRepo {
         actor_id: Option<&str>,
         actor_name: &str,
     ) -> anyhow::Result<String> {
-        let do_no: String =
-            sqlx::query_scalar("SELECT do_no FROM delivery_orders WHERE id = ? AND order_id = ?")
-                .bind(delivery_id)
-                .bind(order_id)
-                .fetch_optional(pool)
-                .await?
-                .ok_or_else(|| anyhow!("Surat Jalan tidak ditemukan pada order ini"))?;
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .ok_or_else(|| anyhow!("Order tidak ditemukan"))?;
+        let existing = detail
+            .deliveries
+            .iter()
+            .find(|d| d.delivery.id == delivery_id)
+            .ok_or_else(|| anyhow!("Surat Jalan tidak ditemukan pada order ini"))?
+            .clone();
+        let do_no = existing.delivery.do_no.clone();
 
         sqlx::query("DELETE FROM delivery_order_items WHERE delivery_order_id = ?")
             .bind(delivery_id)
@@ -2202,6 +2283,39 @@ impl OrderRepo {
             .await?;
 
         Self::sync_order_delivery_summary(pool, order_id).await?;
+
+        // Reverse stock-out for every item on the deleted Surat Jalan
+        let oi_prod_map: HashMap<String, (Option<String>, i64)> = detail
+            .items
+            .iter()
+            .map(|oi| {
+                (
+                    oi.id.clone(),
+                    (oi.product_id.clone(), oi.unit_cost_snapshot),
+                )
+            })
+            .collect();
+        let today = Utc::now().format("%Y-%m-%d").to_string();
+        for di in &existing.items {
+            if let Some((Some(pid), cost)) = oi_prod_map.get(&di.order_item_id) {
+                let _ = crate::repo_stock::StockRepo::record_movement(
+                    pool,
+                    crate::repo_stock::StockMovementInput {
+                        entry_date: today.clone(),
+                        product_id: pid.clone(),
+                        voucher_type: "DELIVERY_REVERSAL".to_string(),
+                        voucher_id: order_id.to_string(),
+                        voucher_no: do_no.clone(),
+                        qty_delta: di.qty_delivered,
+                        unit_cost_override: Some(*cost),
+                        reason: format!("Hapus Surat Jalan ({})", detail.order.customer_name),
+                        notes: format!("Stok dikembalikan dari penghapusan {do_no}"),
+                        actor_name: actor_name.to_string(),
+                    },
+                )
+                .await;
+            }
+        }
 
         let _ = AuditRepo::log(
             pool,

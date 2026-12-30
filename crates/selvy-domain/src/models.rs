@@ -209,9 +209,19 @@ pub struct Product {
     pub unit_code: String,
     pub sell_price: i64,
     pub buy_price: i64,
+    #[serde(default)]
+    pub stock_qty: f64,
+    #[serde(default)]
+    pub min_stock_qty: f64,
+    #[serde(default = "default_true_flag")]
+    pub track_stock: bool,
     pub is_active: bool,
     pub created_at: String,
     pub updated_at: String,
+}
+
+fn default_true_flag() -> bool {
+    true
 }
 
 impl Product {
@@ -221,6 +231,35 @@ impl Product {
 
     pub fn margin_percent(&self) -> f64 {
         crate::compute_margin_percent(self.sell_price, self.profit())
+    }
+
+    pub fn stock_valuation(&self) -> i64 {
+        if !self.track_stock || self.stock_qty <= 0.0 || self.buy_price <= 0 {
+            0
+        } else {
+            (self.stock_qty * self.buy_price as f64).round() as i64
+        }
+    }
+
+    pub fn stock_status_code(&self) -> &'static str {
+        if !self.track_stock {
+            "NON_STOCK"
+        } else if self.stock_qty <= 0.0001 {
+            "OUT"
+        } else if self.min_stock_qty > 0.0 && self.stock_qty <= self.min_stock_qty + 0.0001 {
+            "LOW"
+        } else {
+            "OK"
+        }
+    }
+
+    pub fn stock_status_label(&self) -> &'static str {
+        match self.stock_status_code() {
+            "NON_STOCK" => "Jasa / Non-Stok",
+            "OUT" => "Stok Habis",
+            "LOW" => "Stok Menipis",
+            _ => "Stok Aman",
+        }
     }
 }
 
@@ -1137,4 +1176,105 @@ pub struct PublicRfqView {
     pub supplier_pic_name: String,
     pub supplier_notes: String,
     pub items: Vec<PublicRfqItemEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockLedgerEntry {
+    pub id: String,
+    pub entry_date: String,
+    pub product_id: String,
+    pub product_sku: String,
+    pub product_name_snapshot: String,
+    pub unit_snapshot: String,
+    pub voucher_type: String,
+    pub voucher_id: String,
+    pub voucher_no: String,
+    pub voucher_href: String,
+    pub qty_delta: f64,
+    pub qty_after: f64,
+    pub unit_cost: i64,
+    pub value_delta: i64,
+    pub reason: String,
+    pub notes: String,
+    pub actor_name: String,
+    pub created_at: String,
+}
+
+impl StockLedgerEntry {
+    pub fn voucher_type_label(&self) -> &'static str {
+        match self.voucher_type.as_str() {
+            "OPENING" => "Stok Awal",
+            "PURCHASE_IN" => "Pembelian Masuk",
+            "PURCHASE_CANCEL" => "Batal Pembelian",
+            "DELIVERY_OUT" => "Surat Jalan Keluar",
+            "DELIVERY_REVERSAL" => "Revisi / Hapus SJ",
+            "ADJUSTMENT_IN" => "Adjustment (+)",
+            "ADJUSTMENT_OUT" => "Adjustment (-)",
+            "OPNAME" => "Stock Opname",
+            _ => "Mutasi Stok",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockAdjustment {
+    pub id: String,
+    pub adjustment_no: String,
+    pub adjustment_date: String,
+    pub adjustment_type: String, // OPENING | OPNAME | INCREASE | DECREASE | DAMAGED | LOST | RETURN
+    pub reason: String,
+    pub notes: String,
+    pub total_items: i64,
+    pub total_value_impact: i64,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+impl StockAdjustment {
+    pub fn type_label(&self) -> &'static str {
+        match self.adjustment_type.as_str() {
+            "OPENING" => "Stok Awal (Opening)",
+            "OPNAME" => "Stock Opname (Fisik)",
+            "INCREASE" => "Penambahan Stok (+)",
+            "DECREASE" => "Pengurangan Stok (-)",
+            "DAMAGED" => "Barang Rusak / Cacat",
+            "LOST" => "Barang Hilang / Susut",
+            "RETURN" => "Retur Barang Masuk",
+            _ => "Penyesuaian Stok",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockAdjustmentItem {
+    pub id: String,
+    pub adjustment_id: String,
+    pub line_no: i32,
+    pub product_id: String,
+    pub product_sku: String,
+    pub product_name_snapshot: String,
+    pub unit_snapshot: String,
+    pub qty_before: f64,
+    pub qty_delta: f64,
+    pub qty_after: f64,
+    pub unit_cost: i64,
+    pub value_impact: i64,
+    pub item_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockAdjustmentDetail {
+    pub adjustment: StockAdjustment,
+    pub items: Vec<StockAdjustmentItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StockOverviewSummary {
+    pub total_tracked_skus: i64,
+    pub total_qty_on_hand: f64,
+    pub low_stock_count: i64,
+    pub out_of_stock_count: i64,
+    pub healthy_stock_count: i64,
+    pub total_valuation: i64,
+    pub total_adjustments: i64,
 }

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Stock Adjustment &amp; Stock Opname — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Produk › Stock Adjustment &amp; Stock Opname</h1>
+    <div class="subtitle">Arsip resmi penyesuaian stok gudang, stok awal, hasil stock opname fisik, serta pencatatan barang rusak, hilang, atau retur.</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if can_adjust %}
+    <a href="/stock/adjustments/new?adj_type=OPNAME" class="btn btn-pill">+ Buat Stock Adjustment / Opname</a>
+    {% endif %}
+    <a href="/stock" class="btn btn-secondary btn-pill">← Kembali ke Manajemen Stok</a>
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="card">
+  <div class="tabs" style="margin-bottom:14px;">
+    <a class="tab" href="/stock">Stok Gudang Real-Time</a>
+    <a class="tab" href="/stock?tab=ledger">Kartu Stok / Buku Mutasi</a>
+    <a class="tab active" href="/stock/adjustments">Dokumen Stock Adjustment ({{ adjustments.len() }})</a>
+  </div>
+
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Total: {{ adjustments.len() }} dokumen adjustment</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('adjListTable','riwayat-stock-adjustment')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('adjListTable','riwayat-stock-adjustment')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('adjListTable','Riwayat Stock Adjustment')">Print (A4)</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="adjListTable">
+      <thead>
+        <tr>
+          <th class="no-export">Aksi</th>
+          <th>Tanggal</th>
+          <th>No. Dokumen</th>
+          <th>Jenis Penyesuaian</th>
+          <th>Alasan</th>
+          <th class="num">Jml Item</th>
+          {% if can_view_cost %}
+          <th class="num">Dampak Nilai (HPP)</th>
+          {% endif %}
+          <th>Dibuat Oleh</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if adjustments.is_empty() %}
+        <tr>
+          <td colspan="{% if can_view_cost %}8{% else %}7{% endif %}" style="text-align:center;padding:28px;" class="muted">
+            Belum ada dokumen Stock Adjustment / Stock Opname.
+            {% if can_adjust %}Klik tombol <strong>+ Buat Stock Adjustment / Opname</strong> di kanan atas untuk memulai.{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {% for a in adjustments %}
+        <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <a href="/stock/adjustments/{{ a.id }}" class="btn btn-secondary btn-sm">Detail / Cetak</a>
+          </td>
+          <td style="white-space:nowrap;">{{ a.adjustment_date|date_id }}</td>
+          <td class="mono" style="white-space:nowrap;">
+            <a href="/stock/adjustments/{{ a.id }}"><strong>{{ a.adjustment_no }}</strong></a>
+          </td>
+          <td>
+            {% if a.adjustment_type == "OPNAME" %}
+              <span class="badge b-po">{{ a.type_label() }}</span>
+            {% else if a.adjustment_type == "OPENING" || a.adjustment_type == "INCREASE" || a.adjustment_type == "RETURN" %}
+              <span class="badge b-ok">{{ a.type_label() }}</span>
+            {% else %}
+              <span class="badge b-cancel">{{ a.type_label() }}</span>
+            {% endif %}
+          </td>
+          <td>
+            <div>{{ a.reason }}</div>
+            {% if !a.notes.is_empty() %}<div class="muted" style="font-size:11.5px;">{{ a.notes }}</div>{% endif %}
+          </td>
+          <td class="num"><strong>{{ a.total_items }}</strong> item</td>
+          {% if can_view_cost %}
+          <td class="num" style="white-space:nowrap;">
+            {% if a.total_value_impact > 0 %}
+              <strong style="color:var(--ok);">+{{ a.total_value_impact|idr }}</strong>
+            {% else if a.total_value_impact < 0 %}
+              <strong style="color:#dc2626;">{{ a.total_value_impact|idr }}</strong>
+            {% else %}
+              <span class="muted">Rp0</span>
+            {% endif %}
+          </td>
+          {% endif %}
+          <td style="font-size:12.5px;">{{ a.created_by }}</td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

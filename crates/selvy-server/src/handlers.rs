@@ -15,12 +15,13 @@ use selvy_domain::{
     RecordPurchasePaymentInput, format_date_id, format_idr, parse_percent_to_bps,
 };
 use selvy_infra::{
-    AuditRepo, AuthRepo, CreateInquiryInput, CreateInquiryItemInput, CustomerPriceRepo,
-    CustomerRepo, DashboardRepo, ExpenseRepo, OrderFilter, OrderRepo, ProductRepo, PurchaseFilter,
-    PurchaseRepo, PushRepo, RoleRepo, SettingsRepo, SmartAiRepo, SubmitRfqItemInput,
-    SubmitRfqResponseInput, SupplierInquiryRepo, SupplierQuoteRepo, SupplierRepo, SyncLogRepo,
-    export_orders_xlsx_filtered, generate_delivery_order_pdf, generate_invoice_pdf,
-    generate_quotation_pdf, sync_backup_to_google_sheets,
+    AuditRepo, AuthRepo, CreateInquiryInput, CreateInquiryItemInput, CreateStockAdjustmentInput,
+    CreateStockAdjustmentItemInput, CustomerPriceRepo, CustomerRepo, DashboardRepo, ExpenseRepo,
+    OrderFilter, OrderRepo, ProductRepo, PurchaseFilter, PurchaseRepo, PushRepo, RoleRepo,
+    SettingsRepo, SmartAiRepo, StockLedgerFilter, StockMovementInput, StockRepo,
+    SubmitRfqItemInput, SubmitRfqResponseInput, SupplierInquiryRepo, SupplierQuoteRepo,
+    SupplierRepo, SyncLogRepo, export_orders_xlsx_filtered, generate_delivery_order_pdf,
+    generate_invoice_pdf, generate_quotation_pdf, sync_backup_to_google_sheets,
 };
 use serde::Deserialize;
 
@@ -2734,6 +2735,12 @@ pub struct ProductForm {
     pub unit_code: String,
     pub sell_price: i64,
     pub buy_price: i64,
+    #[serde(default)]
+    pub min_stock_qty: Option<String>,
+    #[serde(default)]
+    pub track_stock: Option<String>,
+    #[serde(default)]
+    pub initial_stock: Option<String>,
 }
 
 pub async fn product_save(
@@ -2748,6 +2755,7 @@ pub async fn product_save(
         )
             .into_response();
     }
+    let is_new = f.id.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true);
     let buy_price = if user.can_view_cost_and_profit() {
         f.buy_price
     } else if let Some(pid) = f.id.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -2773,6 +2781,47 @@ pub async fn product_save(
     .await
     {
         Ok(p) => {
+            if f.min_stock_qty.is_some() || f.track_stock.is_some() {
+                let min_qty = f
+                    .min_stock_qty
+                    .as_deref()
+                    .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+                    .unwrap_or(p.min_stock_qty)
+                    .max(0.0);
+                let track = f
+                    .track_stock
+                    .as_deref()
+                    .map(|s| !matches!(s.trim(), "0" | "false" | "no"))
+                    .unwrap_or(p.track_stock);
+                let _ =
+                    StockRepo::update_product_stock_settings(&state.pool, &p.id, min_qty, track)
+                        .await;
+            }
+            if is_new
+                && let Some(init_qty) = f
+                    .initial_stock
+                    .as_deref()
+                    .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+                && init_qty > 0.0001
+            {
+                let today = Utc::now().format("%Y-%m-%d").to_string();
+                let _ = StockRepo::record_movement(
+                    &state.pool,
+                    StockMovementInput {
+                        entry_date: today,
+                        product_id: p.id.clone(),
+                        voucher_type: "OPENING".to_string(),
+                        voucher_id: format!("prod:{}", p.id),
+                        voucher_no: format!("OPEN-{}", p.sku),
+                        qty_delta: init_qty,
+                        unit_cost_override: Some(p.buy_price),
+                        reason: "Stok awal saat tambah barang baru".to_string(),
+                        notes: String::new(),
+                        actor_name: user.full_name.clone(),
+                    },
+                )
+                .await;
+            }
             let _ = AuditRepo::log(
                 &state.pool,
                 "PRODUCT",
@@ -3394,8 +3443,11 @@ pub async fn reports_page(
                     "SKU".into(),
                     "Nama Barang".into(),
                     "Unit".into(),
+                    "Stok Tersedia".into(),
+                    "Stok Min.".into(),
                     "Harga Jual".into(),
                     "Harga Beli (HPP)".into(),
+                    "Nilai Stok (HPP)".into(),
                     "Qty Terjual".into(),
                     "Total Omzet".into(),
                 ]
@@ -3404,13 +3456,18 @@ pub async fn reports_page(
                     "SKU".into(),
                     "Nama Barang".into(),
                     "Unit".into(),
+                    "Stok Tersedia".into(),
+                    "Stok Min.".into(),
                     "Harga Jual".into(),
                     "Qty Terjual".into(),
                     "Total Omzet".into(),
                 ]
             };
             let rows = sqlx::query(
-                "SELECT p.sku, p.name, p.unit_code, p.sell_price, p.buy_price,
+                "SELECT p.id, p.sku, p.name, p.unit_code, p.sell_price, p.buy_price,
+                        CAST(p.stock_qty AS REAL) AS stock_qty,
+                        CAST(p.min_stock_qty AS REAL) AS min_stock_qty,
+                        p.track_stock,
                         CAST(COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.qty ELSE 0.0 END), 0.0) AS REAL) AS qty_sold,
                         COALESCE(SUM(CASE WHEN o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') THEN oi.line_total ELSE 0 END), 0) AS rev
                  FROM products p
@@ -3419,17 +3476,52 @@ pub async fn reports_page(
                  WHERE p.is_active = 1
                  GROUP BY p.id ORDER BY p.name ASC",
             ).fetch_all(&state.pool).await.unwrap_or_default();
+            let mut total_stock_val: i64 = 0;
             for r in rows {
+                let pid: String = r.get("id");
                 let rev: i64 = r.get("rev");
+                let buy_price: i64 = r.get("buy_price");
+                let stock_qty: f64 = r.try_get::<f64, _>("stock_qty").unwrap_or(0.0);
+                let min_stock: f64 = r.try_get::<f64, _>("min_stock_qty").unwrap_or(0.0);
+                let track: bool = r.try_get::<i64, _>("track_stock").unwrap_or(1) != 0;
+                let stock_val = if track && stock_qty > 0.0 && buy_price > 0 {
+                    (stock_qty * buy_price as f64).round() as i64
+                } else {
+                    0
+                };
+                total_stock_val += stock_val;
                 total_revenue += rev;
                 let mut cells = vec![
-                    rcell(r.get::<String, _>("sku"), false, None),
+                    rcell(
+                        r.get::<String, _>("sku"),
+                        false,
+                        Some(format!("/stock?tab=ledger&product_id={pid}")),
+                    ),
                     rcell(r.get::<String, _>("name"), false, None),
                     rcell(r.get::<String, _>("unit_code"), false, None),
+                    rcell(
+                        if track {
+                            format!("{stock_qty:.2}")
+                        } else {
+                            "Jasa".to_string()
+                        },
+                        true,
+                        None,
+                    ),
+                    rcell(
+                        if track {
+                            format!("{min_stock:.2}")
+                        } else {
+                            "-".to_string()
+                        },
+                        true,
+                        None,
+                    ),
                     rcell(format_idr(r.get("sell_price")), true, None),
                 ];
                 if show_cost {
-                    cells.push(rcell(format_idr(r.get("buy_price")), true, None));
+                    cells.push(rcell(format_idr(buy_price), true, None));
+                    cells.push(rcell(format_idr(stock_val), true, None));
                 }
                 let qty_sold: f64 = r.try_get::<f64, _>("qty_sold").unwrap_or(0.0);
                 cells.push(rcell(format!("{qty_sold:.2}"), true, None));
@@ -3438,19 +3530,24 @@ pub async fn reports_page(
             }
             generic_totals = if show_cost {
                 vec![
-                    rcell("TOTAL KATALOG", false, None),
+                    rcell("TOTAL KATALOG & STOK", false, None),
                     rcell("", false, None),
                     rcell("", false, None),
                     rcell("", true, None),
                     rcell("", true, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
+                    rcell(format_idr(total_stock_val), true, None),
                     rcell("", true, None),
                     rcell(format_idr(total_revenue), true, None),
                 ]
             } else {
                 vec![
-                    rcell("TOTAL KATALOG", false, None),
+                    rcell("TOTAL KATALOG & STOK", false, None),
                     rcell("", false, None),
                     rcell("", false, None),
+                    rcell("", true, None),
+                    rcell("", true, None),
                     rcell("", true, None),
                     rcell("", true, None),
                     rcell(format_idr(total_revenue), true, None),
@@ -7901,4 +7998,396 @@ pub async fn public_rfq_submit(
         ))
         .into_response(),
     }
+}
+
+// ============================================================================
+// ENTERPRISE STOCK MANAGEMENT, KARTU STOK (IMMUTABLE LEDGER) & STOCK ADJUSTMENT
+// ============================================================================
+
+#[derive(Deserialize)]
+pub struct StockPageQuery {
+    pub tab: Option<String>,
+    pub status: Option<String>,
+    pub q: Option<String>,
+    pub product_id: Option<String>,
+    pub voucher_type: Option<String>,
+    pub flash: Option<String>,
+}
+
+pub async fn stock_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<StockPageQuery>,
+) -> Response {
+    let can_view = user.can_manage_products()
+        || user.can_manage_delivery()
+        || user.can_view_reports()
+        || user.can_view_cost_and_profit();
+    if !can_view {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Manajemen Stok",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+
+    let active_tab = match q.tab.as_deref() {
+        Some("ledger") => "ledger",
+        _ => "overview",
+    }
+    .to_string();
+    let status_filter = q.status.unwrap_or_default();
+    let search_query = q.q.unwrap_or_default();
+    let product_filter = q.product_id.unwrap_or_default();
+    let voucher_filter = q.voucher_type.unwrap_or_default();
+
+    let summary = StockRepo::summary(&state.pool).await.unwrap_or_default();
+    let all_products = ProductRepo::list(&state.pool, None, 5_000)
+        .await
+        .unwrap_or_default();
+
+    let q_lower = search_query.trim().to_lowercase();
+    let products: Vec<_> = all_products
+        .iter()
+        .filter(|p| {
+            let match_q = q_lower.is_empty()
+                || p.name.to_lowercase().contains(&q_lower)
+                || p.sku.to_lowercase().contains(&q_lower)
+                || p.unit_code.to_lowercase().contains(&q_lower);
+            let match_status = match status_filter.as_str() {
+                "low" => p.stock_status_code() == "LOW",
+                "out" => p.stock_status_code() == "OUT",
+                "ok" => p.stock_status_code() == "OK",
+                "non_stock" => p.stock_status_code() == "NON_STOCK",
+                _ => true,
+            };
+            match_q && match_status
+        })
+        .cloned()
+        .collect();
+
+    let ledger = if active_tab == "ledger" {
+        StockRepo::list_ledger(
+            &state.pool,
+            &StockLedgerFilter {
+                product_id: if product_filter.is_empty() {
+                    None
+                } else {
+                    Some(product_filter.clone())
+                },
+                voucher_type: if voucher_filter.is_empty() {
+                    None
+                } else {
+                    Some(voucher_filter.clone())
+                },
+                search: if search_query.is_empty() {
+                    None
+                } else {
+                    Some(search_query.clone())
+                },
+                limit: 300,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let can_view_cost = user.can_view_cost_and_profit();
+    let can_adjust = user.can_manage_products() || user.can_manage_delivery();
+
+    HtmlTemplate(StockOverviewTemplate {
+        active_nav: "stock",
+        active_tab,
+        status_filter,
+        search_query,
+        product_filter,
+        voucher_filter,
+        user,
+        company,
+        summary,
+        products,
+        all_products,
+        ledger,
+        can_view_cost,
+        can_adjust,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct StockSettingsForm {
+    pub product_id: String,
+    pub min_stock_qty: String,
+    #[serde(default)]
+    pub track_stock: Option<String>,
+}
+
+pub async fn stock_update_settings(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<StockSettingsForm>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_manage_delivery() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengubah pengaturan stok",
+        )
+            .into_response();
+    }
+    let min_qty = f
+        .min_stock_qty
+        .trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .unwrap_or(0.0)
+        .max(0.0);
+    let track = f
+        .track_stock
+        .as_deref()
+        .map(|s| !matches!(s.trim(), "0" | "false" | "no"))
+        .unwrap_or(false);
+
+    match StockRepo::update_product_stock_settings(&state.pool, f.product_id.trim(), min_qty, track)
+        .await
+    {
+        Ok(()) => Redirect::to("/stock?flash=Pengaturan+batas+minimum+stok+berhasil+diperbarui")
+            .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/stock?flash={}",
+            wa_percent_encode(&format!("Gagal memperbarui stok minimum: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn stock_adjustments_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<FlashOnlyQuery>,
+) -> Response {
+    let can_view = user.can_manage_products()
+        || user.can_manage_delivery()
+        || user.can_view_reports()
+        || user.can_view_cost_and_profit();
+    if !can_view {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuka Stock Adjustment",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let adjustments = StockRepo::list_adjustments(&state.pool, 300)
+        .await
+        .unwrap_or_default();
+    let can_view_cost = user.can_view_cost_and_profit();
+    let can_adjust = user.can_manage_products() || user.can_manage_delivery();
+
+    HtmlTemplate(StockAdjustmentsTemplate {
+        active_nav: "stock_adjustments",
+        user,
+        company,
+        adjustments,
+        can_view_cost,
+        can_adjust,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct StockAdjustmentNewQuery {
+    pub product_id: Option<String>,
+    pub adj_type: Option<String>,
+    pub flash: Option<String>,
+}
+
+pub async fn stock_adjustment_new_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<StockAdjustmentNewQuery>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_manage_delivery() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin membuat Stock Adjustment / Opname",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let can_view_cost = user.can_view_cost_and_profit();
+    let mut products = ProductRepo::list(&state.pool, None, 5_000)
+        .await
+        .unwrap_or_default();
+    if !can_view_cost {
+        for p in &mut products {
+            p.buy_price = 0;
+        }
+    }
+    let products_json = serde_json::to_string(&products).unwrap_or_else(|_| "[]".to_string());
+    let today = Utc::now().format("%Y-%m-%d").to_string();
+
+    HtmlTemplate(StockAdjustmentNewTemplate {
+        active_nav: "stock_adjustments",
+        user,
+        company,
+        products_json,
+        preselect_product_id: q.product_id.unwrap_or_default(),
+        preselect_type: q.adj_type.unwrap_or_else(|| "OPNAME".to_string()),
+        today,
+        can_view_cost,
+        flash: q.flash,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct CreateStockAdjItemJson {
+    pub product_id: String,
+    pub input_qty: f64,
+    #[serde(default)]
+    pub item_note: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateStockAdjForm {
+    pub adjustment_date: String,
+    pub adjustment_type: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub notes: String,
+    pub items_json: String,
+}
+
+pub async fn stock_adjustment_create(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<CreateStockAdjForm>,
+) -> Response {
+    if !user.can_manage_products() && !user.can_manage_delivery() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menyimpan Stock Adjustment",
+        )
+            .into_response();
+    }
+    let parsed: Vec<CreateStockAdjItemJson> = match serde_json::from_str(&f.items_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return Redirect::to(&format!(
+                "/stock/adjustments/new?flash={}",
+                wa_percent_encode(&format!("Format item adjustment tidak valid: {e}"))
+            ))
+            .into_response();
+        }
+    };
+
+    let input = CreateStockAdjustmentInput {
+        adjustment_date: f.adjustment_date,
+        adjustment_type: f.adjustment_type,
+        reason: f.reason,
+        notes: f.notes,
+        items: parsed
+            .into_iter()
+            .map(|it| CreateStockAdjustmentItemInput {
+                product_id: it.product_id,
+                input_qty: it.input_qty,
+                item_note: it.item_note,
+            })
+            .collect(),
+    };
+
+    match StockRepo::create_adjustment(&state.pool, input, Some(&user.id), &user.full_name).await {
+        Ok(detail) => {
+            let dedup_key = format!("stock_adj:{}", detail.adjustment.id);
+            let _ = PushRepo::emit_event(
+                &state.pool,
+                &dedup_key,
+                "stock_adjustment",
+                "info",
+                &format!(
+                    "Stock Adjustment {}: {}",
+                    detail.adjustment.adjustment_no,
+                    detail.adjustment.type_label()
+                ),
+                &format!(
+                    "{} menyimpan penyesuaian stok untuk {} item ({}).",
+                    user.full_name, detail.adjustment.total_items, detail.adjustment.reason
+                ),
+                &format!("/stock/adjustments/{}", detail.adjustment.id),
+                &user.full_name,
+            )
+            .await;
+
+            Redirect::to(&format!(
+                "/stock/adjustments/{}?flash=Stock+Adjustment+berhasil+diposting+ke+Kartu+Stok",
+                detail.adjustment.id
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/stock/adjustments/new?flash={}",
+            wa_percent_encode(&format!("Gagal menyimpan Stock Adjustment: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn stock_adjustment_detail_page(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<FlashOnlyQuery>,
+) -> Response {
+    let can_view = user.can_manage_products()
+        || user.can_manage_delivery()
+        || user.can_view_reports()
+        || user.can_view_cost_and_profit();
+    if !can_view {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin melihat detail Stock Adjustment",
+        )
+            .into_response();
+    }
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(detail) = StockRepo::get_adjustment_detail(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            "Dokumen Stock Adjustment tidak ditemukan",
+        )
+            .into_response();
+    };
+    let can_view_cost = user.can_view_cost_and_profit();
+
+    HtmlTemplate(StockAdjustmentDetailTemplate {
+        active_nav: "stock_adjustments",
+        user,
+        company,
+        detail,
+        can_view_cost,
+        flash: q.flash,
+    })
+    .into_response()
 }

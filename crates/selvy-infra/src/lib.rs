@@ -11,6 +11,7 @@ pub mod repo_master;
 pub mod repo_orders;
 pub mod repo_purchases;
 pub mod repo_smart_ai;
+pub mod repo_stock;
 
 pub use auth::{AuthRepo, RoleRepo};
 pub use db::{backup_database, create_pool, run_verified_backup, spawn_daily_backup_worker};
@@ -37,3 +38,7 @@ pub use repo_purchases::{
     SupplierRepo,
 };
 pub use repo_smart_ai::SmartAiRepo;
+pub use repo_stock::{
+    CreateStockAdjustmentInput, CreateStockAdjustmentItemInput, StockLedgerFilter,
+    StockMovementInput, StockRepo,
+};

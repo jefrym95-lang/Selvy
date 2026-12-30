@@ -1,0 +1,360 @@
+{% extends "base.html" %}
+{% block title %}Manajemen Stok &amp; Kartu Stok — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Produk › Manajemen Stok &amp; Kartu Stok</h1>
+    <div class="subtitle">Pantau stok gudang real-time, batas stok minimum, dan riwayat mutasi kartu stok (masuk dari Pembelian, keluar dari Surat Jalan, dan Stock Adjustment/Opname).</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if can_adjust %}
+    <a href="/stock/adjustments/new?adj_type=OPNAME" class="btn btn-pill" id="btnNewOpname">+ Stock Opname / Adjustment</a>
+    {% endif %}
+    <a href="/stock/adjustments" class="btn btn-secondary btn-pill">Riwayat Adjustment ({{ summary.total_adjustments }})</a>
+    <a href="/docs#bab-stok" class="btn btn-secondary btn-pill">Panduan Stok</a>
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="grid {% if can_view_cost %}grid-5{% else %}grid-4{% endif %}" style="margin-bottom:16px;" id="stockKpiGrid">
+  <div class="kpi-card">
+    <div class="kpi-label">SKU Dilacak</div>
+    <div class="kpi-val">{{ summary.total_tracked_skus }}</div>
+    <div class="kpi-sub">Aman: <strong>{{ summary.healthy_stock_count }}</strong> SKU</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Qty di Gudang</div>
+    <div class="kpi-val" style="color:var(--primary);">{{ summary.total_qty_on_hand|qty_fmt }}</div>
+    <div class="kpi-sub">Gabungan semua satuan</div>
+  </div>
+  <div class="kpi-card" style="border-left:3px solid #d97706;">
+    <div class="kpi-label">Stok Menipis</div>
+    <div class="kpi-val" style="color:#d97706;">{{ summary.low_stock_count }}</div>
+    <div class="kpi-sub"><a href="/stock?status=low">Lihat barang menipis →</a></div>
+  </div>
+  <div class="kpi-card" style="border-left:3px solid #dc2626;">
+    <div class="kpi-label">Stok Habis / Minus</div>
+    <div class="kpi-val" style="color:#dc2626;">{{ summary.out_of_stock_count }}</div>
+    <div class="kpi-sub"><a href="/stock?status=out">Lihat barang kosong →</a></div>
+  </div>
+  {% if can_view_cost %}
+  <div class="kpi-card" style="border-left:3px solid var(--ok);">
+    <div class="kpi-label">Nilai Persediaan (HPP)</div>
+    <div class="kpi-val" style="color:var(--ok);font-size:18px;">{{ summary.total_valuation|idr }}</div>
+    <div class="kpi-sub">Khusus Owner / Superuser</div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="tabs" style="margin-bottom:14px;" id="stockMainTabs">
+    <a class="tab {% if active_tab == "overview" %}active{% endif %}" href="/stock">Stok Gudang Real-Time ({{ products.len() }})</a>
+    <a class="tab {% if active_tab == "ledger" %}active{% endif %}" href="/stock?tab=ledger">Kartu Stok / Buku Mutasi</a>
+    <a class="tab" href="/stock/adjustments">Dokumen Stock Adjustment ({{ summary.total_adjustments }})</a>
+    <a class="tab" href="/products">Master Barang &amp; Jasa</a>
+  </div>
+
+  {% if active_tab == "overview" %}
+  <form method="get" action="/stock" style="margin-bottom:14px;">
+    <input type="hidden" name="tab" value="overview">
+    <div class="form-row">
+      <div>
+        <label>Cari SKU / Nama Barang / Satuan</label>
+        <input type="text" name="q" value="{{ search_query }}" placeholder="Ketik nama barang atau SKU...">
+      </div>
+      <div>
+        <label>Filter Status Stok</label>
+        <select name="status" class="no-search" onchange="this.form.submit()">
+          <option value="" {% if status_filter == "" %}selected{% endif %}>Semua Barang</option>
+          <option value="ok" {% if status_filter == "ok" %}selected{% endif %}>Stok Aman</option>
+          <option value="low" {% if status_filter == "low" %}selected{% endif %}>Stok Menipis (≤ Min. Stok)</option>
+          <option value="out" {% if status_filter == "out" %}selected{% endif %}>Stok Habis / Minus (≤ 0)</option>
+          <option value="non_stock" {% if status_filter == "non_stock" %}selected{% endif %}>Jasa / Non-Stok</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:8px;">
+        <button type="submit" class="btn btn-secondary" style="flex:1;justify-content:center;">Filter</button>
+        {% if !search_query.is_empty() || !status_filter.is_empty() %}
+        <a href="/stock" class="btn btn-secondary">Reset</a>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>Menampilkan {{ products.len() }} barang</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('stockOverviewTable','stok-gudang')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('stockOverviewTable','stok-gudang')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('stockOverviewTable','Laporan Stok Gudang')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('stockOverviewTable', this)">Column Visibility</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="stockOverviewTable">
+      <thead>
+        <tr>
+          <th class="no-export">Aksi</th>
+          <th>SKU</th>
+          <th>Nama Barang</th>
+          <th>Unit</th>
+          <th class="num">Stok Tersedia</th>
+          <th class="num">Batas Min.</th>
+          <th>Status</th>
+          {% if can_view_cost %}
+          <th class="num">HPP / Unit</th>
+          <th class="num">Nilai Persediaan</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% if products.is_empty() %}
+        <tr>
+          <td colspan="{% if can_view_cost %}9{% else %}7{% endif %}" style="text-align:center;padding:26px;" class="muted">
+            Tidak ada barang yang cocok dengan filter saat ini.
+          </td>
+        </tr>
+        {% else %}
+        {% for p in products %}
+        <tr>
+          <td class="no-export" style="white-space:nowrap;">
+            <div class="row-actions">
+              <button type="button" class="row-act-btn" onclick="toggleRowMenu(this, event)">Aksi ▾</button>
+              <div class="row-menu">
+                <a href="/stock?tab=ledger&product_id={{ p.id }}">Lihat Kartu Stok</a>
+                {% if can_adjust %}
+                <a href="/stock/adjustments/new?product_id={{ p.id }}&adj_type=OPNAME">Stock Opname (Hitung Fisik)</a>
+                <a href="/stock/adjustments/new?product_id={{ p.id }}&adj_type=INCREASE">Adjustment (+/-)</a>
+                <button type="button"
+                  data-id="{{ p.id }}"
+                  data-name="{{ p.name }}"
+                  data-min="{{ p.min_stock_qty }}"
+                  data-track="{% if p.track_stock %}1{% else %}0{% endif %}"
+                  onclick="openStockSettingModal(this)">Atur Min. Stok / Non-Stok</button>
+                {% endif %}
+              </div>
+            </div>
+          </td>
+          <td class="mono"><strong>{{ p.sku }}</strong></td>
+          <td>
+            <a href="/stock?tab=ledger&product_id={{ p.id }}" style="font-weight:600;">{{ p.name }}</a>
+          </td>
+          <td><span class="badge b-draft">{{ p.unit_code }}</span></td>
+          <td class="num">
+            {% if !p.track_stock %}
+              <span class="muted">—</span>
+            {% else if p.stock_qty <= 0.0 %}
+              <strong style="color:#dc2626;">{{ p.stock_qty|qty_fmt }}</strong>
+            {% else if p.min_stock_qty > 0.0 && p.stock_qty <= p.min_stock_qty %}
+              <strong style="color:#d97706;">{{ p.stock_qty|qty_fmt }}</strong>
+            {% else %}
+              <strong style="color:var(--ok);">{{ p.stock_qty|qty_fmt }}</strong>
+            {% endif %}
+          </td>
+          <td class="num">{% if p.track_stock %}{{ p.min_stock_qty|qty_fmt }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>
+            {% if p.stock_status_code() == "OUT" %}
+              <span class="badge b-cancel">{{ p.stock_status_label() }}</span>
+            {% else if p.stock_status_code() == "LOW" %}
+              <span class="badge b-wait">{{ p.stock_status_label() }}</span>
+            {% else if p.stock_status_code() == "NON_STOCK" %}
+              <span class="badge b-draft">{{ p.stock_status_label() }}</span>
+            {% else %}
+              <span class="badge b-ok">{{ p.stock_status_label() }}</span>
+            {% endif %}
+          </td>
+          {% if can_view_cost %}
+          <td class="num">{{ p.buy_price|idr }}</td>
+          <td class="num"><strong>{{ p.stock_valuation()|idr }}</strong></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  {% else %}
+  <!-- KARTU STOK (IMMUTABLE STOCK LEDGER) -->
+  <form method="get" action="/stock" style="margin-bottom:14px;">
+    <input type="hidden" name="tab" value="ledger">
+    <div class="form-row">
+      <div>
+        <label>Pilih Produk (Kartu Stok Per Barang)</label>
+        <select name="product_id" data-searchable="1">
+          <option value="">-- Semua Produk --</option>
+          {% for ap in all_products %}
+          <option value="{{ ap.id }}" {% if product_filter == ap.id %}selected{% endif %}>{{ ap.sku }} — {{ ap.name }} (Stok: {{ ap.stock_qty|qty_fmt }} {{ ap.unit_code }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Jenis Mutasi</label>
+        <select name="voucher_type" class="no-search">
+          <option value="" {% if voucher_filter == "" %}selected{% endif %}>Semua Jenis Mutasi</option>
+          <option value="OPENING" {% if voucher_filter == "OPENING" %}selected{% endif %}>Stok Awal</option>
+          <option value="PURCHASE_IN" {% if voucher_filter == "PURCHASE_IN" %}selected{% endif %}>Pembelian Masuk (+)</option>
+          <option value="PURCHASE_CANCEL" {% if voucher_filter == "PURCHASE_CANCEL" %}selected{% endif %}>Batal Pembelian (-)</option>
+          <option value="DELIVERY_OUT" {% if voucher_filter == "DELIVERY_OUT" %}selected{% endif %}>Surat Jalan Keluar (-)</option>
+          <option value="DELIVERY_REVERSAL" {% if voucher_filter == "DELIVERY_REVERSAL" %}selected{% endif %}>Revisi / Hapus SJ</option>
+          <option value="OPNAME" {% if voucher_filter == "OPNAME" %}selected{% endif %}>Stock Opname</option>
+          <option value="ADJUSTMENT_IN" {% if voucher_filter == "ADJUSTMENT_IN" %}selected{% endif %}>Adjustment Masuk (+)</option>
+          <option value="ADJUSTMENT_OUT" {% if voucher_filter == "ADJUSTMENT_OUT" %}selected{% endif %}>Adjustment Keluar (-)</option>
+        </select>
+      </div>
+      <div>
+        <label>Cari No. Dokumen / Alasan / User</label>
+        <input type="text" name="q" value="{{ search_query }}" placeholder="Contoh: ADJ-2026, DO-, nama barang...">
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:8px;">
+        <button type="submit" class="btn btn-secondary" style="flex:1;justify-content:center;">Tampilkan</button>
+        {% if !product_filter.is_empty() || !voucher_filter.is_empty() || !search_query.is_empty() %}
+        <a href="/stock?tab=ledger" class="btn btn-secondary">Reset</a>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+
+  <div class="table-toolbar">
+    <div class="entries-ctrl"><strong>{{ ledger.len() }} mutasi tercatat (buku besar stok permanen / immutable)</strong></div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="dtExportCsv('stockLedgerTable','kartu-stok')">Export CSV</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('stockLedgerTable','kartu-stok')">Export Excel</button>
+      <button type="button" class="dt-btn" onclick="dtPrintA4('stockLedgerTable','Kartu Stok Mutasi Gudang')">Print (A4)</button>
+      <button type="button" class="dt-btn" onclick="dtToggleColVis('stockLedgerTable', this)">Column Visibility</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="stockLedgerTable">
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>Jenis Mutasi</th>
+          <th>No. Dokumen</th>
+          <th>Barang</th>
+          <th class="num">Masuk / Keluar</th>
+          <th class="num">Saldo Akhir</th>
+          {% if can_view_cost %}
+          <th class="num">HPP / Unit</th>
+          <th class="num">Dampak Nilai</th>
+          {% endif %}
+          <th>Keterangan</th>
+          <th>User</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if ledger.is_empty() %}
+        <tr>
+          <td colspan="{% if can_view_cost %}10{% else %}8{% endif %}" style="text-align:center;padding:26px;" class="muted">
+            Belum ada catatan mutasi stok. Mulai dengan membuat <strong>Stock Opname / Stok Awal</strong>, menerima <strong>Pembelian</strong>, atau menerbitkan <strong>Surat Jalan</strong>.
+          </td>
+        </tr>
+        {% else %}
+        {% for e in ledger %}
+        <tr>
+          <td style="white-space:nowrap;">{{ e.entry_date|date_id }}</td>
+          <td>
+            {% if e.qty_delta > 0.0 %}
+              <span class="badge b-ok">{{ e.voucher_type_label() }}</span>
+            {% else if e.qty_delta < 0.0 %}
+              <span class="badge b-cancel">{{ e.voucher_type_label() }}</span>
+            {% else %}
+              <span class="badge b-draft">{{ e.voucher_type_label() }}</span>
+            {% endif %}
+          </td>
+          <td class="mono" style="white-space:nowrap;">
+            {% if !e.voucher_href.is_empty() %}
+              <a href="{{ e.voucher_href }}"><strong>{{ e.voucher_no }}</strong></a>
+            {% else %}
+              <strong>{{ e.voucher_no }}</strong>
+            {% endif %}
+          </td>
+          <td>
+            <div style="font-weight:600;">{{ e.product_name_snapshot }}</div>
+            <div class="mono muted" style="font-size:11px;">{{ e.product_sku }} • {{ e.unit_snapshot }}</div>
+          </td>
+          <td class="num" style="white-space:nowrap;">
+            {% if e.qty_delta > 0.0 %}
+              <strong style="color:var(--ok);">+{{ e.qty_delta|qty_fmt }}</strong>
+            {% else if e.qty_delta < 0.0 %}
+              <strong style="color:#dc2626;">{{ e.qty_delta|qty_fmt }}</strong>
+            {% else %}
+              <span class="muted">0</span>
+            {% endif %}
+          </td>
+          <td class="num" style="white-space:nowrap;"><strong>{{ e.qty_after|qty_fmt }}</strong> {{ e.unit_snapshot }}</td>
+          {% if can_view_cost %}
+          <td class="num">{{ e.unit_cost|idr }}</td>
+          <td class="num">
+            {% if e.value_delta > 0 %}
+              <span style="color:var(--ok);font-weight:600;">+{{ e.value_delta|idr }}</span>
+            {% else if e.value_delta < 0 %}
+              <span style="color:#dc2626;font-weight:600;">{{ e.value_delta|idr }}</span>
+            {% else %}
+              <span class="muted">Rp0</span>
+            {% endif %}
+          </td>
+          {% endif %}
+          <td style="font-size:12px;">
+            <div>{{ e.reason }}</div>
+            {% if !e.notes.is_empty() %}<div class="muted">{{ e.notes }}</div>{% endif %}
+          </td>
+          <td style="font-size:12px;">{{ e.actor_name }}</td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+{% if can_adjust %}
+<!-- Modal Pengaturan Batas Stok Minimum & Pelacakan -->
+<div class="modal-backdrop" id="stockSettingModal" onclick="if(event.target===this)closeStockSettingModal()">
+  <div class="modal-box" style="max-width:480px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 id="ssModalTitle" style="margin:0;">Pengaturan Stok Barang</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeStockSettingModal()">Tutup</button>
+    </div>
+    <form method="post" action="/stock/settings">
+      <input type="hidden" name="product_id" id="ssProdId">
+      <div style="margin-bottom:12px;">
+        <label>Mode Pelacakan Stok</label>
+        <select name="track_stock" id="ssTrackStock" class="no-search">
+          <option value="1">Barang Fisik — Lacak Stok Otomatis</option>
+          <option value="0">Jasa / Non-Stok — Jangan Lacak Stok</option>
+        </select>
+      </div>
+      <div style="margin-bottom:14px;">
+        <label>Batas Stok Minimum (Peringatan Stok Menipis)</label>
+        <input type="number" step="0.01" min="0" name="min_stock_qty" id="ssMinQty" value="0" required>
+        <div class="muted" style="font-size:11.5px;margin-top:4px;">Jika stok tersedia ≤ angka ini, status otomatis berubah menjadi <strong>Stok Menipis</strong>. Isi <code>0</code> jika tidak ingin peringatan.</div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" onclick="closeStockSettingModal()">Batal</button>
+        <button type="submit" class="btn">Simpan Pengaturan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openStockSettingModal(btn) {
+  document.getElementById('ssProdId').value = btn.dataset.id || '';
+  document.getElementById('ssModalTitle').textContent = 'Atur Stok: ' + (btn.dataset.name || '');
+  document.getElementById('ssMinQty').value = btn.dataset.min || '0';
+  document.getElementById('ssTrackStock').value = btn.dataset.track === '0' ? '0' : '1';
+  document.getElementById('stockSettingModal').classList.add('open');
+}
+function closeStockSettingModal() {
+  document.getElementById('stockSettingModal').classList.remove('open');
+}
+</script>
+{% endif %}
+{% endblock %}

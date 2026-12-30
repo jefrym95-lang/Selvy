@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}{{ detail.adjustment.adjustment_no }} — Stock Adjustment — {{ company.company_name }}{% endblock %}
+{% block content %}
+<style>
+  @media print {
+    .topbar, .no-print, .sidebar, .header, .app-footer { display: none !important; }
+    .main { padding: 0 !important; }
+    .card { border: none !important; box-shadow: none !important; padding: 0 !important; }
+    body, th, td, h1, h2, h3, strong, span, div { color: #000 !important; }
+    table, th, td { border-color: #000 !important; }
+    th { background: #000 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+
+<div class="topbar no-print">
+  <div>
+    <h1>Dokumen Stock Adjustment — {{ detail.adjustment.adjustment_no }}</h1>
+    <div class="subtitle">{{ detail.adjustment.type_label() }} • Tanggal {{ detail.adjustment.adjustment_date|date_id }} • Dibuat oleh {{ detail.adjustment.created_by }}</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button type="button" class="btn btn-pill" onclick="window.print()">Cetak Berita Acara (A4)</button>
+    <a href="/stock?tab=ledger&q={{ detail.adjustment.adjustment_no }}" class="btn btn-secondary btn-pill">Lihat di Kartu Stok</a>
+    <a href="/stock/adjustments" class="btn btn-secondary btn-pill">← Riwayat Adjustment</a>
+  </div>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash no-print">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;padding-bottom:14px;border-bottom:2px solid #0f172a;margin-bottom:16px;">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <img src="/logo.svg" alt="Logo" style="height:44px;width:auto;">
+      <div>
+        <div style="font-size:17px;font-weight:800;letter-spacing:.01em;">{{ company.company_name }}</div>
+        <div style="font-size:12px;color:var(--text-secondary);">{{ company.address }}</div>
+      </div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:15px;font-weight:800;">BERITA ACARA PENYESUAIAN STOK</div>
+      <div class="mono" style="font-size:14px;font-weight:700;color:var(--primary);">{{ detail.adjustment.adjustment_no }}</div>
+      <div style="font-size:12px;color:var(--text-secondary);">Tanggal: <strong>{{ detail.adjustment.adjustment_date|date_id }}</strong></div>
+    </div>
+  </div>
+
+  <div class="grid {% if can_view_cost %}grid-4{% else %}grid-3{% endif %}" style="margin-bottom:16px;">
+    <div style="padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-subtle);">
+      <div class="muted" style="font-size:11.5px;">Jenis Penyesuaian</div>
+      <div style="font-weight:700;margin-top:3px;">{{ detail.adjustment.type_label() }}</div>
+    </div>
+    <div style="padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-subtle);">
+      <div class="muted" style="font-size:11.5px;">Alasan</div>
+      <div style="font-weight:700;margin-top:3px;">{{ detail.adjustment.reason }}</div>
+    </div>
+    <div style="padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-subtle);">
+      <div class="muted" style="font-size:11.5px;">Petugas / Dibuat Oleh</div>
+      <div style="font-weight:700;margin-top:3px;">{{ detail.adjustment.created_by }} ({{ detail.adjustment.total_items }} item)</div>
+    </div>
+    {% if can_view_cost %}
+    <div style="padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-subtle);">
+      <div class="muted" style="font-size:11.5px;">Total Dampak Nilai (HPP)</div>
+      <div style="font-weight:800;margin-top:3px;color:{% if detail.adjustment.total_value_impact >= 0 %}var(--ok){% else %}#dc2626{% endif %};">
+        {% if detail.adjustment.total_value_impact > 0 %}+{% endif %}{{ detail.adjustment.total_value_impact|idr }}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if !detail.adjustment.notes.is_empty() %}
+  <div style="margin-bottom:14px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface-subtle);font-size:12.5px;">
+    <strong>Catatan:</strong> {{ detail.adjustment.notes }}
+  </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:42px;">No</th>
+          <th>SKU</th>
+          <th>Nama Barang</th>
+          <th>Unit</th>
+          <th class="num">Stok Sebelum</th>
+          <th class="num">Perubahan (+/-)</th>
+          <th class="num">Stok Sesudah</th>
+          {% if can_view_cost %}
+          <th class="num">HPP / Unit</th>
+          <th class="num">Dampak Nilai</th>
+          {% endif %}
+          <th>Catatan</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in detail.items %}
+        <tr>
+          <td>{{ it.line_no }}</td>
+          <td class="mono"><strong>{{ it.product_sku }}</strong></td>
+          <td>
+            <a href="/stock?tab=ledger&product_id={{ it.product_id }}" style="font-weight:600;">{{ it.product_name_snapshot }}</a>
+          </td>
+          <td>{{ it.unit_snapshot }}</td>
+          <td class="num">{{ it.qty_before|qty_fmt }}</td>
+          <td class="num">
+            {% if it.qty_delta > 0.0 %}
+              <strong style="color:var(--ok);">+{{ it.qty_delta|qty_fmt }}</strong>
+            {% else if it.qty_delta < 0.0 %}
+              <strong style="color:#dc2626;">{{ it.qty_delta|qty_fmt }}</strong>
+            {% else %}
+              <span class="muted">0</span>
+            {% endif %}
+          </td>
+          <td class="num"><strong>{{ it.qty_after|qty_fmt }}</strong></td>
+          {% if can_view_cost %}
+          <td class="num">{{ it.unit_cost|idr }}</td>
+          <td class="num">
+            {% if it.value_impact > 0 %}
+              <span style="color:var(--ok);font-weight:600;">+{{ it.value_impact|idr }}</span>
+            {% else if it.value_impact < 0 %}
+              <span style="color:#dc2626;font-weight:600;">{{ it.value_impact|idr }}</span>
+            {% else %}
+              <span class="muted">Rp0</span>
+            {% endif %}
+          </td>
+          {% endif %}
+          <td style="font-size:12px;">{{ it.item_note }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px;margin-top:34px;padding-top:16px;text-align:center;font-size:12.5px;">
+    <div>
+      <div>Diperiksa &amp; Dicatat Oleh,</div>
+      <div style="height:56px;"></div>
+      <div style="font-weight:700;border-top:1px solid #0f172a;display:inline-block;padding-top:4px;min-width:170px;">{{ detail.adjustment.created_by }}</div>
+    </div>
+    <div>
+      <div>Disetujui Oleh,</div>
+      <div style="height:56px;"></div>
+      <div style="font-weight:700;border-top:1px solid #0f172a;display:inline-block;padding-top:4px;min-width:170px;">{{ company.signatory_name }}</div>
+      <div class="muted" style="font-size:11.5px;">{{ company.signatory_title }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

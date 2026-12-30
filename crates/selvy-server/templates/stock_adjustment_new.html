@@ -1,0 +1,367 @@
+{% extends "base.html" %}
+{% block title %}Buat Stock Adjustment / Stock Opname — {{ company.company_name }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <h1>Buat Stock Adjustment / Stock Opname</h1>
+    <div class="subtitle">Sesuaikan saldo stok gudang secara resmi dengan jejak audit permanen di Kartu Stok.</div>
+  </div>
+  <a href="/stock/adjustments" class="btn btn-secondary">← Kembali ke Riwayat Adjustment</a>
+</div>
+
+{% match flash %}
+  {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
+{% endmatch %}
+
+<form method="post" action="/stock/adjustments/new" id="stockAdjForm">
+  <div class="card">
+    <h2>Header Dokumen Penyesuaian</h2>
+    <div class="form-row">
+      <div>
+        <label>Tanggal Penyesuaian *</label>
+        <input type="date" name="adjustment_date" value="{{ today }}" required>
+      </div>
+      <div>
+        <label>Jenis Penyesuaian *</label>
+        <select name="adjustment_type" id="adjTypeSelect" class="no-search" onchange="updateModeUi()">
+          <option value="OPNAME" {% if preselect_type == "OPNAME" %}selected{% endif %}>Stock Opname — Input Stok Fisik Hasil Hitung</option>
+          <option value="OPENING" {% if preselect_type == "OPENING" %}selected{% endif %}>Stok Awal (Opening Balance +)</option>
+          <option value="INCREASE" {% if preselect_type == "INCREASE" %}selected{% endif %}>Penambahan Stok Manual (+)</option>
+          <option value="DECREASE" {% if preselect_type == "DECREASE" %}selected{% endif %}>Pengurangan Stok Manual (-)</option>
+          <option value="DAMAGED" {% if preselect_type == "DAMAGED" %}selected{% endif %}>Barang Rusak / Cacat (-)</option>
+          <option value="LOST" {% if preselect_type == "LOST" %}selected{% endif %}>Barang Hilang / Susut (-)</option>
+          <option value="RETURN" {% if preselect_type == "RETURN" %}selected{% endif %}>Retur Barang Masuk (+)</option>
+        </select>
+      </div>
+      <div>
+        <label>Alasan Singkat *</label>
+        <input type="text" name="reason" id="adjReasonInput" required placeholder="Contoh: Stock Opname Akhir Bulan / Barang Pecah di Gudang">
+      </div>
+    </div>
+    <div style="margin-top:8px;">
+      <label>Catatan Tambahan (Opsional)</label>
+      <input type="text" name="notes" placeholder="Nama petugas hitung gudang, lokasi rak, atau referensi berita acara">
+    </div>
+
+    <div id="modeBanner" style="margin-top:12px;padding:11px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#075985;font-size:12.5px;line-height:1.55;">
+      <strong>Mode Stock Opname (Hitung Fisik):</strong> Masukkan <strong>jumlah stok fisik aktual</strong> yang Anda hitung di gudang. Sistem otomatis menghitung selisih (<code>Fisik − Sistem</code>) dan mencatat penyesuaiannya ke Kartu Stok.
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <h2 style="margin:0;">Daftar Barang yang Disesuaikan</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="loadLowStockRows()">+ Muat Barang Stok Menipis/Habis</button>
+        <button type="button" class="btn btn-sm" onclick="addAdjRow()">+ Tambah Baris Barang</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table id="adjItemsTable">
+        <thead>
+          <tr>
+            <th style="min-width:250px;">Barang (Ketik Nama / SKU)</th>
+            <th class="num" style="width:110px;">Stok Sistem</th>
+            <th style="width:140px;" id="thInputQty">Stok Fisik Aktual</th>
+            <th class="num" style="width:110px;">Perubahan (+/-)</th>
+            <th class="num" style="width:110px;">Stok Akhir</th>
+            {% if can_view_cost %}
+            <th class="num" style="width:145px;">Estimasi Dampak (HPP)</th>
+            {% endif %}
+            <th style="min-width:150px;">Catatan Baris</th>
+            <th style="width:52px;"></th>
+          </tr>
+        </thead>
+        <tbody id="adjItemsBody"></tbody>
+      </table>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">
+      <div style="font-size:13px;color:var(--text-secondary);">
+        Total Item: <strong id="lblTotalItems">0</strong>
+        {% if can_view_cost %}
+        &nbsp;•&nbsp; Estimasi Total Dampak Nilai: <strong id="lblTotalImpact">Rp0</strong>
+        {% endif %}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/stock/adjustments" class="btn btn-secondary">Batal</a>
+        <button type="submit" class="btn" onclick="return prepareAdjSubmit()">Posting Stock Adjustment</button>
+      </div>
+    </div>
+    <input type="hidden" name="items_json" id="adjItemsJson">
+  </div>
+</form>
+
+<div id="adjItemDropdown" class="item-dropdown"></div>
+
+<script>
+const PRODUCTS = {{ products_json|safe }};
+const PRESELECT_PRODUCT_ID = "{{ preselect_product_id }}";
+const CAN_VIEW_COST = {% if can_view_cost %}true{% else %}false{% endif %};
+
+function fmtIdr(n) {
+  const abs = Math.abs(Math.round(n));
+  const prefix = n < 0 ? '-Rp' : (n > 0 ? '+Rp' : 'Rp');
+  return prefix + abs.toLocaleString('id-ID');
+}
+
+function fmtQty(q) {
+  const num = Number(q || 0);
+  if (Math.abs(num - Math.round(num)) < 0.0001) return String(Math.round(num));
+  return num.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function getModeMeta(type) {
+  switch (type) {
+    case 'OPNAME':
+      return {
+        col: 'Stok Fisik Aktual',
+        banner: '<strong>Mode Stock Opname (Hitung Fisik):</strong> Masukkan <strong>jumlah stok fisik aktual</strong> yang ada di gudang saat ini. Sistem otomatis menghitung selisih (<code>Fisik − Sistem</code>) lalu memperbarui stok dan Kartu Stok.',
+        bg: '#f0f9ff', bd: '#bae6fd', fg: '#075985',
+        defaultReason: 'Stock Opname Gudang'
+      };
+    case 'OPENING':
+      return {
+        col: 'Qty Stok Awal (+)',
+        banner: '<strong>Mode Stok Awal (Opening Balance):</strong> Masukkan jumlah stok awal barang yang ada di gudang (menambah saldo stok saat ini).',
+        bg: '#ecfdf5', bd: '#a7f3d0', fg: '#065f46',
+        defaultReason: 'Input Saldo Stok Awal'
+      };
+    case 'INCREASE':
+      return {
+        col: 'Qty Penambahan (+)',
+        banner: '<strong>Mode Penambahan Stok (+):</strong> Masukkan jumlah unit tambahan yang ingin <strong>ditambahkan</strong> ke saldo sistem saat ini.',
+        bg: '#ecfdf5', bd: '#a7f3d0', fg: '#065f46',
+        defaultReason: 'Penambahan Stok Gudang'
+      };
+    case 'RETURN':
+      return {
+        col: 'Qty Retur Masuk (+)',
+        banner: '<strong>Mode Retur Barang Masuk (+):</strong> Masukkan jumlah barang retur yang dikembalikan ke gudang dalam kondisi layak jual.',
+        bg: '#ecfdf5', bd: '#a7f3d0', fg: '#065f46',
+        defaultReason: 'Retur Barang Masuk ke Gudang'
+      };
+    case 'DAMAGED':
+      return {
+        col: 'Qty Rusak (-)',
+        banner: '<strong>Mode Barang Rusak / Cacat (-):</strong> Masukkan jumlah barang rusak/bocor/kedaluwarsa yang akan <strong>mengurangi</strong> saldo stok gudang.',
+        bg: '#fef2f2', bd: '#fecaca', fg: '#991b1b',
+        defaultReason: 'Penghapusan Barang Rusak / Cacat'
+      };
+    case 'LOST':
+      return {
+        col: 'Qty Hilang (-)',
+        banner: '<strong>Mode Barang Hilang / Susut (-):</strong> Masukkan jumlah barang yang hilang atau susut untuk <strong>mengurangi</strong> saldo stok gudang.',
+        bg: '#fef2f2', bd: '#fecaca', fg: '#991b1b',
+        defaultReason: 'Penyesuaian Barang Hilang / Susut'
+      };
+    default:
+      return {
+        col: 'Qty Pengurangan (-)',
+        banner: '<strong>Mode Pengurangan Stok (-):</strong> Masukkan jumlah unit yang akan <strong>mengurangi</strong> saldo sistem saat ini.',
+        bg: '#fffbeb', bd: '#fde68a', fg: '#92400e',
+        defaultReason: 'Pengurangan Stok Gudang'
+      };
+  }
+}
+
+function updateModeUi() {
+  const type = document.getElementById('adjTypeSelect').value;
+  const meta = getModeMeta(type);
+  document.getElementById('thInputQty').textContent = meta.col;
+  const banner = document.getElementById('modeBanner');
+  banner.innerHTML = meta.banner;
+  banner.style.background = meta.bg;
+  banner.style.borderColor = meta.bd;
+  banner.style.color = meta.fg;
+  const reasonInp = document.getElementById('adjReasonInput');
+  if (!reasonInp.dataset.touched) {
+    reasonInp.value = meta.defaultReason;
+  }
+  recalcAdjRows();
+}
+
+document.getElementById('adjReasonInput').addEventListener('input', function() {
+  this.dataset.touched = '1';
+});
+
+function addAdjRow(prefillProduct) {
+  const tb = document.getElementById('adjItemsBody');
+  const tr = document.createElement('tr');
+  const costTd = CAN_VIEW_COST ? `<td class="num"><span class="adj-impact muted">Rp0</span></td>` : '';
+  tr.innerHTML = `
+    <td>
+      <div class="item-combo">
+        <input type="hidden" class="adj-pid" value="">
+        <input type="text" class="adj-name" placeholder="Ketik nama barang atau SKU..." autocomplete="off" oninput="filterAdjDrop(this)" onfocus="filterAdjDrop(this)">
+      </div>
+    </td>
+    <td class="num"><span class="adj-sys muted">0</span></td>
+    <td><input type="number" step="0.01" min="0" class="adj-input" value="0" oninput="recalcAdjRows()"></td>
+    <td class="num"><strong class="adj-delta muted">0</strong></td>
+    <td class="num"><strong class="adj-after">0</strong></td>
+    ${costTd}
+    <td><input type="text" class="adj-note" placeholder="Opsional (mis. Rak B2)"></td>
+    <td><button type="button" class="btn btn-danger btn-sm" onclick="this.closest('tr').remove();recalcAdjRows();">×</button></td>
+  `;
+  tb.appendChild(tr);
+  if (prefillProduct) {
+    applyProductToRow(tr, prefillProduct);
+  }
+  recalcAdjRows();
+}
+
+function applyProductToRow(tr, p) {
+  tr.querySelector('.adj-pid').value = p.id;
+  tr.querySelector('.adj-name').value = p.name + ' (' + p.sku + ')';
+  tr.dataset.stockQty = String(p.stock_qty || 0);
+  tr.dataset.unitCode = p.unit_code || 'PCS';
+  tr.dataset.buyPrice = String(p.buy_price || 0);
+  const type = document.getElementById('adjTypeSelect').value;
+  if (type === 'OPNAME') {
+    tr.querySelector('.adj-input').value = fmtQty(p.stock_qty || 0);
+  } else if (Number(tr.querySelector('.adj-input').value) === 0) {
+    tr.querySelector('.adj-input').value = '1';
+  }
+  recalcAdjRows();
+}
+
+let activeAdjInput = null;
+function filterAdjDrop(inp) {
+  activeAdjInput = inp;
+  const q = inp.value.trim().toLowerCase();
+  const dd = document.getElementById('adjItemDropdown');
+  const rect = inp.getBoundingClientRect();
+  dd.style.left = rect.left + 'px';
+  dd.style.top = (rect.bottom + 4) + 'px';
+  dd.style.width = Math.max(rect.width, 330) + 'px';
+  const matches = PRODUCTS.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)).slice(0, 35);
+  if (!matches.length) {
+    dd.innerHTML = `<div class="item-opt"><div class="item-opt-main"><strong>Barang tidak ditemukan</strong><span>Pastikan barang sudah terdaftar di Master Barang</span></div></div>`;
+  } else {
+    dd.innerHTML = matches.map(p => `
+      <div class="item-opt" onmousedown="pickAdjProduct('${p.id.replace(/'/g,"\\'")}')">
+        <div class="item-opt-main"><strong>${p.name}</strong><span>${p.sku} • ${p.unit_code}</span></div>
+        <div class="item-opt-price">Stok: ${fmtQty(p.stock_qty)}</div>
+      </div>
+    `).join('');
+  }
+  dd.classList.add('open');
+}
+
+function pickAdjProduct(pid) {
+  if (!activeAdjInput) return;
+  const p = PRODUCTS.find(x => x.id === pid);
+  if (!p) return;
+  const tr = activeAdjInput.closest('tr');
+  applyProductToRow(tr, p);
+  document.getElementById('adjItemDropdown').classList.remove('open');
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.item-combo') && !e.target.closest('#adjItemDropdown')) {
+    document.getElementById('adjItemDropdown').classList.remove('open');
+  }
+});
+
+function loadLowStockRows() {
+  const existing = new Set(Array.from(document.querySelectorAll('.adj-pid')).map(el => el.value).filter(Boolean));
+  const targets = PRODUCTS.filter(p => p.track_stock && (p.stock_qty <= 0 || (p.min_stock_qty > 0 && p.stock_qty <= p.min_stock_qty)) && !existing.has(p.id)).slice(0, 25);
+  if (!targets.length) {
+    alert('Tidak ada barang berstatus Stok Menipis/Habis lainnya yang belum masuk ke tabel.');
+    return;
+  }
+  // Remove empty initial placeholder row if present
+  const rows = Array.from(document.querySelectorAll('#adjItemsBody tr'));
+  if (rows.length === 1 && !rows[0].querySelector('.adj-pid').value) {
+    rows[0].remove();
+  }
+  targets.forEach(p => addAdjRow(p));
+}
+
+function recalcAdjRows() {
+  const type = document.getElementById('adjTypeSelect').value;
+  let validCount = 0;
+  let totalImpact = 0;
+
+  document.querySelectorAll('#adjItemsBody tr').forEach(tr => {
+    const pid = tr.querySelector('.adj-pid').value;
+    const sys = parseFloat(tr.dataset.stockQty || '0') || 0;
+    const unit = tr.dataset.unitCode || '';
+    const buyPrice = parseFloat(tr.dataset.buyPrice || '0') || 0;
+    const inpVal = parseFloat(tr.querySelector('.adj-input').value) || 0;
+
+    let delta = 0;
+    if (type === 'OPNAME') {
+      delta = inpVal - sys;
+    } else if (type === 'DECREASE' || type === 'DAMAGED' || type === 'LOST') {
+      delta = -Math.abs(inpVal);
+    } else {
+      delta = Math.abs(inpVal);
+    }
+    const after = sys + delta;
+    const impact = Math.round(delta * buyPrice);
+
+    tr.querySelector('.adj-sys').textContent = pid ? (fmtQty(sys) + ' ' + unit) : '—';
+    const dEl = tr.querySelector('.adj-delta');
+    dEl.textContent = (delta > 0 ? '+' : '') + fmtQty(delta);
+    dEl.style.color = delta > 0 ? 'var(--ok)' : (delta < 0 ? '#dc2626' : 'var(--muted)');
+
+    tr.querySelector('.adj-after').textContent = pid ? (fmtQty(after) + ' ' + unit) : '—';
+    if (CAN_VIEW_COST) {
+      const impEl = tr.querySelector('.adj-impact');
+      if (impEl) {
+        impEl.textContent = fmtIdr(impact);
+        impEl.style.color = impact > 0 ? 'var(--ok)' : (impact < 0 ? '#dc2626' : 'var(--muted)');
+      }
+    }
+    if (pid) {
+      validCount++;
+      totalImpact += impact;
+    }
+  });
+
+  document.getElementById('lblTotalItems').textContent = String(validCount);
+  if (CAN_VIEW_COST) {
+    const lbl = document.getElementById('lblTotalImpact');
+    if (lbl) {
+      lbl.textContent = fmtIdr(totalImpact);
+      lbl.style.color = totalImpact > 0 ? 'var(--ok)' : (totalImpact < 0 ? '#dc2626' : 'var(--text)');
+    }
+  }
+}
+
+function prepareAdjSubmit() {
+  const items = [];
+  const type = document.getElementById('adjTypeSelect').value;
+  document.querySelectorAll('#adjItemsBody tr').forEach(tr => {
+    const pid = tr.querySelector('.adj-pid').value.trim();
+    if (!pid) return;
+    const val = parseFloat(tr.querySelector('.adj-input').value);
+    if (isNaN(val) || val < 0) return;
+    if (type !== 'OPNAME' && val <= 0) return;
+    items.push({
+      product_id: pid,
+      input_qty: val,
+      item_note: tr.querySelector('.adj-note').value.trim()
+    });
+  });
+  if (!items.length) {
+    alert('Pilih minimal 1 barang dari Master Barang dan isi jumlah penyesuaian yang valid.');
+    return false;
+  }
+  document.getElementById('adjItemsJson').value = JSON.stringify(items);
+  return true;
+}
+
+updateModeUi();
+if (PRESELECT_PRODUCT_ID) {
+  const pre = PRODUCTS.find(p => p.id === PRESELECT_PRODUCT_ID);
+  if (pre) addAdjRow(pre);
+  else addAdjRow();
+} else {
+  addAdjRow();
+}
+</script>
+{% endblock %}

@@ -138,6 +138,18 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::products_page).post(handlers::product_save),
         )
         .route("/products/{id}/delete", post(handlers::product_delete))
+        // Manajemen Stok, Kartu Stok & Stock Adjustment / Opname
+        .route("/stock", get(handlers::stock_page))
+        .route("/stock/settings", post(handlers::stock_update_settings))
+        .route("/stock/adjustments", get(handlers::stock_adjustments_page))
+        .route(
+            "/stock/adjustments/new",
+            get(handlers::stock_adjustment_new_page).post(handlers::stock_adjustment_create),
+        )
+        .route(
+            "/stock/adjustments/{id}",
+            get(handlers::stock_adjustment_detail_page),
+        )
         // Pembelian Barang, Perbandingan Harga Toko & Supplier
         .route("/purchases", get(handlers::purchases_page))
         .route(

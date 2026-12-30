@@ -335,10 +335,28 @@ pub async fn deduplicate_existing_products(pool: &SqlitePool) -> anyhow::Result<
                 }
             }
 
+            let _ = sqlx::query(
+                "UPDATE stock_ledger_entries SET product_id = ?, product_name_snapshot = ? WHERE product_id = ?",
+            )
+            .bind(&survivor.id)
+            .bind(&clean_name)
+            .bind(&dup.id)
+            .execute(pool)
+            .await;
+            let _ = sqlx::query(
+                "UPDATE stock_adjustment_items SET product_id = ?, product_name_snapshot = ? WHERE product_id = ?",
+            )
+            .bind(&survivor.id)
+            .bind(&clean_name)
+            .bind(&dup.id)
+            .execute(pool)
+            .await;
+
             sqlx::query("DELETE FROM products WHERE id = ?")
                 .bind(&dup.id)
                 .execute(pool)
                 .await?;
+            let _ = crate::repo_stock::StockRepo::reconcile_product_stock(pool, &survivor.id).await;
             merged_count += 1;
         }
     }

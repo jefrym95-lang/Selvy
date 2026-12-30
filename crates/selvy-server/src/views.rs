@@ -6,7 +6,8 @@ use axum::{
 use selvy_domain::{
     AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
     Expense, Order, OrderDetail, PermissionMeta, Product, ProductPriceComparison, PublicRfqView,
-    Purchase, PurchaseDetail, RoleDefinition, SmartBusinessOverview, Supplier, SupplierInquiry,
+    Purchase, PurchaseDetail, RoleDefinition, SmartBusinessOverview, StockAdjustment,
+    StockAdjustmentDetail, StockLedgerEntry, StockOverviewSummary, Supplier, SupplierInquiry,
     SupplierInquiryDetail, SupplierMatrixRow, SupplierPriceQuote, SyncLog, Unit, User,
     format_bps_percent, format_idr,
 };
@@ -642,4 +643,61 @@ pub struct PublicRfqTemplate {
     pub rfq: PublicRfqView,
     pub submitted: bool,
     pub error_msg: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "stock.html")]
+pub struct StockOverviewTemplate {
+    pub active_nav: &'static str,
+    pub active_tab: String, // overview | ledger
+    pub status_filter: String,
+    pub search_query: String,
+    pub product_filter: String,
+    pub voucher_filter: String,
+    pub user: User,
+    pub company: CompanySettings,
+    pub summary: StockOverviewSummary,
+    pub products: Vec<Product>,
+    pub all_products: Vec<Product>,
+    pub ledger: Vec<StockLedgerEntry>,
+    pub can_view_cost: bool,
+    pub can_adjust: bool,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "stock_adjustments.html")]
+pub struct StockAdjustmentsTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub adjustments: Vec<StockAdjustment>,
+    pub can_view_cost: bool,
+    pub can_adjust: bool,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "stock_adjustment_new.html")]
+pub struct StockAdjustmentNewTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub products_json: String,
+    pub preselect_product_id: String,
+    pub preselect_type: String,
+    pub today: String,
+    pub can_view_cost: bool,
+    pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "stock_adjustment_detail.html")]
+pub struct StockAdjustmentDetailTemplate {
+    pub active_nav: &'static str,
+    pub user: User,
+    pub company: CompanySettings,
+    pub detail: StockAdjustmentDetail,
+    pub can_view_cost: bool,
+    pub flash: Option<String>,
 }

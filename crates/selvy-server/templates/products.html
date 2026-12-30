@@ -10,6 +10,9 @@
     {% if user.can_manage_products() %}
     <button type="button" class="btn btn-pill" onclick="openNewProdModal()">+ Tambah Barang</button>
     {% endif %}
+    {% if user.can_manage_products() || user.can_manage_delivery() %}
+    <a href="/stock/adjustments/new?adj_type=OPNAME" class="btn btn-secondary btn-pill">Stock Opname / Adjustment</a>
+    {% endif %}
     <button type="button" class="btn btn-secondary btn-pill" onclick="dtExportExcel('prodTable', 'master-barang')">Download Excel</button>
   </div>
 </div>
@@ -51,6 +54,8 @@
 <div class="card">
   <div class="tabs" style="margin-bottom:12px;">
     <a class="tab active" href="/products">Semua Barang ({{ total_products }})</a>
+    <a class="tab" href="/stock">Manajemen Stok &amp; Kartu Stok</a>
+    <a class="tab" href="/stock/adjustments">Stock Adjustment / Opname</a>
     <a class="tab" href="/reports?mode=stock">Laporan Stok &amp; Nilai Katalog</a>
   </div>
 
@@ -72,6 +77,7 @@
           <th>SKU</th>
           <th>Nama Barang</th>
           <th>Unit</th>
+          <th class="num">Stok</th>
           <th class="num">Harga Jual</th>
           {% if can_view_profit %}
           <th class="num">Harga Beli (HPP)</th>
@@ -94,7 +100,13 @@
                   data-unit="{{ p.unit_code }}"
                   data-sell="{{ p.sell_price }}"
                   data-buy="{% if can_view_profit %}{{ p.buy_price }}{% else %}0{% endif %}"
+                  data-min="{{ p.min_stock_qty }}"
+                  data-track="{% if p.track_stock %}1{% else %}0{% endif %}"
                   onclick="editProduct(this)">Edit Barang</button>
+                <a href="/stock?tab=ledger&product_id={{ p.id }}">Kartu Stok (Mutasi)</a>
+                {% if user.can_manage_products() || user.can_manage_delivery() %}
+                <a href="/stock/adjustments/new?product_id={{ p.id }}&adj_type=OPNAME">Adjust / Opname Stok</a>
+                {% endif %}
                 {% if user.can_manage_pricing() %}<a href="/customers#pricing">Atur Harga Khusus Customer</a>{% endif %}
                 {% if user.can_approve_quotation() || user.can_manage_settings() %}
                 <form method="post" action="/products/{{ p.id }}/delete" onsubmit="return confirm('Hapus barang {{ p.name }} dari daftar aktif?');">
@@ -107,6 +119,23 @@
           <td><strong>{{ p.sku }}</strong></td>
           <td>{{ p.name }}</td>
           <td><span class="badge b-draft">{{ p.unit_code }}</span></td>
+          <td class="num" style="white-space:nowrap;">
+            {% if !p.track_stock %}
+              <span class="badge b-draft">Jasa</span>
+            {% else %}
+              <a href="/stock?tab=ledger&product_id={{ p.id }}" title="Lihat Kartu Stok" style="text-decoration:none;">
+                {% if p.stock_status_code() == "OUT" %}
+                  <strong style="color:#dc2626;">{{ p.stock_qty|qty_fmt }}</strong>
+                  <span class="badge b-cancel" style="margin-left:4px;">Habis</span>
+                {% else if p.stock_status_code() == "LOW" %}
+                  <strong style="color:#d97706;">{{ p.stock_qty|qty_fmt }}</strong>
+                  <span class="badge b-wait" style="margin-left:4px;">Menipis</span>
+                {% else %}
+                  <strong style="color:var(--ok);">{{ p.stock_qty|qty_fmt }}</strong>
+                {% endif %}
+              </a>
+            {% endif %}
+          </td>
           <td class="num"><strong>{{ p.sell_price|idr }}</strong></td>
           {% if can_view_profit %}
           <td class="num">{{ p.buy_price|idr }}</td>
@@ -157,6 +186,23 @@
         <input type="hidden" name="buy_price" id="prodBuyPrice" value="0">
         {% endif %}
       </div>
+      <div class="form-row">
+        <div>
+          <label>Pelacakan Stok</label>
+          <select name="track_stock" id="prodTrackStock" class="no-search">
+            <option value="1">Lacak Stok (Barang Fisik)</option>
+            <option value="0">Non-Stok (Jasa / Ongkir)</option>
+          </select>
+        </div>
+        <div>
+          <label>Batas Stok Minimum (Alert)</label>
+          <input type="number" step="0.01" min="0" name="min_stock_qty" id="prodMinStock" value="0">
+        </div>
+        <div id="prodInitStockWrap">
+          <label>Stok Awal (Barang Baru)</label>
+          <input type="number" step="0.01" min="0" name="initial_stock" id="prodInitialStock" value="0">
+        </div>
+      </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-secondary" onclick="closeProdModal()">Batal</button>
         <button type="submit" class="btn" id="prodSubmitBtn">Simpan Barang</button>
@@ -169,6 +215,10 @@
 function openNewProdModal() {
   document.getElementById('prodForm').reset();
   document.getElementById('prodId').value = '';
+  document.getElementById('prodTrackStock').value = '1';
+  document.getElementById('prodMinStock').value = '0';
+  document.getElementById('prodInitialStock').value = '0';
+  document.getElementById('prodInitStockWrap').style.display = '';
   document.getElementById('prodModalTitle').textContent = 'Tambah Barang / Jasa Baru';
   document.getElementById('prodSubmitBtn').textContent = 'Simpan Barang';
   document.getElementById('prodModal').classList.add('open');
@@ -180,6 +230,10 @@ function editProduct(btn) {
   document.getElementById('prodUnit').value = btn.dataset.unit || 'PCS';
   setRibuanInput(document.getElementById('prodSellPrice'), btn.dataset.sell || '0');
   setRibuanInput(document.getElementById('prodBuyPrice'), btn.dataset.buy || '0');
+  document.getElementById('prodMinStock').value = btn.dataset.min || '0';
+  document.getElementById('prodTrackStock').value = btn.dataset.track === '0' ? '0' : '1';
+  document.getElementById('prodInitialStock').value = '0';
+  document.getElementById('prodInitStockWrap').style.display = 'none';
   document.getElementById('prodModalTitle').textContent = 'Edit Barang: ' + (btn.dataset.name || '');
   document.getElementById('prodSubmitBtn').textContent = 'Update Barang';
   document.getElementById('prodModal').classList.add('open');

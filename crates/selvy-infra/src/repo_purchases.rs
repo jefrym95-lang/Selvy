@@ -516,6 +516,31 @@ impl PurchaseRepo {
         }
 
         tx.commit().await?;
+
+        if input.mark_received {
+            let entry_date = date.format("%Y-%m-%d").to_string();
+            for (_line_no, it, _lt) in &line_rows {
+                if let Some(pid) = it.product_id.as_deref() {
+                    let _ = crate::repo_stock::StockRepo::record_movement(
+                        pool,
+                        crate::repo_stock::StockMovementInput {
+                            entry_date: entry_date.clone(),
+                            product_id: pid.to_string(),
+                            voucher_type: "PURCHASE_IN".to_string(),
+                            voucher_id: purchase_id.clone(),
+                            voucher_no: purchase_no.clone(),
+                            qty_delta: it.qty,
+                            unit_cost_override: Some(it.unit_cost),
+                            reason: format!("Pembelian diterima dari {supplier_name}"),
+                            notes: it.item_note.clone(),
+                            actor_name: actor_name.to_string(),
+                        },
+                    )
+                    .await;
+                }
+            }
+        }
+
         Self::get_detail(pool, &purchase_id)
             .await?
             .context("Pembelian tidak ditemukan setelah disimpan")
@@ -530,6 +555,9 @@ impl PurchaseRepo {
                 "Pembelian yang sudah dibatalkan tidak bisa diterima"
             ));
         }
+        if detail.purchase.status == "RECEIVED" {
+            return Ok(());
+        }
         let now = Utc::now().to_rfc3339();
         let mut tx = pool.begin().await?;
         sqlx::query("UPDATE purchases SET status = 'RECEIVED', updated_at = ? WHERE id = ?")
@@ -538,7 +566,7 @@ impl PurchaseRepo {
             .execute(&mut *tx)
             .await?;
 
-        for it in detail.items {
+        for it in &detail.items {
             if it.unit_cost > 0
                 && let Some(pid) = it.product_id.as_deref()
             {
@@ -551,6 +579,27 @@ impl PurchaseRepo {
             }
         }
         tx.commit().await?;
+
+        for it in &detail.items {
+            if let Some(pid) = it.product_id.as_deref() {
+                let _ = crate::repo_stock::StockRepo::record_movement(
+                    pool,
+                    crate::repo_stock::StockMovementInput {
+                        entry_date: detail.purchase.purchase_date.clone(),
+                        product_id: pid.to_string(),
+                        voucher_type: "PURCHASE_IN".to_string(),
+                        voucher_id: detail.purchase.id.clone(),
+                        voucher_no: detail.purchase.purchase_no.clone(),
+                        qty_delta: it.qty,
+                        unit_cost_override: Some(it.unit_cost),
+                        reason: format!("Barang diterima dari {}", detail.purchase.supplier_name),
+                        notes: it.item_note.clone(),
+                        actor_name: "Sistem Pembelian".to_string(),
+                    },
+                )
+                .await;
+            }
+        }
         Ok(())
     }
 
@@ -616,17 +665,48 @@ impl PurchaseRepo {
         let detail = Self::get_detail(pool, id)
             .await?
             .context("Pembelian tidak ditemukan")?;
+        if detail.purchase.status == "CANCELLED" {
+            return Ok(());
+        }
         if detail.purchase.paid_amount > 0 {
             return Err(anyhow!(
                 "Pembelian yang sudah memiliki pembayaran tidak dapat dibatalkan"
             ));
         }
+        let was_received = detail.purchase.status == "RECEIVED";
         let now = Utc::now().to_rfc3339();
         sqlx::query("UPDATE purchases SET status = 'CANCELLED', updated_at = ? WHERE id = ?")
             .bind(&now)
             .bind(id)
             .execute(pool)
             .await?;
+
+        if was_received {
+            let today = Utc::now().format("%Y-%m-%d").to_string();
+            for it in &detail.items {
+                if let Some(pid) = it.product_id.as_deref() {
+                    let _ = crate::repo_stock::StockRepo::record_movement(
+                        pool,
+                        crate::repo_stock::StockMovementInput {
+                            entry_date: today.clone(),
+                            product_id: pid.to_string(),
+                            voucher_type: "PURCHASE_CANCEL".to_string(),
+                            voucher_id: detail.purchase.id.clone(),
+                            voucher_no: detail.purchase.purchase_no.clone(),
+                            qty_delta: -it.qty,
+                            unit_cost_override: Some(it.unit_cost),
+                            reason: format!(
+                                "Pembatalan pembelian dari {}",
+                                detail.purchase.supplier_name
+                            ),
+                            notes: it.item_note.clone(),
+                            actor_name: "Sistem Pembelian".to_string(),
+                        },
+                    )
+                    .await;
+                }
+            }
+        }
         Ok(())
     }
 }

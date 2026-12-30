@@ -831,15 +831,19 @@
         </div>
       </div>
 
-      <div class="nav-group {% if active_nav == "products" %}active open{% endif %}">
+      <div class="nav-group {% if active_nav == "products" || active_nav == "stock" || active_nav == "stock_adjustments" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-          <span class="nav-label">Produk</span>
+          <span class="nav-label">Produk &amp; Stok</span>
           <span class="nav-arrow">›</span>
         </button>
         <div class="nav-sub">
           <a href="/products" class="{% if active_nav == "products" %}sub-active{% endif %}">Daftar Barang &amp; Jasa</a>
           {% if user.can_manage_products() %}<a href="/products?action=new">Tambah Barang Baru</a>{% endif %}
+          {% if user.can_manage_products() || user.can_manage_delivery() || user.can_view_reports() || user.can_view_cost_and_profit() %}
+          <a href="/stock" class="{% if active_nav == "stock" %}sub-active{% endif %}">Manajemen Stok &amp; Kartu Stok</a>
+          <a href="/stock/adjustments" class="{% if active_nav == "stock_adjustments" %}sub-active{% endif %}">Stock Adjustment &amp; Opname</a>
+          {% endif %}
           {% if user.can_manage_settings() %}<a href="/settings?tab=units">Satuan / Unit</a>{% endif %}
           {% if user.can_manage_settings() %}<a href="/settings?tab=backup#dedup">Gabung Item Duplikat</a>{% endif %}
         </div>
@@ -1817,6 +1821,41 @@ function copyWaComposer() {
           selector: 'a[href="/purchases/new"]',
           tag: 'Input Pembelian',
           text: 'Setelah menemukan toko termurah, klik tombol Beli untuk langsung masuk ke form Input Pembelian Baru dengan supplier, barang, qty, dan harga diskon terisi otomatis.'
+        }
+      ]
+    },
+    stok: {
+      title: 'Bab 4B • Manajemen Stok, Kartu Stok & Stock Adjustment',
+      steps: [
+        {
+          path: '/stock',
+          selector: '#stockKpiGrid',
+          tag: 'Ringkasan Stok Gudang',
+          text: 'Selamat datang di Manajemen Stok. Di bagian atas ini Anda bisa langsung memantau jumlah SKU yang dilacak, total kuantitas di gudang, barang yang stoknya menipis, hingga barang yang stoknya habis.'
+        },
+        {
+          path: '/stock',
+          selector: '#stockMainTabs',
+          tag: 'Tab Stok & Kartu Stok',
+          text: 'Gunakan tab ini untuk berpindah antara Stok Gudang Real-Time, Kartu Stok Buku Mutasi permanen, dan daftar dokumen Stock Adjustment atau Stock Opname.'
+        },
+        {
+          path: '/stock?tab=ledger',
+          selector: '#stockLedgerTable',
+          tag: 'Kartu Stok Permanen',
+          text: 'Ini adalah Kartu Stok atau buku mutasi permanen. Setiap pembelian diterima menambah stok otomatis, setiap Surat Jalan mengurangi stok otomatis, dan setiap revisi atau penghapusan Surat Jalan tercatat balik secara rapi untuk jejak audit.'
+        },
+        {
+          path: '/stock/adjustments/new?adj_type=OPNAME',
+          selector: '#adjTypeSelect',
+          tag: 'Pilih Mode Opname / Adjustment',
+          text: 'Di formulir Stock Adjustment ini, pilih mode Stock Opname bila Anda ingin mengetik jumlah stok fisik hasil hitung gudang, atau pilih mode Stok Awal, Penambahan, Barang Rusak, Barang Hilang, maupun Retur Masuk.'
+        },
+        {
+          path: '/stock/adjustments/new?adj_type=OPNAME',
+          selector: '#adjItemsTable',
+          tag: 'Input & Hitung Selisih Otomatis',
+          text: 'Ketik nama barang untuk memilih produk. Sistem langsung menampilkan stok sistem saat ini, menghitung perubahan plus atau minus secara otomatis, lalu klik Posting Stock Adjustment untuk memperbarui stok dan mencetak berita acara A4.'
         }
       ]
     },

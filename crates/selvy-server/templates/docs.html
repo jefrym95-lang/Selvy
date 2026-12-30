@@ -75,6 +75,7 @@
     <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Daftar Isi Cepat — Role: {{ user.role_name }}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       {% if user.can_manage_orders() %}<a href="/orders/new" class="btn btn-sm btn-pill">+ Buat Penawaran</a>{% endif %}
+      {% if user.can_manage_products() || user.can_manage_delivery() %}<a href="/stock" class="btn btn-secondary btn-sm btn-pill">📦 Manajemen Stok</a>{% endif %}
       {% if user.can_manage_products() %}<a href="/purchases/compare" class="btn btn-secondary btn-sm btn-pill">⚖ Bandingkan Harga Toko</a>{% endif %}
     </div>
   </div>
@@ -84,6 +85,7 @@
     {% if user.can_manage_orders() || user.can_access_settings_panel() %}<a href="#bab-penjualan">2. Penawaran, WA &amp; Revisi</a>{% endif %}
     {% if user.can_manage_orders() || user.can_approve_po() || user.can_manage_delivery() || user.can_access_settings_panel() %}<a href="#bab-po-do">3. PO Otomatis, Surat Jalan &amp; Nomor 6 Digit</a>{% endif %}
     {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.can_access_settings_panel() %}<a href="#bab-pembelian">4. Pembelian &amp; Perbandingan Harga Toko</a>{% endif %}
+    {% if user.can_manage_products() || user.can_manage_delivery() || user.can_view_reports() || user.can_access_settings_panel() %}<a href="#bab-stok">4B. Manajemen Stok, Kartu Stok &amp; Stock Adjustment</a>{% endif %}
     {% if user.can_manage_customers() || user.can_manage_products() || user.can_manage_pricing() || user.can_access_settings_panel() %}<a href="#bab-kontak">5. Kontak, Profil Personal &amp; Harga Khusus</a>{% endif %}
     {% if user.can_manage_orders() || user.can_view_reports() || user.can_access_settings_panel() %}<a href="#bab-ai">6. Smart Bisnis AI &amp; CRM</a>{% endif %}
     {% if user.can_view_reports() || user.can_access_settings_panel() %}<a href="#bab-laporan">7. Laporan, Buku Besar &amp; Cetak A4</a>{% endif %}
@@ -310,6 +312,136 @@
         <p>Kirim permintaan harga ke beberapa atau seluruh supplier sekaligus melalui <strong>link publik unik masing-masing supplier</strong> via WhatsApp. Supplier langsung mengisi harga normal &amp; diskon qty secara online — jawabannya otomatis tersimpan ke database &amp; daftar perbandingan harga, sementara matriks perbandingan antar toko <strong>terkunci ketat hanya untuk tim internal</strong>.</p>
       </div>
     </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- BAB 4B: MANAJEMEN STOK, KARTU STOK & STOCK ADJUSTMENT -->
+{% if user.can_manage_products() || user.can_manage_delivery() || user.can_view_reports() || user.can_access_settings_panel() %}
+<div class="card doc-section" id="bab-stok" style="border-left:4px solid var(--ok);">
+  <div class="doc-head-row">
+    <div>
+      <span class="doc-section-badge">Bab 4B • Gudang &amp; Inventori</span>
+      <h2 style="margin:0 0 4px;">Manajemen Stok, Kartu Stok (Immutable Ledger) &amp; Stock Adjustment / Opname</h2>
+    </div>
+    {% if user.can_manage_products() || user.can_manage_delivery() || user.can_view_reports() %}
+    <button type="button" class="btn-live-tour" onclick="LiveTour.start('stok')">🖱▶ Demo Live (Mouse + Suara)</button>
+    {% endif %}
+  </div>
+  <p class="muted" style="margin:0 0 12px;">
+    Sistem inventori <strong>{{ company.company_name }}</strong> menggunakan standar <strong>Buku Mutasi Stok Permanen (Immutable Stock Ledger)</strong> sehingga setiap keluar-masuk barang tercatat otomatis dengan jejak audit lengkap, tidak bisa diubah diam-diam, dan selalu cocok dengan saldo fisik gudang.
+  </p>
+
+  <div class="grid grid-3" style="margin-bottom:14px;">
+    <div class="doc-feature-box">
+      <h3>1. Mutasi Stok Otomatis Real-Time</h3>
+      <p>
+        • <strong>Pembelian Diterima (<code>PURCHASE_IN</code>):</strong> Stok otomatis <strong>bertambah (+)</strong> sesuai qty yang diterima.<br>
+        • <strong>Batal Pembelian (<code>PURCHASE_CANCEL</code>):</strong> Jika pembelian yang sudah diterima dibatalkan, stok otomatis <strong>dikembalikan (-)</strong>.<br>
+        • <strong>Surat Jalan / DO (<code>DELIVERY_OUT</code>):</strong> Saat Surat Jalan diterbitkan (utama maupun parsial), stok otomatis <strong>berkurang (-)</strong>.<br>
+        • <strong>Edit / Hapus Surat Jalan (<code>DELIVERY_REVERSAL</code>):</strong> Selisih qty saat edit atau penghapusan Surat Jalan otomatis <strong>dikoreksi balik</strong> ke Kartu Stok.
+      </p>
+    </div>
+    <div class="doc-feature-box">
+      <h3>2. Stok Awal, Batas Minimum &amp; Barang Jasa</h3>
+      <p>
+        • Saat menambah produk baru di <a href="/products">Master Barang</a>, Anda bisa langsung mengisi <strong>Stok Awal</strong> (tercatat sebagai <code>OPENING</code>) dan <strong>Batas Stok Minimum</strong>.<br>
+        • Jika stok tersedia ≤ batas minimum, status otomatis menjadi <span class="badge b-wait">Stok Menipis</span>; jika ≤ 0 menjadi <span class="badge b-cancel">Stok Habis</span>.<br>
+        • Untuk item non-fisik (misal: <em>Ongkos Kirim / Jasa Pasang</em>), ubah mode ke <strong>Non-Stok (Jasa)</strong> agar tidak muncul sebagai stok kosong.
+      </p>
+    </div>
+    <div class="doc-feature-box">
+      <h3>3. Kartu Stok &amp; Anti-Fraud</h3>
+      <p>
+        • Buka <a href="/stock?tab=ledger">Kartu Stok / Buku Mutasi</a> lalu pilih barang tertentu untuk melihat riwayat lengkap: Tanggal, Jenis Mutasi, No. Dokumen (bisa diklik), Masuk/Keluar, Saldo Akhir, Alasan, dan Nama User.<br>
+        • <strong>Keamanan Anti-Fraud:</strong> Staff Admin &amp; Gudang hanya melihat <em>Qty Stok &amp; Mutasi</em>, sedangkan kolom <strong>HPP/Unit, Nilai Persediaan, dan Dampak Nilai Rupiah</strong> hanya tampil untuk <strong>Owner / Superuser</strong>.
+      </p>
+    </div>
+  </div>
+
+  <h3 style="margin:14px 0 8px;">Panduan Langkah demi Langkah: Stock Opname vs Stock Adjustment</h3>
+  <div class="docs-grid" style="margin-bottom:14px;">
+    <div class="doc-step-card">
+      <div class="guide-num">1</div>
+      <div>
+        <strong>Buka Formulir Penyesuaian (<a href="/stock/adjustments/new?adj_type=OPNAME">Buat Stock Adjustment / Opname</a>)</strong>
+        <p>Dari sidebar pilih <strong>Produk &amp; Stok → Stock Adjustment &amp; Opname</strong>, lalu klik tombol <strong>+ Buat Stock Adjustment / Opname</strong>. Anda juga bisa klik langsung <em>Aksi ▾ → Adjust / Opname Stok</em> pada baris produk mana saja di Master Barang atau Manajemen Stok.</p>
+      </div>
+    </div>
+    <div class="doc-step-card">
+      <div class="guide-num">2</div>
+      <div>
+        <strong>Pilih Jenis Penyesuaian yang Tepat</strong>
+        <p>Tentukan tanggal, pilih <strong>Jenis Penyesuaian</strong> (lihat tabel kode di bawah), lalu isi <strong>Alasan Singkat</strong> (misal: <em>Stock Opname Akhir Bulan Desember</em> atau <em>2 Pail Bocor Saat Bongkar</em>) dan catatan petugas gudang.</p>
+      </div>
+    </div>
+    <div class="doc-step-card">
+      <div class="guide-num">3</div>
+      <div>
+        <strong>Pilih Barang &amp; Cek Simulasi Selisih Otomatis</strong>
+        <p>Ketik nama barang/SKU (atau klik <strong>+ Muat Barang Stok Menipis/Habis</strong> untuk mengisi cepat). Pada mode <strong>Stock Opname</strong>, cukup ketik <strong>Stok Fisik Aktual</strong> di gudang — sistem langsung menghitung <code>Selisih = Fisik − Sistem</code> secara otomatis.</p>
+      </div>
+    </div>
+    <div class="doc-step-card">
+      <div class="guide-num">4</div>
+      <div>
+        <strong>Posting &amp; Cetak Berita Acara A4 (<code class="mono">ADJ-2026-000001</code>)</strong>
+        <p>Klik <strong>Posting Stock Adjustment</strong>. Nomor dokumen resmi terbit otomatis (6 digit), saldo stok diperbarui real-time, setiap item masuk ke Kartu Stok permanen, notifikasi terkirim ke Pusat Notifikasi, dan <strong>Berita Acara Penyesuaian Stok A4</strong> siap dicetak untuk ditandatangani petugas &amp; pimpinan.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Jenis Penyesuaian</th>
+          <th>Cara Input Qty</th>
+          <th>Kapan Digunakan?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge b-po">Stock Opname (Fisik)</span></td>
+          <td>Isi <strong>Stok Fisik Aktual</strong> hasil hitung gudang</td>
+          <td>Saat cek stok berkala (mingguan/bulanan). Contoh: Sistem 10, Fisik 8 → sistem otomatis mencatat koreksi <code>-2</code> sehingga saldo menjadi <code>8</code>.</td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Stok Awal (Opening)</span></td>
+          <td>Isi <strong>Qty Masuk (+)</strong></td>
+          <td>Saat pertama kali memasukkan saldo stok gudang untuk barang-barang yang sudah ada sebelum pakai sistem.</td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Penambahan Stok (+)</span></td>
+          <td>Isi <strong>Qty Tambahan (+)</strong></td>
+          <td>Barang bonus supplier, temuan stok lebih di rak, atau koreksi tambah non-pembelian.</td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Retur Barang Masuk (+)</span></td>
+          <td>Isi <strong>Qty Retur (+)</strong></td>
+          <td>Customer mengembalikan barang dalam kondisi baik dan layak dijual kembali ke gudang.</td>
+        </tr>
+        <tr>
+          <td><span class="badge b-cancel">Barang Rusak / Cacat (-)</span></td>
+          <td>Isi <strong>Qty Rusak (-)</strong></td>
+          <td>Barang pecah, bocor, berkarat, atau kedaluwarsa yang tidak layak jual lagi.</td>
+        </tr>
+        <tr>
+          <td><span class="badge b-cancel">Barang Hilang / Susut (-)</span></td>
+          <td>Isi <strong>Qty Hilang (-)</strong></td>
+          <td>Barang hilang di gudang, susut takaran, atau tidak ditemukan saat audit.</td>
+        </tr>
+        <tr>
+          <td><span class="badge b-cancel">Pengurangan Manual (-)</span></td>
+          <td>Isi <strong>Qty Keluar (-)</strong></td>
+          <td>Pemakaian internal operasional kantor/proyek atau sampel gratis untuk calon customer.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="doc-callout ok">
+    <strong>Tips Praktis Migrasi Stok Awal:</strong> Untuk memulai pelacakan stok secara rapi pada barang yang sudah ada di katalog, cukup buat 1 dokumen <strong>Stock Opname (Fisik)</strong> atau <strong>Stok Awal (Opening)</strong> dengan memasukkan jumlah barang yang ada di gudang hari ini. Setelah itu, setiap <em>Pembelian Diterima</em> dan <em>Surat Jalan</em> akan otomatis menambah &amp; mengurangi stok tanpa perlu input manual lagi.
   </div>
 </div>
 {% endif %}

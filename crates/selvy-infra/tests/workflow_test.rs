@@ -2014,3 +2014,345 @@ async fn test_surat_jalan_full_crud_edit_and_delete() {
     assert_eq!(after_del_all.order.do_no, None);
     assert_eq!(after_del_all.order.status, OrderStatus::PoReceived);
 }
+
+#[tokio::test]
+async fn test_stock_ledger_purchase_delivery_and_adjustment_opname() {
+    use selvy_domain::{
+        CreatePartialDeliveryInput, CreatePartialDeliveryItemInput, CreatePurchaseInput,
+        CreatePurchaseItemInput, UpdatePartialDeliveryInput,
+    };
+    use selvy_infra::{
+        CreateStockAdjustmentInput, CreateStockAdjustmentItemInput, PurchaseRepo,
+        StockLedgerFilter, StockRepo,
+    };
+
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT. Gudang Sentosa",
+        "Jl. Industri 10",
+        "",
+        "Samarinda",
+        "081200001111",
+        "Pak Andi",
+        "081200001111",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        Some("STK-001"),
+        "OLI HIDROLIK AW 68",
+        "PAIL",
+        1_200_000,
+        800_000,
+    )
+    .await
+    .unwrap();
+    assert!((prod.stock_qty - 0.0).abs() < 1e-6);
+
+    // 1. Opening stock (+20) via Stock Adjustment
+    let adj_open = StockRepo::create_adjustment(
+        &pool,
+        CreateStockAdjustmentInput {
+            adjustment_date: "2026-12-30".into(),
+            adjustment_type: "OPENING".into(),
+            reason: "Stok Awal Gudang".into(),
+            notes: "Hitungan awal".into(),
+            items: vec![CreateStockAdjustmentItemInput {
+                product_id: prod.id.clone(),
+                input_qty: 20.0,
+                item_note: "Rak A1".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(adj_open.adjustment.adjustment_no, "ADJ-2026-000001");
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 20.0).abs() < 1e-6);
+
+    // 2. Purchase received (+15 -> 35), then cancelled (-15 -> 20)
+    let pur1 = PurchaseRepo::create_purchase(
+        &pool,
+        CreatePurchaseInput {
+            supplier_id: None,
+            supplier_name: "TOKO OLI MAKMUR".into(),
+            supplier_invoice_no: "INV-SUP-100".into(),
+            purchase_date: "2026-12-30".into(),
+            tax_rate_bps: 0,
+            mark_received: true,
+            notes: "".into(),
+            items: vec![CreatePurchaseItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: "PAIL".into(),
+                qty: 15.0,
+                unit_cost: 800_000,
+                item_note: "".into(),
+            }],
+        },
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 35.0).abs() < 1e-6);
+
+    PurchaseRepo::cancel_purchase(&pool, &pur1.purchase.id)
+        .await
+        .unwrap();
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 20.0).abs() < 1e-6);
+
+    // 3. Purchase ordered then mark_received (+10 -> 30)
+    let pur2 = PurchaseRepo::create_purchase(
+        &pool,
+        CreatePurchaseInput {
+            supplier_id: None,
+            supplier_name: "TOKO OLI MAKMUR".into(),
+            supplier_invoice_no: "INV-SUP-101".into(),
+            purchase_date: "2026-12-30".into(),
+            tax_rate_bps: 0,
+            mark_received: false,
+            notes: "".into(),
+            items: vec![CreatePurchaseItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: "PAIL".into(),
+                qty: 10.0,
+                unit_cost: 800_000,
+                item_note: "".into(),
+            }],
+        },
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    // Still 20 while ORDERED
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 20.0).abs() < 1e-6);
+
+    PurchaseRepo::mark_received(&pool, &pur2.purchase.id)
+        .await
+        .unwrap();
+    // Idempotent second call must NOT double-post
+    PurchaseRepo::mark_received(&pool, &pur2.purchase.id)
+        .await
+        .unwrap();
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 30.0).abs() < 1e-6);
+
+    // 4. Order -> PO -> Surat Jalan (-8 -> 22) -> Edit SJ to 5 (+3 -> 25) -> Delete SJ (+5 -> 30)
+    let ord = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-30".into(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "".into(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: "PAIL".into(),
+                qty: 10.0,
+                unit_price: 1_200_000,
+                unit_cost: 800_000,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    let oi_id = ord.items[0].id.clone();
+    OrderRepo::record_po_received(
+        &pool,
+        &ord.order.id,
+        "PO-STK-01",
+        "2026-12-30",
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    let do1 = OrderRepo::create_partial_delivery(
+        &pool,
+        &ord.order.id,
+        CreatePartialDeliveryInput {
+            delivery_date: "2026-12-30".into(),
+            delivered_at: None,
+            sender_name: "Supir A".into(),
+            receiver_name: "Gudang B".into(),
+            notes: "".into(),
+            items: vec![CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 8.0,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 22.0).abs() < 1e-6);
+
+    OrderRepo::update_partial_delivery(
+        &pool,
+        &ord.order.id,
+        &do1.delivery.id,
+        UpdatePartialDeliveryInput {
+            do_no: do1.delivery.do_no.clone(),
+            delivery_date: "2026-12-30".into(),
+            delivered_at: None,
+            sender_name: "Supir A".into(),
+            receiver_name: "Gudang B".into(),
+            notes: "Revisi qty 5".into(),
+            items: vec![CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 5.0,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 25.0).abs() < 1e-6);
+
+    OrderRepo::delete_partial_delivery(&pool, &ord.order.id, &do1.delivery.id, None, "Owner")
+        .await
+        .unwrap();
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 30.0).abs() < 1e-6);
+
+    // 5. Stock Adjustment DAMAGED (-4 -> 26)
+    let adj_dmg = StockRepo::create_adjustment(
+        &pool,
+        CreateStockAdjustmentInput {
+            adjustment_date: "2026-12-30".into(),
+            adjustment_type: "DAMAGED".into(),
+            reason: "Pail Bocor".into(),
+            notes: "".into(),
+            items: vec![CreateStockAdjustmentItemInput {
+                product_id: prod.id.clone(),
+                input_qty: 4.0,
+                item_note: "Bocor".into(),
+            }],
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(adj_dmg.adjustment.adjustment_no, "ADJ-2026-000002");
+    assert_eq!(adj_dmg.adjustment.total_value_impact, -3_200_000);
+    let p = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((p.stock_qty - 26.0).abs() < 1e-6);
+
+    // 6. Stock Opname (Physical Count = 21 => delta = -5 -> 21)
+    let adj_opn = StockRepo::create_adjustment(
+        &pool,
+        CreateStockAdjustmentInput {
+            adjustment_date: "2026-12-30".into(),
+            adjustment_type: "OPNAME".into(),
+            reason: "Opname Akhir Tahun".into(),
+            notes: "Audit fisik".into(),
+            items: vec![CreateStockAdjustmentItemInput {
+                product_id: prod.id.clone(),
+                input_qty: 21.0,
+                item_note: "Hitungan fisik 21 pail".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(adj_opn.adjustment.adjustment_no, "ADJ-2026-000003");
+    assert!((adj_opn.items[0].qty_before - 26.0).abs() < 1e-6);
+    assert!((adj_opn.items[0].qty_delta - (-5.0)).abs() < 1e-6);
+    assert!((adj_opn.items[0].qty_after - 21.0).abs() < 1e-6);
+
+    // 7. Reconcile ledger sum == products.stock_qty == 21.0 & check min stock status + summary valuation
+    let reconciled = StockRepo::reconcile_product_stock(&pool, &prod.id)
+        .await
+        .unwrap();
+    assert!((reconciled - 21.0).abs() < 1e-6);
+
+    StockRepo::update_product_stock_settings(&pool, &prod.id, 25.0, true)
+        .await
+        .unwrap();
+    let p_final = ProductRepo::get_by_id(&pool, &prod.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p_final.stock_status_code(), "LOW");
+    assert_eq!(p_final.stock_valuation(), 21 * 800_000);
+
+    let summary = StockRepo::summary(&pool).await.unwrap();
+    assert_eq!(summary.total_tracked_skus, 1);
+    assert_eq!(summary.low_stock_count, 1);
+    assert_eq!(summary.total_valuation, 21 * 800_000);
+    assert_eq!(summary.total_adjustments, 3);
+
+    let ledger = StockRepo::list_ledger(
+        &pool,
+        &StockLedgerFilter {
+            product_id: Some(prod.id.clone()),
+            limit: 50,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ledger.len(),
+        9,
+        "Every stock movement must have an immutable ledger entry"
+    );
+}
