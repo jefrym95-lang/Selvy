@@ -62,6 +62,15 @@
           <div><label>Nama Penanda Tangan</label><input type="text" name="signatory_name" value="{{ company.signatory_name }}"></div>
           <div><label>Jabatan Penanda Tangan</label><input type="text" name="signatory_title" value="{{ company.signatory_title }}"></div>
         </div>
+        <div style="margin:12px 0 16px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px 14px;">
+            <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="height:56px;width:auto;display:block;">
+          </div>
+          <div style="font-size:12.5px;line-height:1.5;">
+            <div style="font-weight:700;color:var(--text);">Tanda Tangan Digital Owner Aktif</div>
+            <div class="muted">Otomatis ditampilkan pada cetak A4 &amp; PDF <strong>Penawaran (setelah ACC Owner)</strong>, <strong>Invoice</strong>, <strong>Link Penawaran Publik (ACC)</strong>, dan <strong>Berita Acara Stock Adjustment</strong>.</div>
+          </div>
+        </div>
         <button type="submit" class="btn">Simpan Profil Bisnis</button>
       </form>
     </div>

@@ -7456,6 +7456,8 @@ pub async fn pwa_icon_192() -> Response {
         .into_response()
 }
 
+const OWNER_SIGNATURE_SVG: &str = include_str!("../assets/owner-signature.svg");
+
 pub async fn pwa_icon_512() -> Response {
     (
         [
@@ -7463,6 +7465,17 @@ pub async fn pwa_icon_512() -> Response {
             (header::CACHE_CONTROL, "public, max-age=604800"),
         ],
         PWA_ICON_512,
+    )
+        .into_response()
+}
+
+pub async fn owner_signature_svg() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        OWNER_SIGNATURE_SVG,
     )
         .into_response()
 }

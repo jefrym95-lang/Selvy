@@ -300,7 +300,13 @@
         {% else %}
         <div class="sign-box">
           <div>Hormat kami,</div>
-          <div class="sign-space"></div>
+          {% if doc_kind == "INVOICE" || (doc_kind == "QUOTATION" && detail.order.approval_status == "APPROVED") %}
+          <div style="height:68px;display:flex;align-items:center;justify-content:center;margin:2px 0;">
+            <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="height:64px;width:auto;display:block;object-fit:contain;">
+          </div>
+          {% else %}
+          <div class="sign-space" style="display:flex;align-items:center;justify-content:center;font-size:10.5px;color:#64748b;font-style:italic;">(Menunggu ACC Owner)</div>
+          {% endif %}
           <div><strong>{{ company.signatory_name }}</strong></div>
           <div style="font-size:11px;color:#000000;">{{ company.signatory_title }} • {{ company.company_name }}</div>
         </div>

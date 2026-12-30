@@ -1,12 +1,15 @@
 use anyhow::Context;
 use chrono::{NaiveDate, Utc};
 use printpdf::{
-    BuiltinFont, Color, IndirectFontRef, Line, Mm, PdfDocument, PdfLayerReference, Point, Rgb,
+    BuiltinFont, Color, IndirectFontRef, Line, LineCapStyle, LineJoinStyle, Mm, PdfDocument,
+    PdfLayerReference, Point, Rgb,
 };
 use selvy_domain::{
     BankAccount, CompanySettings, OrderDetail, format_bps_percent, format_date_id, format_idr,
 };
 use std::io::BufWriter;
+
+use crate::signature_path::OWNER_SIGNATURE_POINTS;
 
 const PAGE_W: f32 = 210.0;
 const PAGE_H: f32 = 297.0;
@@ -76,6 +79,41 @@ fn draw_hline(layer: &PdfLayerReference, x1: f32, x2: f32, y: f32, thickness: f3
         is_closed: false,
     };
     layer.add_line(line);
+}
+
+fn draw_owner_signature(
+    layer: &PdfLayerReference,
+    left_x_mm: f32,
+    bottom_y_mm: f32,
+    width_mm: f32,
+) {
+    let height_mm = width_mm * (124.0 / 184.0);
+    let pt_per_svg_unit = (width_mm * 2.83465) / 184.0;
+    layer.set_outline_color(Color::Rgb(Rgb::new(0.06, 0.09, 0.16, None)));
+    layer.set_line_cap_style(LineCapStyle::Round);
+    layer.set_line_join_style(LineJoinStyle::Round);
+
+    for pair in OWNER_SIGNATURE_POINTS.windows(2) {
+        let (x0, y0, w0) = pair[0];
+        let (x1, y1, w1) = pair[1];
+        let avg_w = ((w0 + w1) * 0.5 * pt_per_svg_unit).max(0.35);
+        layer.set_outline_thickness(avg_w);
+        let p0 = Point::new(
+            Mm(left_x_mm + x0 * width_mm),
+            Mm(bottom_y_mm + (1.0 - y0) * height_mm),
+        );
+        let p1 = Point::new(
+            Mm(left_x_mm + x1 * width_mm),
+            Mm(bottom_y_mm + (1.0 - y1) * height_mm),
+        );
+        layer.add_line(Line {
+            points: vec![(p0, false), (p1, false)],
+            is_closed: false,
+        });
+    }
+
+    layer.set_outline_color(Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None)));
+    layer.set_outline_thickness(0.5);
 }
 
 fn draw_header(
@@ -375,7 +413,10 @@ pub fn generate_quotation_pdf(
     );
     y -= 10.0;
     layer.use_text("Hormat kami,", 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
-    y -= 18.0;
+    y -= 19.0;
+    if detail.order.approval_status == "APPROVED" {
+        draw_owner_signature(&layer, MARGIN_L - 1.0, y + 1.5, 26.0);
+    }
     layer.use_text(
         sanitize_ascii(&company.signatory_name),
         9.5,
@@ -908,7 +949,8 @@ pub fn generate_invoice_pdf(
     );
     y -= 10.0;
     layer.use_text("Hormat kami,", 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
-    y -= 18.0;
+    y -= 19.0;
+    draw_owner_signature(&layer, MARGIN_L - 1.0, y + 1.5, 26.0);
     layer.use_text(
         sanitize_ascii(&company.signatory_name),
         9.5,

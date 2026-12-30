@@ -29,6 +29,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sw.js", get(handlers::pwa_sw))
         .route("/icon-192.png", get(handlers::pwa_icon_192))
         .route("/icon-512.png", get(handlers::pwa_icon_512))
+        .route("/signature-owner.svg", get(handlers::owner_signature_svg))
         // Auth
         .route(
             "/login",
