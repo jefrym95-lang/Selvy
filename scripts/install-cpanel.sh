@@ -17,7 +17,11 @@ for old_dir in "${HOME}/selvy-data" "${DATA_DIR}"; do
     fi
   fi
 done
+pkill -x silem-server 2>/dev/null || true
+pkill -x selvy-server 2>/dev/null || true
+sleep 1
 rm -rf "${HOME}/selvy-app" "${HOME}/selvy-data"
+rm -f "${APP_DIR}/selvy-server" "${APP_DIR}/selvy-server.new" "${APP_DIR}/app.log" "${APP_DIR}/core" "${APP_DIR}"/core.*
 
 mkdir -p "${DATA_DIR}/backups"
 if [ -f "${DATA_DIR}/silem.db" ]; then

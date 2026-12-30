@@ -92,6 +92,10 @@ impl User {
     pub fn can_export_reports(&self) -> bool {
         self.has_perm("reports.export")
     }
+
+    pub fn can_view_smart_ai(&self) -> bool {
+        self.can_view_cost_and_profit() || self.can_access_settings_panel()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

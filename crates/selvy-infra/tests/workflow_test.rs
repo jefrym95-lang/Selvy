@@ -908,6 +908,7 @@ async fn test_staff_admin_role_anti_fraud_permissions() {
 
     // Anti-fraud & sensitive permissions strictly denied
     assert!(!staff.can_view_cost_and_profit());
+    assert!(!staff.can_view_smart_ai());
     assert!(!staff.can_approve_quotation());
     assert!(!staff.can_manage_settings());
     assert!(!staff.can_manage_users());

@@ -799,10 +799,12 @@
         <span class="nav-label">Install Aplikasi (PWA)</span>
       </button>
 
+      {% if user.can_view_smart_ai() %}
       <a href="/smart-ai" class="nav-link {% if active_nav == "smart_ai" %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
         <span class="nav-label">Smart Bisnis AI</span>
       </a>
+      {% endif %}
 
       {% if user.can_access_settings_panel() %}
       <div class="nav-group {% if active_nav == "users" %}active open{% endif %}">

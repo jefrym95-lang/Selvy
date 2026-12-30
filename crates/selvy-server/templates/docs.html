@@ -87,7 +87,7 @@
     {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.can_access_settings_panel() %}<a href="#bab-pembelian">4. Pembelian &amp; Perbandingan Harga Toko</a>{% endif %}
     {% if user.can_manage_products() || user.can_manage_delivery() || user.can_view_reports() || user.can_access_settings_panel() %}<a href="#bab-stok">4B. Manajemen Stok, Kartu Stok &amp; Stock Adjustment</a>{% endif %}
     {% if user.can_manage_customers() || user.can_manage_products() || user.can_manage_pricing() || user.can_access_settings_panel() %}<a href="#bab-kontak">5. Kontak, Profil Personal &amp; Harga Khusus</a>{% endif %}
-    {% if user.can_manage_orders() || user.can_view_reports() || user.can_access_settings_panel() %}<a href="#bab-ai">6. Smart Bisnis AI &amp; CRM</a>{% endif %}
+    {% if user.can_view_smart_ai() %}<a href="#bab-ai">6. Smart Bisnis AI &amp; CRM</a>{% endif %}
     {% if user.can_view_reports() || user.can_access_settings_panel() %}<a href="#bab-laporan">7. Laporan, Buku Besar &amp; Cetak A4</a>{% endif %}
     {% if user.can_access_settings_panel() %}<a href="#bab-role">8. Role, Staff Admin &amp; Anti-Fraud</a>{% endif %}
     {% if user.can_access_settings_panel() %}<a href="#bab-settings">9. Pengaturan, Backup &amp; Upgrade Aman</a>{% endif %}
@@ -469,7 +469,7 @@
 {% endif %}
 
 <!-- BAB 6 -->
-{% if user.can_manage_orders() || user.can_view_reports() || user.can_access_settings_panel() %}
+{% if user.can_view_smart_ai() %}
 <div class="card doc-section" id="bab-ai">
   <div class="doc-head-row">
     <div>
@@ -535,8 +535,8 @@
   </p>
   <div class="doc-callout warn" style="margin-bottom:14px;">
     <strong>Batas Keamanan Role Staff Admin Operasional (<code>STAFF_ADMIN</code>):</strong><br>
-    • <strong>Bisa Dikelola Lengkap:</strong> Pembelian barang, Perbandingan Harga Toko, tandai barang diterima, bayar supplier, kelola Customer/Supplier/Produk, Harga Khusus Customer, buat Penawaran, edit/hapus penawaran salah sebelum PO, catat PO (manual/otomatis), Surat Jalan utama &amp; parsial, Invoice, catat pembayaran pelanggan, Smart Bisnis AI (non-profit), serta Laporan Operasional &amp; Export Excel (tanpa kolom Profit/HPP).<br>
-    • <strong>Terkunci Ketat (Anti-Fraud):</strong> Tidak dapat melihat Profit, Margin, HPP penjualan, Laba/Rugi, Biaya Operasional, Saldo Bank/Neraca/Kas, Pajak bersih, Laporan Sales Rep, Audit Log, maupun melakukan ACC Penawaran, Batal/Edit Order setelah PO, Hapus Pembayaran, Hapus Master Data, Manajemen User, atau Pengaturan/Backup. Bab dokumentasi dan menu laporan yang tidak dimiliki role otomatis disembunyikan.
+    • <strong>Bisa Dikelola Lengkap:</strong> Pembelian barang, Inquiry/RFQ &amp; Perbandingan Harga Toko, tandai barang diterima, bayar supplier, kelola Customer/Supplier/Produk, Manajemen Stok, Kartu Stok &amp; Stock Adjustment/Opname (tanpa nilai HPP), Harga Khusus Customer, buat Penawaran, edit/hapus penawaran salah sebelum PO, catat PO (manual/otomatis), Surat Jalan utama &amp; parsial, Invoice, catat pembayaran pelanggan, serta Laporan Operasional &amp; Export Excel (tanpa kolom Profit/HPP).<br>
+    • <strong>Terkunci Ketat (Anti-Fraud):</strong> Tidak dapat melihat Smart Bisnis AI, Profit, Margin, HPP/Nilai Persediaan, Laba/Rugi, Biaya Operasional, Saldo Bank/Neraca/Kas, Pajak bersih, Laporan Sales Rep, Audit Log, maupun melakukan ACC Penawaran, Batal/Edit Order setelah PO, Hapus Pembayaran, Hapus Master Data, Manajemen User, atau Pengaturan/Backup. Bab dokumentasi dan menu yang tidak dimiliki role otomatis disembunyikan.
   </div>
   <div class="table-wrap">
     <table>

@@ -4276,7 +4276,7 @@ pub async fn smart_ai_page(
     State(state): State<AppState>,
     Query(q): Query<SmartAiQuery>,
 ) -> Response {
-    if !user.has_perm("dashboard.view") {
+    if !user.can_view_smart_ai() {
         return (
             StatusCode::FORBIDDEN,
             "Role Anda tidak memiliki izin membuka Smart Bisnis AI",
