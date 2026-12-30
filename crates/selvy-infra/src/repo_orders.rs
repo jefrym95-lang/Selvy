@@ -1199,6 +1199,237 @@ impl OrderRepo {
             .context("Order tidak ditemukan")
     }
 
+    async fn recalculate_order_payment_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        order_id: &str,
+        now: &str,
+    ) -> anyhow::Result<(i64, i64)> {
+        let order_row = sqlx::query("SELECT grand_total, status FROM orders WHERE id = ?")
+            .bind(order_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .context("Order tidak ditemukan")?;
+
+        let grand_total: i64 = order_row.get("grand_total");
+        let status_str: String = order_row.get("status");
+        let current_status = OrderStatus::parse(&status_str)?;
+
+        let total_paid: i64 =
+            sqlx::query_scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE order_id = ?")
+                .bind(order_id)
+                .fetch_one(&mut **tx)
+                .await?;
+
+        let remaining = (grand_total - total_paid).max(0);
+        let payment_status = PaymentStatus::from_amounts(grand_total, total_paid);
+
+        let new_order_status = if current_status == OrderStatus::Cancelled {
+            OrderStatus::Cancelled
+        } else if payment_status == PaymentStatus::Paid && current_status.has_po() {
+            OrderStatus::Paid
+        } else if current_status == OrderStatus::Paid {
+            // Payment was reduced or deleted so order is no longer fully paid; restore accurate delivery/PO status
+            let tot_q: f64 = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(CAST(qty AS REAL)), 0.0) FROM order_items WHERE order_id = ?",
+            )
+            .bind(order_id)
+            .fetch_one(&mut **tx)
+            .await
+            .unwrap_or(0.0);
+            let del_q: f64 = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(CAST(doi.qty_delivered AS REAL)), 0.0)
+                 FROM delivery_order_items doi
+                 JOIN delivery_orders d ON d.id = doi.delivery_order_id
+                 WHERE d.order_id = ?",
+            )
+            .bind(order_id)
+            .fetch_one(&mut **tx)
+            .await
+            .unwrap_or(0.0);
+            let do_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM delivery_orders WHERE order_id = ?")
+                    .bind(order_id)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .unwrap_or(0);
+            if tot_q > 0.0001 && del_q + 0.0001 >= tot_q {
+                OrderStatus::Delivered
+            } else if del_q > 0.0001 || do_cnt > 0 {
+                OrderStatus::Delivering
+            } else {
+                OrderStatus::PoReceived
+            }
+        } else {
+            current_status
+        };
+
+        sqlx::query(
+            "UPDATE orders SET
+                paid_amount = ?, remaining_amount = ?, payment_status = ?, status = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(total_paid)
+        .bind(remaining)
+        .bind(payment_status.as_str())
+        .bind(new_order_status.as_str())
+        .bind(now)
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+
+        Ok((total_paid, remaining))
+    }
+
+    pub async fn update_payment(
+        pool: &SqlitePool,
+        order_id: &str,
+        payment_id: &str,
+        input: RecordPaymentInput,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        if input.amount <= 0 {
+            return Err(anyhow!("Nominal pembayaran harus lebih dari Rp0"));
+        }
+        let date = NaiveDate::parse_from_str(input.payment_date.trim(), "%Y-%m-%d")
+            .context("Format tanggal bayar harus YYYY-MM-DD")?;
+        let now = Utc::now().to_rfc3339();
+        let mut tx = pool.begin().await?;
+
+        let order_status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = ?")
+            .bind(order_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if order_status == "CANCELLED" {
+            return Err(anyhow!(
+                "Tidak bisa mengubah pembayaran pada order yang dibatalkan"
+            ));
+        }
+
+        let old_row = sqlx::query(
+            "SELECT payment_date, amount, payment_type, method, reference_no
+             FROM payments WHERE id = ? AND order_id = ?",
+        )
+        .bind(payment_id)
+        .bind(order_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .context("Data pembayaran tidak ditemukan")?;
+        let old_amount: i64 = old_row.get("amount");
+        let old_date: String = old_row.get("payment_date");
+
+        sqlx::query(
+            "UPDATE payments SET
+                payment_date = ?, amount = ?, payment_type = ?, method = ?,
+                bank_account_id = ?, reference_no = ?, notes = ?
+             WHERE id = ? AND order_id = ?",
+        )
+        .bind(date.format("%Y-%m-%d").to_string())
+        .bind(input.amount)
+        .bind(input.payment_type.as_str())
+        .bind(input.method.trim().to_uppercase())
+        .bind(input.bank_account_id.as_deref().filter(|s| !s.is_empty()))
+        .bind(input.reference_no.trim())
+        .bind(input.notes.trim())
+        .bind(payment_id)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let (total_paid, remaining) =
+            Self::recalculate_order_payment_tx(&mut tx, order_id, &now).await?;
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "PAYMENT",
+            order_id,
+            "UPDATE_PAYMENT",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "payment_id": payment_id,
+                "old_amount": old_amount,
+                "new_amount": input.amount,
+                "old_date": old_date,
+                "new_date": date.format("%Y-%m-%d").to_string(),
+                "total_paid": total_paid,
+                "remaining": remaining,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    pub async fn delete_payment(
+        pool: &SqlitePool,
+        order_id: &str,
+        payment_id: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let now = Utc::now().to_rfc3339();
+        let mut tx = pool.begin().await?;
+
+        let order_status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = ?")
+            .bind(order_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if order_status == "CANCELLED" {
+            return Err(anyhow!(
+                "Tidak bisa menghapus pembayaran pada order yang dibatalkan"
+            ));
+        }
+
+        let old_row = sqlx::query(
+            "SELECT payment_date, amount, payment_type, method, reference_no
+             FROM payments WHERE id = ? AND order_id = ?",
+        )
+        .bind(payment_id)
+        .bind(order_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .context("Data pembayaran tidak ditemukan")?;
+        let old_amount: i64 = old_row.get("amount");
+        let old_date: String = old_row.get("payment_date");
+
+        sqlx::query("DELETE FROM payments WHERE id = ? AND order_id = ?")
+            .bind(payment_id)
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+
+        let (total_paid, remaining) =
+            Self::recalculate_order_payment_tx(&mut tx, order_id, &now).await?;
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "PAYMENT",
+            order_id,
+            "DELETE_PAYMENT",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "payment_id": payment_id,
+                "deleted_amount": old_amount,
+                "deleted_date": old_date,
+                "total_paid": total_paid,
+                "remaining": remaining,
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
     pub async fn cancel_order(
         pool: &SqlitePool,
         order_id: &str,

@@ -2451,3 +2451,222 @@ async fn test_superadmin_auto_login_impersonation_and_return() {
     assert!(restored_loaded.is_superadmin());
     assert!(!restored_loaded.is_impersonating());
 }
+
+#[tokio::test]
+async fn test_customer_and_supplier_payment_full_crud() {
+    use selvy_domain::{
+        CreatePurchaseInput, CreatePurchaseItemInput, PaymentStatus, PaymentType,
+        RecordPaymentInput, RecordPurchasePaymentInput,
+    };
+    use selvy_infra::PurchaseRepo;
+
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    // 1. Customer Order Payment CRUD (Record -> Edit -> Delete)
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT. Bayar Lancar",
+        "Jl. Merdeka 1",
+        "",
+        "Samarinda",
+        "081234567890",
+        "Ibu Dina",
+        "081234567890",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    let prod = ProductRepo::upsert(
+        &pool,
+        None,
+        None,
+        "OLI MESIN 15W-40",
+        "DRUM",
+        5_000_000,
+        3_500_000,
+    )
+    .await
+    .unwrap();
+
+    let ord = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-30".into(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "".into(),
+            items: vec![CreateOrderItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: "DRUM".into(),
+                qty: 2.0,
+                unit_price: 5_000_000,
+                unit_cost: 3_500_000,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+    OrderRepo::record_po_received(
+        &pool,
+        &ord.order.id,
+        "PO-PAY-01",
+        "2026-12-30",
+        None,
+        "Admin",
+    )
+    .await
+    .unwrap();
+
+    // Record wrong full payment (10jt -> PAID)
+    let paid = OrderRepo::record_payment(
+        &pool,
+        RecordPaymentInput {
+            order_id: ord.order.id.clone(),
+            payment_date: "2026-12-30".into(),
+            amount: 10_000_000,
+            payment_type: PaymentType::Full,
+            method: "TRANSFER".into(),
+            bank_account_id: None,
+            reference_no: "TRF-WRONG".into(),
+            notes: "Salah input".into(),
+            idempotency_key: None,
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(paid.order.status, OrderStatus::Paid);
+    assert_eq!(paid.order.payment_status, PaymentStatus::Paid);
+    assert_eq!(paid.order.remaining_amount, 0);
+    let pay_id = paid.payments[0].id.clone();
+
+    // Edit payment down to 4jt -> status cleanly reverts from PAID to PO_RECEIVED and PARTIAL!
+    let edited = OrderRepo::update_payment(
+        &pool,
+        &ord.order.id,
+        &pay_id,
+        RecordPaymentInput {
+            order_id: ord.order.id.clone(),
+            payment_date: "2026-12-29".into(),
+            amount: 4_000_000,
+            payment_type: PaymentType::Dp,
+            method: "TUNAI".into(),
+            bank_account_id: None,
+            reference_no: "KW-001".into(),
+            notes: "Koreksi DP 4jt".into(),
+            idempotency_key: None,
+        },
+        None,
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    assert_eq!(edited.order.status, OrderStatus::PoReceived);
+    assert_eq!(edited.order.payment_status, PaymentStatus::Partial);
+    assert_eq!(edited.order.paid_amount, 4_000_000);
+    assert_eq!(edited.order.remaining_amount, 6_000_000);
+    assert_eq!(edited.payments[0].method, "TUNAI");
+    assert_eq!(edited.payments[0].reference_no, "KW-001");
+
+    // Delete payment -> paid becomes 0, UNPAID, remaining 10jt
+    let deleted = OrderRepo::delete_payment(&pool, &ord.order.id, &pay_id, None, "Owner")
+        .await
+        .unwrap();
+    assert!(deleted.payments.is_empty());
+    assert_eq!(deleted.order.paid_amount, 0);
+    assert_eq!(deleted.order.remaining_amount, 10_000_000);
+    assert_eq!(deleted.order.payment_status, PaymentStatus::Unpaid);
+
+    // 2. Supplier Purchase Payment CRUD (Record -> Edit -> Delete)
+    let pur = PurchaseRepo::create_purchase(
+        &pool,
+        CreatePurchaseInput {
+            supplier_id: None,
+            supplier_name: "TOKO SUMBER OLI".into(),
+            supplier_invoice_no: "INV-SUP-99".into(),
+            purchase_date: "2026-12-30".into(),
+            tax_rate_bps: 0,
+            mark_received: true,
+            notes: "".into(),
+            items: vec![CreatePurchaseItemInput {
+                product_id: Some(prod.id.clone()),
+                product_name: prod.name.clone(),
+                unit_code: "DRUM".into(),
+                qty: 2.0,
+                unit_cost: 3_500_000,
+                item_note: "".into(),
+            }],
+        },
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+
+    PurchaseRepo::record_payment(
+        &pool,
+        &pur.purchase.id,
+        RecordPurchasePaymentInput {
+            payment_date: "2026-12-30".into(),
+            amount: 7_000_000,
+            method: "TRANSFER".into(),
+            reference_no: "TRF-SUP-1".into(),
+            notes: "Lunas".into(),
+        },
+        "Staff Admin",
+    )
+    .await
+    .unwrap();
+    let p_det = PurchaseRepo::get_detail(&pool, &pur.purchase.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p_det.purchase.payment_status, "PAID");
+    let pp_id = p_det.payments[0].id.clone();
+
+    // Edit supplier payment 7jt -> 3jt (PARTIAL, remaining 4jt)
+    PurchaseRepo::update_payment(
+        &pool,
+        &pur.purchase.id,
+        &pp_id,
+        RecordPurchasePaymentInput {
+            payment_date: "2026-12-29".into(),
+            amount: 3_000_000,
+            method: "GIRO".into(),
+            reference_no: "BG-009".into(),
+            notes: "Koreksi DP supplier".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let p_edited = PurchaseRepo::get_detail(&pool, &pur.purchase.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p_edited.purchase.payment_status, "PARTIAL");
+    assert_eq!(p_edited.purchase.paid_amount, 3_000_000);
+    assert_eq!(p_edited.purchase.remaining_amount, 4_000_000);
+    assert_eq!(p_edited.payments[0].method, "GIRO");
+
+    // Delete supplier payment -> UNPAID, remaining 7jt
+    PurchaseRepo::delete_payment(&pool, &pur.purchase.id, &pp_id)
+        .await
+        .unwrap();
+    let p_del = PurchaseRepo::get_detail(&pool, &pur.purchase.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(p_del.payments.is_empty());
+    assert_eq!(p_del.purchase.payment_status, "UNPAID");
+    assert_eq!(p_del.purchase.paid_amount, 0);
+    assert_eq!(p_del.purchase.remaining_amount, 7_000_000);
+}

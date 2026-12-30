@@ -675,10 +675,21 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
 
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Tipe</th><th>Metode</th><th class="num">Nominal</th><th>Catatan</th></tr></thead>
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th>Tipe</th>
+            <th>Metode</th>
+            <th class="num">Nominal</th>
+            <th>Referensi &amp; Catatan</th>
+            {% if can_record_payment && detail.order.status.as_str() != "CANCELLED" %}
+            <th style="width:120px;">Aksi</th>
+            {% endif %}
+          </tr>
+        </thead>
         <tbody>
           {% if detail.payments.is_empty() %}
-          <tr><td colspan="5" class="muted">Belum ada pembayaran tercatat.</td></tr>
+          <tr><td colspan="{% if can_record_payment && detail.order.status.as_str() != "CANCELLED" %}6{% else %}5{% endif %}" class="muted">Belum ada pembayaran tercatat.</td></tr>
           {% else %}
           {% for p in detail.payments %}
           <tr>
@@ -686,7 +697,29 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
             <td><span class="badge b-paid">{{ p.payment_type.as_str() }}</span></td>
             <td>{{ p.method }}</td>
             <td class="num"><strong>{{ p.amount|idr }}</strong></td>
-            <td>{{ p.notes }}</td>
+            <td>
+              {% if !p.reference_no.is_empty() %}<div class="mono" style="font-size:11.5px;">Ref: {{ p.reference_no }}</div>{% endif %}
+              <div>{{ p.notes }}</div>
+            </td>
+            {% if can_record_payment && detail.order.status.as_str() != "CANCELLED" %}
+            <td style="white-space:nowrap;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm"
+                  data-id="{{ p.id }}"
+                  data-date="{{ p.payment_date }}"
+                  data-type="{{ p.payment_type.as_str() }}"
+                  data-amount="{{ p.amount }}"
+                  data-method="{{ p.method }}"
+                  data-bank="{% match p.bank_account_id %}{% when Some with (bid) %}{{ bid }}{% when None %}{% endmatch %}"
+                  data-ref="{{ p.reference_no }}"
+                  data-notes="{{ p.notes }}"
+                  onclick="openEditOrderPayModal(this)">Edit</button>
+                <form method="post" action="/orders/{{ detail.order.id }}/payments/{{ p.id }}/delete" style="margin:0;" onsubmit="return confirm('Hapus pembayaran {{ p.amount|idr }} tanggal {{ p.payment_date|date_id }}? Sisa tagihan akan otomatis dihitung ulang.');">
+                  <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                </form>
+              </div>
+            </td>
+            {% endif %}
           </tr>
           {% endfor %}
           {% endif %}
@@ -695,6 +728,73 @@ function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
     </div>
   </div>
 </div>
+
+{% if can_record_payment && detail.order.status.as_str() != "CANCELLED" %}
+<div class="modal-backdrop" id="editOrderPayModal" onclick="if(event.target===this)closeEditOrderPayModal()">
+  <div class="modal-box" style="max-width:560px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 style="margin:0;">Edit Pembayaran Masuk</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditOrderPayModal()">Tutup</button>
+    </div>
+    <form method="post" id="editOrderPayForm" action="">
+      <div class="form-row">
+        <div><label>Tanggal Bayar *</label><input type="date" name="payment_date" id="eopDate" required></div>
+        <div>
+          <label>Tipe Pembayaran</label>
+          <select name="payment_type" id="eopType" class="no-search">
+            <option value="FULL">LUNAS SEKALIGUS (FULL)</option>
+            <option value="DP">UANG MUKA (DP)</option>
+            <option value="TERMIN">CICILAN / TERMIN</option>
+            <option value="PELUNASAN">PELUNASAN SISA</option>
+          </select>
+        </div>
+        <div><label>Nominal (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" data-min="1" name="amount" id="eopAmount" required></div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Metode</label>
+          <select name="method" id="eopMethod" class="no-search">
+            <option value="TRANSFER">TRANSFER</option>
+            <option value="TUNAI">TUNAI</option>
+            <option value="GIRO">GIRO</option>
+          </select>
+        </div>
+        <div>
+          <label>Rekening Tujuan</label>
+          <select name="bank_account_id" id="eopBank" class="no-search">
+            <option value="">-- Pilih Rekening --</option>
+            {% for b in banks %}
+            <option value="{{ b.id }}">{{ b.bank_name }} — {{ b.account_number }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div><label>No Referensi / Bukti</label><input type="text" name="reference_no" id="eopRef"></div>
+      </div>
+      <div style="margin-bottom:12px;"><label>Catatan Pembayaran</label><input type="text" name="notes" id="eopNotes"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" onclick="closeEditOrderPayModal()">Batal</button>
+        <button type="submit" class="btn">Simpan Perubahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+function openEditOrderPayModal(btn) {
+  document.getElementById('editOrderPayForm').action = '/orders/{{ detail.order.id }}/payments/' + btn.dataset.id + '/edit';
+  document.getElementById('eopDate').value = btn.dataset.date || '';
+  document.getElementById('eopType').value = btn.dataset.type || 'FULL';
+  setRibuanInput(document.getElementById('eopAmount'), btn.dataset.amount || '0');
+  document.getElementById('eopMethod').value = (btn.dataset.method || 'TRANSFER').toUpperCase();
+  document.getElementById('eopBank').value = btn.dataset.bank || '';
+  document.getElementById('eopRef').value = btn.dataset.ref || '';
+  document.getElementById('eopNotes').value = btn.dataset.notes || '';
+  document.getElementById('editOrderPayModal').classList.add('open');
+}
+function closeEditOrderPayModal() {
+  document.getElementById('editOrderPayModal').classList.remove('open');
+}
+</script>
+{% endif %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">

@@ -909,10 +909,10 @@
           <span class="nav-arrow">›</span>
         </button>
         <div class="nav-sub">
-          <a href="/accounts" class="{% if active_nav == "accounts" %}sub-active{% endif %}">Daftar Akun &amp; Bank</a>
-          <a href="/reports?mode=cashflow">Buku Besar Kas &amp; Bank</a>
-          <a href="/reports?mode=balance_sheet">Neraca (Balance Sheet)</a>
-          <a href="/reports?mode=trial_balance">Neraca Saldo (Trial Balance)</a>
+          <a href="/accounts" class="{% if active_nav == "accounts" %}sub-active{% endif %}">Daftar Rekening &amp; Kas</a>
+          <a href="/reports?mode=cashflow">Uang Masuk &amp; Keluar (Kas/Bank)</a>
+          <a href="/reports?mode=balance_sheet">Ringkasan Harta &amp; Hutang</a>
+          <a href="/reports?mode=trial_balance">Ringkasan Total Uang &amp; Transaksi</a>
         </div>
       </div>
       {% endif %}
@@ -921,26 +921,26 @@
       <div class="nav-group {% if active_nav == "reports" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          <span class="nav-label">Laporan &amp; Buku Besar</span>
+          <span class="nav-label">Laporan &amp; Rekap</span>
           <span class="nav-arrow">›</span>
         </button>
         <div class="nav-sub">
-          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=profit_loss">Laporan Laba / Rugi</a>{% endif %}
-          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=buy_sell">Pembelian &amp; Penjualan</a>{% endif %}
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=profit_loss">Untung / Rugi (Laba Bersih)</a>{% endif %}
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=buy_sell">Ringkasan Beli &amp; Jual</a>{% endif %}
           {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=tax">Laporan Pajak (PPN)</a>{% endif %}
-          {% if user.can_manage_customers() || user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=contact_ledger">Laporan Pemasok &amp; Pelanggan</a>{% endif %}
-          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=stock">Laporan Stok &amp; Katalog</a>{% endif %}
-          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=top_products">Produk Terlaris</a>{% endif %}
-          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=item_report">Laporan Item</a>{% endif %}
-          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=purchase_items">Laporan Pembelian Produk</a>{% endif %}
-          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=sell_items">Laporan Penjualan Produk</a>{% endif %}
-          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=purchase_payments">Laporan Pembayaran Pembelian</a>{% endif %}
-          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=sell_payments">Laporan Pembayaran Penjualan</a>{% endif %}
-          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=expenses_report">Laporan Biaya</a>{% endif %}
-          {% if user.can_access_settings_panel() %}<a href="/reports?mode=sales_rep">Laporan Sales Representative</a>{% endif %}
-          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=unpaid">Buku Besar Piutang (AR)</a>{% endif %}
-          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=payables">Buku Besar Hutang (AP)</a>{% endif %}
-          {% if user.can_manage_settings() || user.can_manage_users() %}<a href="/reports?mode=activity_log">Log Aktivitas (Audit)</a>{% endif %}
+          {% if user.can_manage_customers() || user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=contact_ledger">Rekap Supplier &amp; Customer</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=stock">Laporan Stok &amp; Daftar Barang</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=top_products">Barang Paling Laris</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=item_report">Riwayat Keluar-Masuk Barang</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=purchase_items">Rincian Barang yang Dibeli</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=sell_items">Rincian Barang yang Terjual</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=purchase_payments">Uang Keluar (Bayar Supplier)</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=sell_payments">Uang Masuk (Bayaran Customer)</a>{% endif %}
+          {% if user.can_view_cost_and_profit() %}<a href="/reports?mode=expenses_report">Catatan Pengeluaran / Biaya</a>{% endif %}
+          {% if user.can_access_settings_panel() %}<a href="/reports?mode=sales_rep">Rekap Penjualan per Admin/Sales</a>{% endif %}
+          {% if user.can_manage_orders() || user.can_record_payment() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=unpaid">Tagihan Customer (Belum Lunas)</a>{% endif %}
+          {% if user.can_manage_products() || user.can_view_cost_and_profit() || user.role_code == "VIEWER" %}<a href="/reports?mode=payables">Hutang ke Supplier (Belum Lunas)</a>{% endif %}
+          {% if user.can_manage_settings() || user.can_manage_users() %}<a href="/reports?mode=activity_log">Riwayat Aktivitas User</a>{% endif %}
         </div>
       </div>
       {% endif %}

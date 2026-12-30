@@ -106,6 +106,14 @@ pub fn build_router(state: AppState) -> Router {
             "/orders/{id}/payments",
             post(handlers::order_record_payment),
         )
+        .route(
+            "/orders/{id}/payments/{payment_id}/edit",
+            post(handlers::order_update_payment),
+        )
+        .route(
+            "/orders/{id}/payments/{payment_id}/delete",
+            post(handlers::order_delete_payment),
+        )
         .route("/orders/{id}/cancel", post(handlers::order_cancel))
         .route(
             "/orders/{id}/delete",
@@ -194,6 +202,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/purchases/{id}/payments",
             post(handlers::purchase_record_payment),
+        )
+        .route(
+            "/purchases/{id}/payments/{payment_id}/edit",
+            post(handlers::purchase_update_payment),
+        )
+        .route(
+            "/purchases/{id}/payments/{payment_id}/delete",
+            post(handlers::purchase_delete_payment),
         )
         .route("/purchases/{id}/cancel", post(handlers::purchase_cancel))
         .route(

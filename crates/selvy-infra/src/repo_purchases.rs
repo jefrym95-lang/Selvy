@@ -661,6 +661,138 @@ impl PurchaseRepo {
         Ok(())
     }
 
+    async fn recalculate_payment_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        purchase_id: &str,
+        now: &str,
+    ) -> anyhow::Result<(i64, String)> {
+        let grand_total: i64 = sqlx::query_scalar("SELECT grand_total FROM purchases WHERE id = ?")
+            .bind(purchase_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .context("Pembelian tidak ditemukan")?;
+
+        let new_paid: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM purchase_payments WHERE purchase_id = ?",
+        )
+        .bind(purchase_id)
+        .fetch_one(&mut **tx)
+        .await?;
+
+        let pay_status = if new_paid >= grand_total && grand_total > 0 {
+            "PAID"
+        } else if new_paid > 0 {
+            "PARTIAL"
+        } else {
+            "UNPAID"
+        };
+
+        sqlx::query(
+            "UPDATE purchases SET paid_amount = ?, payment_status = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(new_paid)
+        .bind(pay_status)
+        .bind(now)
+        .bind(purchase_id)
+        .execute(&mut **tx)
+        .await?;
+
+        Ok((new_paid, pay_status.to_string()))
+    }
+
+    pub async fn update_payment(
+        pool: &SqlitePool,
+        purchase_id: &str,
+        payment_id: &str,
+        input: RecordPurchasePaymentInput,
+    ) -> anyhow::Result<(i64, i64)> {
+        if input.amount <= 0 {
+            return Err(anyhow!("Nominal pembayaran harus lebih dari 0"));
+        }
+        let date = NaiveDate::parse_from_str(input.payment_date.trim(), "%Y-%m-%d")
+            .context("Format tanggal bayar harus YYYY-MM-DD")?;
+        let now = Utc::now().to_rfc3339();
+        let mut tx = pool.begin().await?;
+
+        let status: String = sqlx::query_scalar("SELECT status FROM purchases WHERE id = ?")
+            .bind(purchase_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .context("Pembelian tidak ditemukan")?;
+        if status == "CANCELLED" {
+            return Err(anyhow!(
+                "Tidak bisa mengubah pembayaran pada pembelian yang dibatalkan"
+            ));
+        }
+
+        let old_amount: i64 = sqlx::query_scalar(
+            "SELECT amount FROM purchase_payments WHERE id = ? AND purchase_id = ?",
+        )
+        .bind(payment_id)
+        .bind(purchase_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .context("Data pembayaran supplier tidak ditemukan")?;
+
+        sqlx::query(
+            "UPDATE purchase_payments SET
+                payment_date = ?, amount = ?, method = ?, reference_no = ?, notes = ?
+             WHERE id = ? AND purchase_id = ?",
+        )
+        .bind(date.format("%Y-%m-%d").to_string())
+        .bind(input.amount)
+        .bind(input.method.trim().to_uppercase())
+        .bind(input.reference_no.trim())
+        .bind(input.notes.trim())
+        .bind(payment_id)
+        .bind(purchase_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let (new_paid, _) = Self::recalculate_payment_tx(&mut tx, purchase_id, &now).await?;
+        tx.commit().await?;
+        Ok((old_amount, new_paid))
+    }
+
+    pub async fn delete_payment(
+        pool: &SqlitePool,
+        purchase_id: &str,
+        payment_id: &str,
+    ) -> anyhow::Result<(i64, i64)> {
+        let now = Utc::now().to_rfc3339();
+        let mut tx = pool.begin().await?;
+
+        let status: String = sqlx::query_scalar("SELECT status FROM purchases WHERE id = ?")
+            .bind(purchase_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .context("Pembelian tidak ditemukan")?;
+        if status == "CANCELLED" {
+            return Err(anyhow!(
+                "Tidak bisa menghapus pembayaran pada pembelian yang dibatalkan"
+            ));
+        }
+
+        let old_amount: i64 = sqlx::query_scalar(
+            "SELECT amount FROM purchase_payments WHERE id = ? AND purchase_id = ?",
+        )
+        .bind(payment_id)
+        .bind(purchase_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .context("Data pembayaran supplier tidak ditemukan")?;
+
+        sqlx::query("DELETE FROM purchase_payments WHERE id = ? AND purchase_id = ?")
+            .bind(payment_id)
+            .bind(purchase_id)
+            .execute(&mut *tx)
+            .await?;
+
+        let (new_paid, _) = Self::recalculate_payment_tx(&mut tx, purchase_id, &now).await?;
+        tx.commit().await?;
+        Ok((old_amount, new_paid))
+    }
+
     pub async fn cancel_purchase(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
         let detail = Self::get_detail(pool, id)
             .await?

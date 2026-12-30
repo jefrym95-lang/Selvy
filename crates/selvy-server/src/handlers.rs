@@ -1269,7 +1269,91 @@ pub async fn order_record_payment(
         Ok(_) => {
             Redirect::to(&format!("/orders/{id}?flash=Pembayaran+berhasil+dicatat")).into_response()
         }
-        Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn order_update_payment(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, payment_id)): Path<(String, String)>,
+    Form(form): Form<PaymentForm>,
+) -> Response {
+    if !user.can_record_payment() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengubah pembayaran",
+        )
+            .into_response();
+    }
+    let pt = PaymentType::parse(&form.payment_type).unwrap_or(PaymentType::Full);
+    let input = RecordPaymentInput {
+        order_id: id.clone(),
+        payment_date: form.payment_date,
+        amount: form.amount,
+        payment_type: pt,
+        method: form.method,
+        bank_account_id: form.bank_account_id,
+        reference_no: form.reference_no.unwrap_or_default(),
+        notes: form.notes.unwrap_or_default(),
+        idempotency_key: None,
+    };
+    match OrderRepo::update_payment(
+        &state.pool,
+        &id,
+        &payment_id,
+        input,
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(_) => Redirect::to(&format!(
+            "/orders/{id}?flash=Data+pembayaran+berhasil+diperbarui"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn order_delete_payment(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, payment_id)): Path<(String, String)>,
+) -> Response {
+    if !user.can_record_payment() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus pembayaran",
+        )
+            .into_response();
+    }
+    match OrderRepo::delete_payment(
+        &state.pool,
+        &id,
+        &payment_id,
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(_) => Redirect::to(&format!(
+            "/orders/{id}?flash=Pembayaran+berhasil+dihapus+dan+saldo+dihitung+ulang"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
     }
 }
 
@@ -3909,7 +3993,11 @@ pub async fn reports_page(
             };
         }
         "balance_sheet" => {
-            generic_headers = vec!["Pos Neraca".into(), "Kategori".into(), "Nilai (Rp)".into()];
+            generic_headers = vec![
+                "Keterangan".into(),
+                "Kelompok".into(),
+                "Nominal (Rp)".into(),
+            ];
             let c_in: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM payments")
                 .fetch_one(&state.pool)
                 .await
@@ -3931,51 +4019,51 @@ pub async fn reports_page(
             all_generic_rows = vec![
                 ReportTableRow {
                     cells: vec![
-                        rcell("Kas & Bank (Saldo Bersih)", false, None),
-                        rcell("Aset Lancar", false, None),
+                        rcell("Sisa Uang di Kas & Bank", false, None),
+                        rcell("Harta Lancar", false, None),
                         rcell(format_idr(kas), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("Piutang Usaha (AR)", false, None),
-                        rcell("Aset Lancar", false, None),
+                        rcell("Tagihan Customer yang Belum Masuk", false, None),
+                        rcell("Harta Lancar", false, None),
                         rcell(format_idr(ar), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("Total Aset", false, None),
-                        rcell("ASET", false, None),
+                        rcell("Total Harta Usaha", false, None),
+                        rcell("TOTAL HARTA", false, None),
                         rcell(format_idr(aset), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("Hutang Usaha Supplier (AP)", false, None),
-                        rcell("Kewajiban Lancar", false, None),
+                        rcell("Hutang ke Supplier yang Belum Dibayar", false, None),
+                        rcell("Hutang Usaha", false, None),
                         rcell(format_idr(ap), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("Ekuitas / Laba Ditahan", false, None),
-                        rcell("Ekuitas", false, None),
+                        rcell("Nilai Bersih Usaha (Harta − Hutang)", false, None),
+                        rcell("Modal / Laba Bersih", false, None),
                         rcell(format_idr(ekuitas), true, None),
                     ],
                 },
             ];
             generic_totals = vec![
-                rcell("TOTAL KEWAJIBAN + EKUITAS", false, None),
-                rcell("BALANCE", false, None),
+                rcell("TOTAL HUTANG + NILAI BERSIH", false, None),
+                rcell("SEIMBANG", false, None),
                 rcell(format_idr(ap + ekuitas), true, None),
             ];
         }
         "trial_balance" => {
             generic_headers = vec![
-                "Kode & Nama Akun".into(),
-                "Debit (Rp)".into(),
-                "Kredit (Rp)".into(),
+                "Pos Keuangan".into(),
+                "Sisi Harta / Keluar (Rp)".into(),
+                "Sisi Hutang / Masuk (Rp)".into(),
             ];
             let c_in: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount),0) FROM payments")
                 .fetch_one(&state.pool)
@@ -4005,49 +4093,49 @@ pub async fn reports_page(
             all_generic_rows = vec![
                 ReportTableRow {
                     cells: vec![
-                        rcell("1101 - Kas & Bank", false, None),
+                        rcell("Uang di Kas & Bank", false, None),
                         rcell(format_idr(kas), true, None),
                         rcell(format_idr(0), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("1201 - Piutang Usaha (AR)", false, None),
+                        rcell("Tagihan Customer (Belum Dibayar)", false, None),
                         rcell(format_idr(ar), true, None),
                         rcell(format_idr(0), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("2101 - Hutang Usaha (AP)", false, None),
+                        rcell("Hutang ke Supplier (Belum Dibayar)", false, None),
                         rcell(format_idr(0), true, None),
                         rcell(format_idr(ap), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("4101 - Pendapatan Penjualan (PO)", false, None),
+                        rcell("Total Penjualan (Sudah PO)", false, None),
                         rcell(format_idr(0), true, None),
                         rcell(format_idr(rev), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("5101 - Pembelian Barang", false, None),
+                        rcell("Total Belanja Barang (Supplier)", false, None),
                         rcell(format_idr(pur), true, None),
                         rcell(format_idr(0), true, None),
                     ],
                 },
                 ReportTableRow {
                     cells: vec![
-                        rcell("6101 - Biaya Operasional", false, None),
+                        rcell("Total Pengeluaran / Biaya", false, None),
                         rcell(format_idr(e_out), true, None),
                         rcell(format_idr(0), true, None),
                     ],
                 },
             ];
             generic_totals = vec![
-                rcell("TOTAL NERACA SALDO", false, None),
+                rcell("TOTAL KESELURUHAN", false, None),
                 rcell(format_idr(tot_d), true, None),
                 rcell(format_idr(tot_k), true, None),
             ];
@@ -4055,10 +4143,10 @@ pub async fn reports_page(
         "activity_log" => {
             generic_headers = vec![
                 "Waktu".into(),
-                "Aktor".into(),
-                "Tipe".into(),
-                "Aksi".into(),
-                "Detail".into(),
+                "Nama User".into(),
+                "Bagian".into(),
+                "Aktivitas".into(),
+                "Keterangan".into(),
             ];
             let logs = AuditRepo::list_recent(&state.pool, 200)
                 .await
@@ -6631,6 +6719,98 @@ pub async fn purchase_record_payment(
             .await;
             Redirect::to(&format!(
                 "/purchases/{id}?flash=Pembayaran+ke+supplier+berhasil+dicatat"
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn purchase_update_payment(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, payment_id)): Path<(String, String)>,
+    Form(f): Form<PurchasePaymentForm>,
+) -> Response {
+    if !user.can_record_payment() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengubah pembayaran",
+        )
+            .into_response();
+    }
+    let new_amt = f.amount;
+    let input = RecordPurchasePaymentInput {
+        payment_date: f.payment_date,
+        amount: f.amount,
+        method: f.method,
+        reference_no: f.reference_no.unwrap_or_default(),
+        notes: f.notes.unwrap_or_default(),
+    };
+    match PurchaseRepo::update_payment(&state.pool, &id, &payment_id, input).await {
+        Ok((old_amount, new_total_paid)) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "PURCHASE",
+                &id,
+                "UPDATE_PURCHASE_PAYMENT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "payment_id": payment_id,
+                    "old_amount": old_amount,
+                    "new_amount": new_amt,
+                    "total_paid": new_total_paid,
+                }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/purchases/{id}?flash=Pembayaran+ke+supplier+berhasil+diperbarui"
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/purchases/{id}?flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn purchase_delete_payment(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, payment_id)): Path<(String, String)>,
+) -> Response {
+    if !user.can_record_payment() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus pembayaran",
+        )
+            .into_response();
+    }
+    match PurchaseRepo::delete_payment(&state.pool, &id, &payment_id).await {
+        Ok((deleted_amount, new_total_paid)) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "PURCHASE",
+                &id,
+                "DELETE_PURCHASE_PAYMENT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "payment_id": payment_id,
+                    "deleted_amount": deleted_amount,
+                    "total_paid": new_total_paid,
+                }),
+            )
+            .await;
+            Redirect::to(&format!(
+                "/purchases/{id}?flash=Pembayaran+supplier+berhasil+dihapus+dan+sisa+hutang+dihitung+ulang"
             ))
             .into_response()
         }

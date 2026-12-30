@@ -129,18 +129,46 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Tanggal</th><th>Metode</th><th>Referensi</th><th class="num">Nominal</th></tr>
+          <tr>
+            <th>Tanggal</th>
+            <th>Metode</th>
+            <th>Referensi &amp; Catatan</th>
+            <th class="num">Nominal</th>
+            {% if user.can_record_payment() && detail.purchase.status != "CANCELLED" %}
+            <th style="width:120px;">Aksi</th>
+            {% endif %}
+          </tr>
         </thead>
         <tbody>
           {% if detail.payments.is_empty() %}
-          <tr><td colspan="4" class="muted" style="text-align:center;">Belum ada pembayaran ke supplier.</td></tr>
+          <tr><td colspan="{% if user.can_record_payment() && detail.purchase.status != "CANCELLED" %}5{% else %}4{% endif %}" class="muted" style="text-align:center;">Belum ada pembayaran ke supplier.</td></tr>
           {% else %}
           {% for pay in detail.payments %}
           <tr>
-            <td>{{ pay.payment_date|date_id }}</td>
+            <td style="white-space:nowrap;">{{ pay.payment_date|date_id }}</td>
             <td>{{ pay.method }}</td>
-            <td class="mono">{{ pay.reference_no }}</td>
+            <td>
+              {% if !pay.reference_no.is_empty() %}<div class="mono" style="font-size:11.5px;">{{ pay.reference_no }}</div>{% endif %}
+              {% if !pay.notes.is_empty() %}<div class="muted" style="font-size:12px;">{{ pay.notes }}</div>{% endif %}
+            </td>
             <td class="num"><strong>{{ pay.amount|idr }}</strong></td>
+            {% if user.can_record_payment() && detail.purchase.status != "CANCELLED" %}
+            <td style="white-space:nowrap;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm"
+                  data-id="{{ pay.id }}"
+                  data-date="{{ pay.payment_date }}"
+                  data-amount="{{ pay.amount }}"
+                  data-method="{{ pay.method }}"
+                  data-ref="{{ pay.reference_no }}"
+                  data-notes="{{ pay.notes }}"
+                  onclick="openEditPurPayModal(this)">Edit</button>
+                <form method="post" action="/purchases/{{ detail.purchase.id }}/payments/{{ pay.id }}/delete" style="margin:0;" onsubmit="return confirm('Hapus pembayaran supplier {{ pay.amount|idr }} tanggal {{ pay.payment_date|date_id }}? Sisa hutang akan dihitung ulang.');">
+                  <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                </form>
+              </div>
+            </td>
+            {% endif %}
           </tr>
           {% endfor %}
           {% endif %}
@@ -149,4 +177,51 @@
     </div>
   </div>
 </div>
+
+{% if user.can_record_payment() && detail.purchase.status != "CANCELLED" %}
+<div class="modal-backdrop" id="editPurPayModal" onclick="if(event.target===this)closeEditPurPayModal()">
+  <div class="modal-box" style="max-width:520px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 style="margin:0;">Edit Pembayaran ke Supplier</h2>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditPurPayModal()">Tutup</button>
+    </div>
+    <form method="post" id="editPurPayForm" action="">
+      <div class="form-row">
+        <div><label>Tanggal Bayar *</label><input type="date" name="payment_date" id="eppDate" required></div>
+        <div><label>Nominal Bayar (Rp) *</label><input type="text" inputmode="numeric" data-ribuan="1" data-min="1" name="amount" id="eppAmount" required></div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Metode</label>
+          <select name="method" id="eppMethod" class="no-search">
+            <option value="TRANSFER">Transfer Bank</option>
+            <option value="TUNAI">Tunai / Kas</option>
+            <option value="GIRO">Cek / Giro</option>
+          </select>
+        </div>
+        <div><label>No. Referensi / Bukti</label><input type="text" name="reference_no" id="eppRef"></div>
+      </div>
+      <div style="margin-bottom:12px;"><label>Catatan</label><input type="text" name="notes" id="eppNotes"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" onclick="closeEditPurPayModal()">Batal</button>
+        <button type="submit" class="btn">Simpan Perubahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+function openEditPurPayModal(btn) {
+  document.getElementById('editPurPayForm').action = '/purchases/{{ detail.purchase.id }}/payments/' + btn.dataset.id + '/edit';
+  document.getElementById('eppDate').value = btn.dataset.date || '';
+  setRibuanInput(document.getElementById('eppAmount'), btn.dataset.amount || '0');
+  document.getElementById('eppMethod').value = (btn.dataset.method || 'TRANSFER').toUpperCase();
+  document.getElementById('eppRef').value = btn.dataset.ref || '';
+  document.getElementById('eppNotes').value = btn.dataset.notes || '';
+  document.getElementById('editPurPayModal').classList.add('open');
+}
+function closeEditPurPayModal() {
+  document.getElementById('editPurPayModal').classList.remove('open');
+}
+</script>
+{% endif %}
 {% endblock %}
