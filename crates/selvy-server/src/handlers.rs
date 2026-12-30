@@ -1850,6 +1850,108 @@ pub async fn order_confirm_partial_delivery(
     }
 }
 
+#[derive(Deserialize)]
+pub struct UpdatePartialDeliveryForm {
+    pub do_no: String,
+    pub delivery_date: String,
+    pub delivered_at: Option<String>,
+    pub sender_name: Option<String>,
+    pub receiver_name: Option<String>,
+    pub notes: Option<String>,
+    pub items_json: String,
+}
+
+pub async fn order_update_partial_delivery(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, delivery_id)): Path<(String, String)>,
+    Form(form): Form<UpdatePartialDeliveryForm>,
+) -> Response {
+    if !user.can_manage_delivery() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin mengedit Surat Jalan",
+        )
+            .into_response();
+    }
+    let items: Vec<selvy_domain::CreatePartialDeliveryItemInput> =
+        match serde_json::from_str(&form.items_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return Redirect::to(&format!(
+                    "/orders/{id}?flash={}",
+                    wa_percent_encode(&format!("Error format item Surat Jalan: {e}"))
+                ))
+                .into_response();
+            }
+        };
+
+    match OrderRepo::update_partial_delivery(
+        &state.pool,
+        &id,
+        &delivery_id,
+        selvy_domain::UpdatePartialDeliveryInput {
+            do_no: form.do_no,
+            delivery_date: form.delivery_date,
+            delivered_at: form.delivered_at,
+            sender_name: form.sender_name.unwrap_or_default(),
+            receiver_name: form.receiver_name.unwrap_or_default(),
+            notes: form.notes.unwrap_or_default(),
+            items,
+        },
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(()) => Redirect::to(&format!(
+            "/orders/{id}?flash=Surat+Jalan+berhasil+diperbarui#sjSection"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}#sjSection",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn order_delete_partial_delivery(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path((id, delivery_id)): Path<(String, String)>,
+) -> Response {
+    if !user.can_manage_delivery() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Role Anda tidak memiliki izin menghapus Surat Jalan",
+        )
+            .into_response();
+    }
+    match OrderRepo::delete_partial_delivery(
+        &state.pool,
+        &id,
+        &delivery_id,
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(do_no) => Redirect::to(&format!(
+            "/orders/{id}?flash={}#sjSection",
+            wa_percent_encode(&format!(
+                "Surat Jalan {do_no} berhasil dihapus & sisa qty kirim dikembalikan"
+            ))
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash=Error:+{}#sjSection",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
 pub async fn order_partial_delivery_pdf(
     AuthUser(_user): AuthUser,
     State(state): State<AppState>,

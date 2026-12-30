@@ -1816,3 +1816,201 @@ async fn test_online_supplier_inquiry_rfq_and_password_persistence() {
         4_590_000
     );
 }
+
+#[tokio::test]
+async fn test_surat_jalan_full_crud_edit_and_delete() {
+    use selvy_domain::{
+        CreatePartialDeliveryInput, CreatePartialDeliveryItemInput, UpdatePartialDeliveryInput,
+    };
+
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+    let cust = CustomerRepo::upsert(
+        &pool,
+        None,
+        None,
+        "PT. Uji Surat Jalan",
+        "Jl. Merdeka",
+        "Samarinda",
+        "Samarinda",
+        "08123456789",
+        "Pak Uji",
+        "08123456789",
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+
+    let created = OrderRepo::create_order(
+        &pool,
+        CreateOrderInput {
+            customer_id: cust.id.clone(),
+            order_date: "2026-12-30".into(),
+            tax_rate_bps: 0,
+            dp_percent_bps: 0,
+            explicit_dp_amount: None,
+            notes: "".into(),
+            items: vec![CreateOrderItemInput {
+                product_id: None,
+                product_name: "BAN KAWAT R20".into(),
+                unit_code: "SET".into(),
+                qty: 10.0,
+                unit_price: 5_000_000,
+                unit_cost: 4_000_000,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    OrderRepo::record_po_received(
+        &pool,
+        &created.order.id,
+        "PO-SJ-001",
+        "2026-12-30",
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    let oi_id = created.items[0].id.clone();
+
+    // 1. Create batch 1 (6 SET) & batch 2 (4 SET)
+    let d1 = OrderRepo::create_partial_delivery(
+        &pool,
+        &created.order.id,
+        CreatePartialDeliveryInput {
+            delivery_date: "2026-12-30".into(),
+            delivered_at: Some("2026-12-30".into()),
+            sender_name: "Supir A".into(),
+            receiver_name: "Gudang 1".into(),
+            notes: "Tahap 1".into(),
+            items: vec![CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 6.0,
+                item_note: "Batch 1".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    let d2 = OrderRepo::create_partial_delivery(
+        &pool,
+        &created.order.id,
+        CreatePartialDeliveryInput {
+            delivery_date: "2026-12-30".into(),
+            delivered_at: Some("2026-12-30".into()),
+            sender_name: "Supir B".into(),
+            receiver_name: "Gudang 2".into(),
+            notes: "Tahap 2".into(),
+            items: vec![CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 4.0,
+                item_note: "Batch 2".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    // 2. Edit batch 1: over-delivery (7 + 4 = 11 > 10) must be rejected
+    let over = OrderRepo::update_partial_delivery(
+        &pool,
+        &created.order.id,
+        &d1.delivery.id,
+        UpdatePartialDeliveryInput {
+            do_no: "DO-2026-000001".into(),
+            delivery_date: "2026-12-30".into(),
+            delivered_at: Some("2026-12-30".into()),
+            sender_name: "Supir Revisi".into(),
+            receiver_name: "Gudang Revisi".into(),
+            notes: "Over".into(),
+            items: vec![CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 7.0,
+                item_note: "".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await;
+    assert!(over.is_err(), "Over-delivery edit must fail");
+
+    // 3. Edit batch 1 validly: reduce to 5 SET, change driver & do_no -> status reverts to DELIVERING because 1 SET remains!
+    OrderRepo::update_partial_delivery(
+        &pool,
+        &created.order.id,
+        &d1.delivery.id,
+        UpdatePartialDeliveryInput {
+            do_no: "DO-2026-000099".into(),
+            delivery_date: "2026-12-30".into(),
+            delivered_at: Some("2026-12-30".into()),
+            sender_name: "Pak Supir Baru".into(),
+            receiver_name: "Pak Penerima Baru".into(),
+            notes: "Revisi qty 5".into(),
+            items: vec![CreatePartialDeliveryItemInput {
+                order_item_id: oi_id.clone(),
+                qty_delivered: 5.0,
+                item_note: "Revisi 5 SET".into(),
+            }],
+        },
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+
+    let after_edit = OrderRepo::get_detail(&pool, &created.order.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_edit.deliveries[0].delivery.do_no, "DO-2026-000099");
+    assert_eq!(
+        after_edit.deliveries[0].delivery.sender_name,
+        "Pak Supir Baru"
+    );
+    assert!((after_edit.items[0].qty_delivered - 9.0).abs() < 0.001);
+    assert!(after_edit.has_remaining_delivery());
+    assert_eq!(after_edit.order.status, OrderStatus::Delivering);
+
+    // 4. Delete batch 2 -> remaining becomes 5 SET, only 1 delivery remains
+    let deleted_no = OrderRepo::delete_partial_delivery(
+        &pool,
+        &created.order.id,
+        &d2.delivery.id,
+        None,
+        "Owner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(deleted_no, d2.delivery.do_no);
+
+    let after_del = OrderRepo::get_detail(&pool, &created.order.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_del.deliveries.len(), 1);
+    assert!((after_del.items[0].qty_delivered - 5.0).abs() < 0.001);
+    assert_eq!(after_del.order.do_no.as_deref(), Some("DO-2026-000099"));
+
+    // 5. Delete batch 1 -> 0 deliveries, order status cleanly returns to PO_RECEIVED
+    OrderRepo::delete_partial_delivery(&pool, &created.order.id, &d1.delivery.id, None, "Owner")
+        .await
+        .unwrap();
+    let after_del_all = OrderRepo::get_detail(&pool, &created.order.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(after_del_all.deliveries.is_empty());
+    assert_eq!(after_del_all.order.do_no, None);
+    assert_eq!(after_del_all.order.status, OrderStatus::PoReceived);
+}

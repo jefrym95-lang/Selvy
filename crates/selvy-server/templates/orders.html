@@ -47,6 +47,7 @@
       <div style="margin-bottom:10px;"><label>Catatan Pengiriman</label><input type="text" name="delivery_notes" id="pullDoNotes"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="submit" class="btn btn-accent btn-sm">Simpan Surat Jalan</button>
+        <a id="pullDoManageBtn" href="#" class="btn btn-secondary btn-sm">✎ Kelola / Edit &amp; Hapus Surat Jalan</a>
         <a id="pullDoPrintBtn" href="#" target="_blank" class="btn btn-secondary btn-sm">Print A4 Surat Jalan</a>
       </div>
     </form>
@@ -279,6 +280,8 @@ async function pullOrderForPanel(id, kind) {
     if (ps) ps.value = o.sender_name || '';
     document.getElementById('pullDoReceiver').value = o.receiver_name || '';
     document.getElementById('pullDoNotes').value = o.delivery_notes || '';
+    const mb = document.getElementById('pullDoManageBtn');
+    if (mb) mb.href = '/orders/' + o.id + '#sjSection';
     document.getElementById('pullDoPrintBtn').href = '/orders/' + o.id + '/print/delivery';
     document.getElementById('pullDoInfo').innerHTML = `<div><strong>${o.customer_name}</strong> • No SJ: <span class="mono">${o.do_no || '-'}</span> • PO: <span class="mono">${o.po_number}</span></div><ul style="margin:6px 0 0 18px;padding:0;">${itemsHtml}</ul>`;
   } else {

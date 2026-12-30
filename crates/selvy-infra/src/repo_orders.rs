@@ -1908,6 +1908,318 @@ impl OrderRepo {
         Ok(())
     }
 
+    async fn sync_order_delivery_summary(pool: &SqlitePool, order_id: &str) -> anyhow::Result<()> {
+        let Some(detail) = Self::get_detail(pool, order_id).await? else {
+            return Ok(());
+        };
+        let now = Utc::now().to_rfc3339();
+
+        // Re-sequence batch_no cleanly (1..=N) in order of creation/batch_no
+        for (idx, d) in detail.deliveries.iter().enumerate() {
+            let expected_batch = idx as i32 + 1;
+            if d.delivery.batch_no != expected_batch {
+                sqlx::query("UPDATE delivery_orders SET batch_no = ? WHERE id = ?")
+                    .bind(expected_batch)
+                    .bind(&d.delivery.id)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+
+        if detail.deliveries.is_empty() {
+            let next_status = if detail.order.status == OrderStatus::Paid {
+                OrderStatus::Paid
+            } else if detail.order.status.has_po() {
+                OrderStatus::PoReceived
+            } else {
+                detail.order.status
+            };
+            sqlx::query(
+                "UPDATE orders
+                 SET status = ?, do_no = NULL, delivery_date = NULL, delivered_at = NULL, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(next_status.as_str())
+            .bind(&now)
+            .bind(order_id)
+            .execute(pool)
+            .await?;
+            return Ok(());
+        }
+
+        let combined_do_no = detail
+            .deliveries
+            .iter()
+            .map(|d| d.delivery.do_no.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        let all_shipped = !detail.has_remaining_delivery();
+        let all_confirmed = detail.deliveries.iter().all(|d| {
+            d.delivery
+                .delivered_at
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        });
+
+        let latest = detail.deliveries.last().expect("non-empty deliveries");
+        let latest_delivery_date = latest.delivery.delivery_date.clone();
+        let latest_delivered_at = if all_shipped && all_confirmed {
+            detail
+                .deliveries
+                .iter()
+                .filter_map(|d| d.delivery.delivered_at.as_deref())
+                .filter(|s| !s.trim().is_empty())
+                .max()
+                .map(ToString::to_string)
+        } else {
+            None
+        };
+
+        let next_status = if detail.order.status == OrderStatus::Paid {
+            OrderStatus::Paid
+        } else if all_shipped && all_confirmed {
+            OrderStatus::Delivered
+        } else {
+            OrderStatus::Delivering
+        };
+
+        sqlx::query(
+            "UPDATE orders
+             SET status = ?, do_no = ?, delivery_date = ?, delivered_at = ?,
+                 sender_name = CASE WHEN ? != '' THEN ? ELSE sender_name END,
+                 receiver_name = CASE WHEN ? != '' THEN ? ELSE receiver_name END,
+                 updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(next_status.as_str())
+        .bind(&combined_do_no)
+        .bind(&latest_delivery_date)
+        .bind(&latest_delivered_at)
+        .bind(latest.delivery.sender_name.trim())
+        .bind(latest.delivery.sender_name.trim())
+        .bind(latest.delivery.receiver_name.trim())
+        .bind(latest.delivery.receiver_name.trim())
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn update_partial_delivery(
+        pool: &SqlitePool,
+        order_id: &str,
+        delivery_id: &str,
+        input: selvy_domain::UpdatePartialDeliveryInput,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<()> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .ok_or_else(|| anyhow!("Order tidak ditemukan"))?;
+        let existing = detail
+            .deliveries
+            .iter()
+            .find(|d| d.delivery.id == delivery_id)
+            .ok_or_else(|| anyhow!("Surat Jalan tidak ditemukan pada order ini"))?;
+
+        let new_do_no = if input.do_no.trim().is_empty() {
+            existing.delivery.do_no.clone()
+        } else {
+            input.do_no.trim().to_string()
+        };
+        if new_do_no != existing.delivery.do_no {
+            let dup: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM delivery_orders WHERE do_no = ? AND id != ?",
+            )
+            .bind(&new_do_no)
+            .bind(delivery_id)
+            .fetch_one(pool)
+            .await?;
+            if dup > 0 {
+                return Err(anyhow!(
+                    "Nomor Surat Jalan '{}' sudah digunakan oleh Surat Jalan lain",
+                    new_do_no
+                ));
+            }
+        }
+
+        // Compute already-delivered qty on OTHER batches (excluding this delivery_id)
+        let mut other_delivered_by_oi: HashMap<String, f64> = HashMap::new();
+        for d in &detail.deliveries {
+            if d.delivery.id == delivery_id {
+                continue;
+            }
+            for di in &d.items {
+                *other_delivered_by_oi
+                    .entry(di.order_item_id.clone())
+                    .or_insert(0.0) += di.qty_delivered;
+            }
+        }
+
+        let mut item_by_id: HashMap<String, &OrderItem> = HashMap::new();
+        for oi in &detail.items {
+            item_by_id.insert(oi.id.clone(), oi);
+        }
+
+        let mut prepared: Vec<(String, String, String, f64, String)> = Vec::new();
+        let mut requested_by_oi: HashMap<String, f64> = HashMap::new();
+        for it in &input.items {
+            if it.qty_delivered <= 0.0001 {
+                continue;
+            }
+            let Some(oi) = item_by_id.get(&it.order_item_id) else {
+                continue;
+            };
+            let other = other_delivered_by_oi.get(&oi.id).copied().unwrap_or(0.0);
+            let acc = requested_by_oi.entry(oi.id.clone()).or_insert(0.0);
+            *acc += it.qty_delivered;
+            let max_allowed = (oi.qty - other).max(0.0);
+            if *acc > max_allowed + 0.0001 {
+                return Err(anyhow!(
+                    "Qty kirim '{}' ({:.2}) melebihi sisa order yang tersedia ({:.2})",
+                    oi.product_name_snapshot,
+                    *acc,
+                    max_allowed
+                ));
+            }
+            prepared.push((
+                oi.id.clone(),
+                oi.product_name_snapshot.clone(),
+                oi.unit_snapshot.clone(),
+                it.qty_delivered,
+                it.item_note.trim().to_string(),
+            ));
+        }
+        if prepared.is_empty() {
+            return Err(anyhow!(
+                "Minimal 1 item harus memiliki qty kirim > 0 (atau gunakan tombol Hapus Surat Jalan)"
+            ));
+        }
+
+        let delivery_date = if input.delivery_date.trim().is_empty() {
+            existing.delivery.delivery_date.clone()
+        } else {
+            input.delivery_date.trim().to_string()
+        };
+        let delivered_at = input
+            .delivered_at
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "UPDATE delivery_orders
+             SET do_no = ?, delivery_date = ?, delivered_at = ?,
+                 sender_name = ?, receiver_name = ?, notes = ?
+             WHERE id = ? AND order_id = ?",
+        )
+        .bind(&new_do_no)
+        .bind(&delivery_date)
+        .bind(&delivered_at)
+        .bind(input.sender_name.trim())
+        .bind(input.receiver_name.trim())
+        .bind(input.notes.trim())
+        .bind(delivery_id)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query("DELETE FROM delivery_order_items WHERE delivery_order_id = ?")
+            .bind(delivery_id)
+            .execute(&mut *tx)
+            .await?;
+
+        for (oi_id, pname, unit, qty, note) in prepared {
+            sqlx::query(
+                "INSERT INTO delivery_order_items (
+                    id, delivery_order_id, order_item_id, product_name_snapshot,
+                    unit_snapshot, qty_delivered, item_note
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(delivery_id)
+            .bind(&oi_id)
+            .bind(&pname)
+            .bind(&unit)
+            .bind(qty)
+            .bind(&note)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+        Self::sync_order_delivery_summary(pool, order_id).await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "PARTIAL_DELIVERY_UPDATED",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "delivery_id": delivery_id,
+                "old_do_no": existing.delivery.do_no,
+                "new_do_no": new_do_no,
+                "delivery_date": delivery_date,
+                "sender_name": input.sender_name.trim(),
+                "receiver_name": input.receiver_name.trim(),
+            }),
+        )
+        .await;
+
+        Ok(())
+    }
+
+    pub async fn delete_partial_delivery(
+        pool: &SqlitePool,
+        order_id: &str,
+        delivery_id: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<String> {
+        let do_no: String =
+            sqlx::query_scalar("SELECT do_no FROM delivery_orders WHERE id = ? AND order_id = ?")
+                .bind(delivery_id)
+                .bind(order_id)
+                .fetch_optional(pool)
+                .await?
+                .ok_or_else(|| anyhow!("Surat Jalan tidak ditemukan pada order ini"))?;
+
+        sqlx::query("DELETE FROM delivery_order_items WHERE delivery_order_id = ?")
+            .bind(delivery_id)
+            .execute(pool)
+            .await?;
+        sqlx::query("DELETE FROM delivery_orders WHERE id = ? AND order_id = ?")
+            .bind(delivery_id)
+            .bind(order_id)
+            .execute(pool)
+            .await?;
+
+        Self::sync_order_delivery_summary(pool, order_id).await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "PARTIAL_DELIVERY_DELETED",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "delivery_id": delivery_id,
+                "do_no": do_no,
+            }),
+        )
+        .await;
+
+        Ok(do_no)
+    }
+
     pub async fn list_all_payments_with_order(
         pool: &SqlitePool,
     ) -> anyhow::Result<Vec<(Payment, String, String, String)>> {

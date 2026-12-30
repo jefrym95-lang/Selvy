@@ -407,6 +407,18 @@ pub struct CreatePartialDeliveryInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdatePartialDeliveryInput {
+    pub do_no: String,
+    pub delivery_date: String,
+    pub delivered_at: Option<String>,
+    #[serde(default)]
+    pub sender_name: String,
+    pub receiver_name: String,
+    pub notes: String,
+    pub items: Vec<CreatePartialDeliveryItemInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Payment {
     pub id: String,
     pub order_id: String,
