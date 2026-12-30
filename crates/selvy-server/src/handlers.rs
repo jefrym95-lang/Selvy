@@ -4970,6 +4970,114 @@ pub async fn settings_delete_user(
     }
 }
 
+pub async fn settings_impersonate_user(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(target_id): Path<String>,
+) -> Response {
+    // Strictly ONLY hidden Superadmin (is_hidden = 1 && OWNER) can Auto-Login to other users.
+    if !user.is_superadmin() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Superadmin yang memiliki izin Auto Login ke akun user lain",
+        )
+            .into_response();
+    }
+    if target_id == user.id {
+        return Redirect::to("/settings?tab=users&flash=Anda+sudah+masuk+di+akun+sendiri")
+            .into_response();
+    }
+
+    match AuthRepo::create_impersonation_session(&state.pool, &target_id, &user.id, 12).await {
+        Ok((new_token, target_user)) => {
+            if let Some(old_cookie) = jar.get(SESSION_COOKIE_NAME) {
+                let _ = AuthRepo::delete_session(&state.pool, old_cookie.value()).await;
+            }
+            let mut cookie = Cookie::new(SESSION_COOKIE_NAME, new_token);
+            cookie.set_path("/");
+            cookie.set_http_only(true);
+            cookie.set_same_site(SameSite::Lax);
+            cookie.set_secure(is_cookie_secure());
+
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AUTH",
+                &target_user.id,
+                "IMPERSONATE_START",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "superadmin": user.username,
+                    "target_username": target_user.username,
+                    "target_role": target_user.role_code,
+                }),
+            )
+            .await;
+
+            (
+                jar.add(cookie),
+                Redirect::to(&format!(
+                    "/?flash={}",
+                    wa_percent_encode(&format!(
+                        "Mode Superadmin Auto-Login aktif sebagai {} ({})",
+                        target_user.full_name, target_user.role_name
+                    ))
+                )),
+            )
+                .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=users&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn impersonate_stop(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Response {
+    let Some(cur_cookie) = jar.get(SESSION_COOKIE_NAME) else {
+        return Redirect::to("/login").into_response();
+    };
+    match AuthRepo::stop_impersonation_session(&state.pool, cur_cookie.value(), 72).await {
+        Ok(Some((super_token, super_user))) => {
+            let mut cookie = Cookie::new(SESSION_COOKIE_NAME, super_token);
+            cookie.set_path("/");
+            cookie.set_http_only(true);
+            cookie.set_same_site(SameSite::Lax);
+            cookie.set_secure(is_cookie_secure());
+
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AUTH",
+                &super_user.id,
+                "IMPERSONATE_STOP",
+                Some(&super_user.id),
+                &super_user.full_name,
+                serde_json::json!({
+                    "returned_from_username": user.username,
+                }),
+            )
+            .await;
+
+            (
+                jar.add(cookie),
+                Redirect::to("/settings?tab=users&flash=Berhasil+kembali+ke+akun+Superadmin"),
+            )
+                .into_response()
+        }
+        _ => (
+            StatusCode::FORBIDDEN,
+            "Sesi saat ini bukan mode Superadmin Auto-Login",
+        )
+            .into_response(),
+    }
+}
+
 pub async fn trigger_gsheets_sync(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,

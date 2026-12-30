@@ -76,6 +76,11 @@ fn user_from_joined_row(r: &sqlx::sqlite::SqliteRow) -> User {
         role_name: role_name.unwrap_or(role_code),
         permissions,
         is_active: r.get::<i64, _>("is_active") != 0,
+        is_hidden: r.try_get::<i64, _>("is_hidden").unwrap_or(0) != 0,
+        impersonated_by_name: r
+            .try_get::<Option<String>, _>("impersonated_by_name")
+            .ok()
+            .flatten(),
         created_at: r.get("created_at"),
     }
 }
@@ -359,7 +364,7 @@ impl AuthRepo {
             "SELECT u.id, u.username, u.full_name, u.email, u.password_hash, u.role,
                     COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
                     r.name AS role_name, r.permissions_json,
-                    u.is_active, u.created_at
+                    u.is_active, COALESCE(u.is_hidden, 0) AS is_hidden, u.created_at
              FROM users u
              LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
              WHERE (u.username = ? OR LOWER(u.email) = LOWER(?)) AND u.is_active = 1
@@ -392,7 +397,8 @@ impl AuthRepo {
         let now = Utc::now();
         let expires_at = (now + Duration::hours(ttl_hours)).to_rfc3339();
         sqlx::query(
-            "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO sessions (token_hash, user_id, expires_at, created_at, impersonator_user_id)
+             VALUES (?, ?, ?, ?, NULL)",
         )
         .bind(&token_hash)
         .bind(user_id)
@@ -401,6 +407,112 @@ impl AuthRepo {
         .execute(pool)
         .await?;
         Ok(token)
+    }
+
+    /// Creates an impersonation session so the hidden Superadmin can auto-login as any active user
+    /// and switch back to Superadmin in 1 click.
+    pub async fn create_impersonation_session(
+        pool: &SqlitePool,
+        target_user_id: &str,
+        superadmin_user_id: &str,
+        ttl_hours: i64,
+    ) -> anyhow::Result<(String, User)> {
+        let is_valid_superadmin: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users
+             WHERE id = ? AND is_active = 1 AND COALESCE(is_hidden, 0) = 1
+               AND COALESCE(NULLIF(role_code, ''), role) = 'OWNER'",
+        )
+        .bind(superadmin_user_id)
+        .fetch_one(pool)
+        .await?;
+        if is_valid_superadmin == 0 {
+            return Err(anyhow!(
+                "Hanya Superadmin yang diperbolehkan melakukan Auto Login"
+            ));
+        }
+
+        let target_row = sqlx::query(
+            "SELECT u.id, u.username, u.full_name, u.email, u.role,
+                    COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
+                    r.name AS role_name, r.permissions_json,
+                    u.is_active, COALESCE(u.is_hidden, 0) AS is_hidden, u.created_at
+             FROM users u
+             LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
+             WHERE u.id = ? AND COALESCE(u.is_hidden, 0) = 0 AND u.is_active = 1",
+        )
+        .bind(target_user_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| anyhow!("User tujuan tidak ditemukan atau sedang nonaktif"))?;
+
+        let target_user = user_from_joined_row(&target_row);
+
+        let token = generate_session_token();
+        let token_hash = hash_token(&token);
+        let now = Utc::now();
+        let expires_at = (now + Duration::hours(ttl_hours)).to_rfc3339();
+        sqlx::query(
+            "INSERT INTO sessions (token_hash, user_id, expires_at, created_at, impersonator_user_id)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&token_hash)
+        .bind(&target_user.id)
+        .bind(&expires_at)
+        .bind(now.to_rfc3339())
+        .bind(superadmin_user_id)
+        .execute(pool)
+        .await?;
+
+        Ok((token, target_user))
+    }
+
+    /// Ends an active impersonation session and issues a fresh session for the original Superadmin.
+    pub async fn stop_impersonation_session(
+        pool: &SqlitePool,
+        current_token: &str,
+        ttl_hours: i64,
+    ) -> anyhow::Result<Option<(String, User)>> {
+        let token_hash = hash_token(current_token);
+        let now = Utc::now().to_rfc3339();
+        let impersonator_id: Option<String> = sqlx::query_scalar(
+            "SELECT impersonator_user_id FROM sessions
+             WHERE token_hash = ? AND expires_at > ? AND impersonator_user_id IS NOT NULL",
+        )
+        .bind(&token_hash)
+        .bind(&now)
+        .fetch_optional(pool)
+        .await?
+        .flatten();
+
+        let Some(super_id) = impersonator_id else {
+            return Ok(None);
+        };
+
+        let super_row = sqlx::query(
+            "SELECT u.id, u.username, u.full_name, u.email, u.role,
+                    COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
+                    r.name AS role_name, r.permissions_json,
+                    u.is_active, COALESCE(u.is_hidden, 0) AS is_hidden, u.created_at
+             FROM users u
+             LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
+             WHERE u.id = ? AND u.is_active = 1 AND COALESCE(u.is_hidden, 0) = 1",
+        )
+        .bind(&super_id)
+        .fetch_optional(pool)
+        .await?;
+
+        let Some(super_row) = super_row else {
+            return Ok(None);
+        };
+        let super_user = user_from_joined_row(&super_row);
+
+        sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+            .bind(&token_hash)
+            .execute(pool)
+            .await?;
+
+        let new_token = Self::create_session(pool, &super_user.id, ttl_hours).await?;
+        Ok(Some((new_token, super_user)))
     }
 
     pub async fn get_user_by_session(
@@ -413,10 +525,13 @@ impl AuthRepo {
             "SELECT u.id, u.username, u.full_name, u.email, u.role,
                     COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
                     r.name AS role_name, r.permissions_json,
-                    u.is_active, u.created_at
+                    u.is_active, COALESCE(u.is_hidden, 0) AS is_hidden,
+                    imp.full_name AS impersonated_by_name,
+                    u.created_at
              FROM sessions s
              JOIN users u ON u.id = s.user_id
              LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
+             LEFT JOIN users imp ON imp.id = s.impersonator_user_id AND COALESCE(imp.is_hidden, 0) = 1
              WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1",
         )
         .bind(&token_hash)
@@ -441,7 +556,7 @@ impl AuthRepo {
             "SELECT u.id, u.username, u.full_name, u.email, u.role,
                     COALESCE(NULLIF(u.role_code, ''), u.role) AS effective_role_code,
                     r.name AS role_name, r.permissions_json,
-                    u.is_active, u.created_at
+                    u.is_active, COALESCE(u.is_hidden, 0) AS is_hidden, u.created_at
              FROM users u
              LEFT JOIN roles r ON r.code = COALESCE(NULLIF(u.role_code, ''), u.role)
              WHERE COALESCE(u.is_hidden, 0) = 0
@@ -511,6 +626,8 @@ impl AuthRepo {
             role_name: role_def.name,
             permissions: role_def.permissions,
             is_active: true,
+            is_hidden: false,
+            impersonated_by_name: None,
             created_at: now,
         })
     }

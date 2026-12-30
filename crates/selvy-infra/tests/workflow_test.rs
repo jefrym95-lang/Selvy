@@ -2357,3 +2357,97 @@ async fn test_stock_ledger_purchase_delivery_and_adjustment_opname() {
         "Every stock movement must have an immutable ledger entry"
     );
 }
+
+#[tokio::test]
+async fn test_superadmin_auto_login_impersonation_and_return() {
+    let pool = create_pool("sqlite::memory:").await.unwrap();
+
+    selvy_infra::AuthRepo::ensure_hidden_superuser(
+        &pool,
+        "jefry.m95@gmail.com",
+        "SuperSecret99!",
+        "Jefri (Superadmin)",
+    )
+    .await
+    .unwrap();
+    selvy_infra::AuthRepo::ensure_default_owner(&pool, "admin", "AdminPass99!", "Owner Utama")
+        .await
+        .unwrap();
+    selvy_infra::AuthRepo::ensure_default_staff_admin(
+        &pool,
+        "staff_admin",
+        "StaffPass99!",
+        "Staff Operasional",
+    )
+    .await
+    .unwrap();
+
+    let su = selvy_infra::AuthRepo::authenticate(&pool, "jefry.m95@gmail.com", "SuperSecret99!")
+        .await
+        .unwrap()
+        .unwrap();
+    let owner = selvy_infra::AuthRepo::authenticate(&pool, "admin", "AdminPass99!")
+        .await
+        .unwrap()
+        .unwrap();
+    let staff = selvy_infra::AuthRepo::authenticate(&pool, "staff_admin", "StaffPass99!")
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(su.is_superadmin());
+    assert!(!owner.is_superadmin());
+    assert!(!staff.is_superadmin());
+
+    // Regular Owner MUST be rejected from creating an impersonation session
+    let denied =
+        selvy_infra::AuthRepo::create_impersonation_session(&pool, &staff.id, &owner.id, 12).await;
+    assert!(
+        denied.is_err(),
+        "Regular Owner must NOT be allowed to impersonate users"
+    );
+
+    // Hidden Superadmin CAN auto-login as Staff Admin
+    let (imp_token, target) =
+        selvy_infra::AuthRepo::create_impersonation_session(&pool, &staff.id, &su.id, 12)
+            .await
+            .unwrap();
+    assert_eq!(target.username, "staff_admin");
+
+    let loaded = selvy_infra::AuthRepo::get_user_by_session(&pool, &imp_token)
+        .await
+        .unwrap()
+        .expect("impersonation session must resolve");
+    assert_eq!(loaded.username, "staff_admin");
+    assert_eq!(loaded.role_code, "STAFF_ADMIN");
+    assert!(!loaded.is_superadmin());
+    assert!(loaded.is_impersonating());
+    assert_eq!(
+        loaded.impersonated_by_name.as_deref(),
+        Some("Jefri (Superadmin)")
+    );
+
+    // Returning to Superadmin invalidates impersonation session and restores Superadmin session
+    let (restored_token, restored_su) =
+        selvy_infra::AuthRepo::stop_impersonation_session(&pool, &imp_token, 72)
+            .await
+            .unwrap()
+            .expect("must restore superadmin session");
+    assert_eq!(restored_su.id, su.id);
+    assert!(restored_su.is_superadmin());
+
+    // Old impersonation token is deleted
+    assert!(
+        selvy_infra::AuthRepo::get_user_by_session(&pool, &imp_token)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let restored_loaded = selvy_infra::AuthRepo::get_user_by_session(&pool, &restored_token)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(restored_loaded.is_superadmin());
+    assert!(!restored_loaded.is_impersonating());
+}

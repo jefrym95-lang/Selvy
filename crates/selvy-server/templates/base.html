@@ -767,6 +767,11 @@
         {% endif %}
         <a class="hdr-pop-item" href="/notifications">Pusat Notifikasi</a>
         <a class="hdr-pop-item" href="/docs">Dokumentasi &amp; Video Tutorial</a>
+        {% if user.is_impersonating() %}
+        <form method="post" action="/impersonate/stop" style="margin-top:4px;border-top:1px solid var(--border);padding-top:6px;">
+          <button type="submit" class="hdr-pop-item" style="width:100%;border:none;background:#fff7ed;cursor:pointer;color:#9a3412;font-weight:700;">↩ Kembali ke Superadmin</button>
+        </form>
+        {% endif %}
         <form method="post" action="/logout" style="margin-top:4px;border-top:1px solid var(--border);padding-top:6px;">
           <button type="submit" class="hdr-pop-item" style="width:100%;border:none;background:transparent;cursor:pointer;color:var(--danger);font-weight:600;">Keluar (Logout)</button>
         </form>
@@ -965,6 +970,18 @@
   </aside>
 
   <div class="content-col">
+    {% if user.is_impersonating() %}
+    <div class="no-print" style="background:linear-gradient(90deg,#7c2d12 0%,#b45309 100%);color:#fff;padding:9px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,0.18);">
+      <div>
+        <strong>🔑 Mode Superadmin Auto-Login:</strong>
+        Sedang masuk sebagai <strong>{{ user.full_name }}</strong>
+        (<span class="mono">{{ user.username }}</span> • {{ user.role_name }})
+      </div>
+      <form method="post" action="/impersonate/stop" style="margin:0;">
+        <button type="submit" class="btn btn-sm" style="background:#fff;color:#9a3412;border:none;font-weight:800;padding:5px 12px;border-radius:999px;">↩ Kembali ke Superadmin</button>
+      </form>
+    </div>
+    {% endif %}
     <main class="main">
       {% block content %}{% endblock %}
     </main>

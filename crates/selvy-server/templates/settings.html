@@ -467,6 +467,11 @@
     {% else if active_tab == "users" %}
     <div class="card">
       <h2>Manajemen User &amp; Penugasan Role</h2>
+      {% if user.is_superadmin() %}
+      <div style="margin-bottom:14px;padding:10px 14px;border-radius:10px;background:#fef3c7;border:1px solid #f59e0b;color:#78350f;font-size:12.5px;line-height:1.5;">
+        <strong>Mode Superadmin Aktif:</strong> Klik tombol <strong>🔑 Auto Login</strong> pada baris user mana saja untuk langsung masuk ke akun tersebut tanpa password. Anda bisa kembali ke akun Superadmin kapan saja dalam 1 klik lewat banner di bagian atas layar.
+      </div>
+      {% endif %}
       <div class="table-wrap" style="margin-bottom:18px;">
         <table>
           <thead><tr><th>Username</th><th>Nama Lengkap</th><th>Role Aktif</th><th>Status</th><th>Ubah Role</th><th>Aksi</th></tr></thead>
@@ -489,6 +494,11 @@
               </td>
               <td style="white-space:nowrap;">
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  {% if user.is_superadmin() && u.is_active && u.id != user.id %}
+                  <form method="post" action="/settings/users/{{ u.id }}/impersonate" style="margin:0;">
+                    <button type="submit" class="btn btn-sm" style="background:#0f766e;color:#fff;border-color:#0f766e;" title="Masuk otomatis ke akun {{ u.username }} tanpa password">🔑 Auto Login</button>
+                  </form>
+                  {% endif %}
                   <button type="button" class="btn btn-sm"
                     data-id="{{ u.id }}"
                     data-username="{{ u.username }}"

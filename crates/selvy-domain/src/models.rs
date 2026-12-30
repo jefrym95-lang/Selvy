@@ -29,12 +29,24 @@ pub struct User {
     pub role_name: String,
     pub permissions: Vec<String>,
     pub is_active: bool,
+    #[serde(default)]
+    pub is_hidden: bool,
+    #[serde(default)]
+    pub impersonated_by_name: Option<String>,
     pub created_at: String,
 }
 
 impl User {
     pub fn has_perm(&self, perm: &str) -> bool {
         self.role_code == "OWNER" || self.permissions.iter().any(|p| p == perm)
+    }
+
+    pub fn is_superadmin(&self) -> bool {
+        self.is_hidden && self.role_code == "OWNER"
+    }
+
+    pub fn is_impersonating(&self) -> bool {
+        self.impersonated_by_name.is_some()
     }
 
     pub fn can_view_cost_and_profit(&self) -> bool {

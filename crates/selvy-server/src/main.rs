@@ -260,6 +260,11 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::settings_toggle_user),
         )
         .route(
+            "/settings/users/{id}/impersonate",
+            post(handlers::settings_impersonate_user),
+        )
+        .route("/impersonate/stop", post(handlers::impersonate_stop))
+        .route(
             "/settings/sync-sheets",
             post(handlers::trigger_gsheets_sync),
         )
