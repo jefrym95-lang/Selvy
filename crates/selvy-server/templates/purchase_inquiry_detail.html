@@ -116,8 +116,14 @@
           </td>
           <td style="white-space:nowrap;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <button type="button" class="btn btn-sm" style="background:#16a34a;" onclick="openWaFromHref('{{ v.wa_url }}','{{ v.supplier_phone }}','','Kirim Link Inquiry WA — {{ v.supplier_name }}')">Kirim WA</button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="copyRfqLink('{{ v.public_url }}', this)">Salin Link</button>
+              <button type="button" class="btn btn-sm" style="background:#16a34a;"
+                data-wa-url="{{ v.wa_url }}"
+                data-phone="{{ v.supplier_phone }}"
+                data-title="Kirim Link Inquiry WA — {{ v.supplier_name }}"
+                onclick="openWaBtn(this)">Kirim WA</button>
+              <button type="button" class="btn btn-secondary btn-sm"
+                data-copy="{{ v.public_url }}"
+                onclick="copyTextBtn(this)">Salin Link</button>
               <a href="/rfq/{{ v.public_token }}" target="_blank" class="btn btn-secondary btn-sm">Preview Form</a>
             </div>
           </td>
@@ -212,17 +218,4 @@
   {% endfor %}
 </div>
 
-<script>
-function copyRfqLink(url, btn) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(url).then(function() {
-      const old = btn.textContent;
-      btn.textContent = '✓ Tersalin!';
-      setTimeout(function() { btn.textContent = old; }, 1800);
-    });
-  } else {
-    prompt('Salin link publik supplier berikut:', url);
-  }
-}
-</script>
 {% endblock %}

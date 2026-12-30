@@ -11,7 +11,7 @@
   <div class="doc-actions-bar">
     <div class="doc-group">
       <span class="doc-group-label">Penawaran</span>
-      <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_quotation_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Penawaran')">
+      <button type="button" class="btn-doc btn-doc-wa" data-wa-url="{{ wa_quotation_url }}" data-phone="{{ cust_phone }}" data-alt="{{ cust_alt_phone }}" data-title="Kirim WA Penawaran" onclick="openWaBtn(this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
         WA
       </button>
@@ -27,7 +27,7 @@
     {% if detail.order.status.has_po() %}
     <div class="doc-group">
       <span class="doc-group-label">Surat Jalan</span>
-      <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_delivery_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Surat Jalan (DO)')">
+      <button type="button" class="btn-doc btn-doc-wa" data-wa-url="{{ wa_delivery_url }}" data-phone="{{ cust_phone }}" data-alt="{{ cust_alt_phone }}" data-title="Kirim WA Surat Jalan (DO)" onclick="openWaBtn(this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
         WA
       </button>
@@ -42,7 +42,7 @@
     </div>
     <div class="doc-group">
       <span class="doc-group-label">Invoice</span>
-      <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_invoice_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Kirim WA Invoice')">
+      <button type="button" class="btn-doc btn-doc-wa" data-wa-url="{{ wa_invoice_url }}" data-phone="{{ cust_phone }}" data-alt="{{ cust_alt_phone }}" data-title="Kirim WA Invoice" onclick="openWaBtn(this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
         WA
       </button>
@@ -69,7 +69,7 @@
     <strong style="color:#991b1b;font-size:13px;">⚠ Invoice Terlambat {{ detail.order.days_overdue_today() }} Hari</strong>
     <div style="font-size:12px;color:#7f1d1d;margin-top:2px;">Jatuh tempo: <strong>{{ detail.order.due_date_str()|date_id }}</strong> ({{ detail.order.terms_label() }}) • Sisa tagihan: <strong>{{ detail.order.remaining_amount|idr }}</strong></div>
   </div>
-  <button type="button" class="btn-doc btn-doc-wa" onclick="openWaFromHref('{{ wa_invoice_url }}','{{ cust_phone }}','{{ cust_alt_phone }}','Tagih WA Invoice Terlambat')">Tagih WA Sekarang</button>
+  <button type="button" class="btn-doc btn-doc-wa" data-wa-url="{{ wa_invoice_url }}" data-phone="{{ cust_phone }}" data-alt="{{ cust_alt_phone }}" data-title="Tagih WA Invoice Terlambat" onclick="openWaBtn(this)">Tagih WA Sekarang</button>
 </div>
 {% endif %}
 
@@ -92,7 +92,7 @@
       <div style="font-size:12px;margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;" class="muted">
         <span>Link Penawaran Publik:</span>
         <a href="/q/{{ detail.order.public_token }}" target="_blank" class="mono" style="overflow-wrap:anywhere;word-break:break-all;max-width:100%;"><strong>{{ public_quote_url }}</strong></a>
-        <button type="button" class="btn btn-secondary btn-sm" style="min-height:26px;padding:2px 8px;flex-shrink:0;" onclick="navigator.clipboard&&navigator.clipboard.writeText('{{ public_quote_url }}');alert('Link penawaran publik disalin!');">Salin Link</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="min-height:26px;padding:2px 8px;flex-shrink:0;" data-copy="{{ public_quote_url }}" onclick="copyTextBtn(this)">Salin Link</button>
       </div>
     </div>
     {% if can_approve_quotation %}
@@ -107,18 +107,6 @@
     {% endif %}
   </div>
 </div>
-
-<script>
-function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
-  try {
-    const u = new URL(waUrl);
-    const msg = u.searchParams.get('text') || '';
-    openWaComposer(primaryPhone, altPhone, msg, title);
-  } catch (e) {
-    window.open(waUrl, '_blank', 'noopener');
-  }
-}
-</script>
 
 <div class="grid grid-5" style="margin-bottom:18px;">
   <div class="kpi-card">

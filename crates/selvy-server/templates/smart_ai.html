@@ -94,7 +94,10 @@
             <td class="num"><strong>{{ hp.amount|idr }}</strong></td>
             <td>
               <button type="button" class="btn-wa-sm"
-                onclick="openAiFollowupWa('{{ hp.customer_name }}', '{{ hp.doc_no }}', '{{ hp.amount|idr }}', '{{ hp.order_id }}')">
+                data-cust="{{ hp.customer_name }}"
+                data-doc="{{ hp.doc_no }}"
+                data-amount="{{ hp.amount|idr }}"
+                onclick="openAiFollowupWaBtn(this)">
                 Follow-up
               </button>
             </td>
@@ -131,7 +134,11 @@
             <td><span class="badge b-ok">{{ rr.days_since }} Hari</span></td>
             <td>
               <button type="button" class="btn-wa-sm"
-                onclick="openAiRepeatWa('{{ rr.contact_phone }}', '{{ rr.customer_name }}', '{{ rr.last_item_name }}', {{ rr.days_since }})">
+                data-phone="{{ rr.contact_phone }}"
+                data-cust="{{ rr.customer_name }}"
+                data-item="{{ rr.last_item_name }}"
+                data-days="{{ rr.days_since }}"
+                onclick="openAiRepeatWaBtn(this)">
                 Ingatkan
               </button>
             </td>
@@ -171,7 +178,11 @@
             </td>
             <td>
               <button type="button" class="btn-wa-sm"
-                onclick="openAiRepeatWa('{{ rp.contact_phone }}', '{{ rp.customer_name }}', '{{ rp.last_item_name }}', {{ rp.days_since }})">
+                data-phone="{{ rp.contact_phone }}"
+                data-cust="{{ rp.customer_name }}"
+                data-item="{{ rp.last_item_name }}"
+                data-days="{{ rp.days_since }}"
+                onclick="openAiRepeatWaBtn(this)">
                 {% if rp.is_overdue %}Chat (Terlambat){% else %}Chat Sapaan{% endif %}
               </button>
             </td>
@@ -283,7 +294,7 @@
           <td>{{ col.days_overdue }} hari</td>
           <td class="num" style="color:var(--danger);font-weight:700;">{{ col.remaining_amount|idr }}</td>
           <td><span class="badge {% if col.risk_level == "KRITIS" %}b-cancel{% else %}b-wait{% endif %}">{{ col.risk_level }}</span></td>
-          <td><button type="button" class="btn-wa-sm" onclick="openAiCollectionWa('{{ col.customer_name }}', '{{ col.doc_no }}', '{{ col.remaining_amount|idr }}')">Tagih WA</button></td>
+          <td><button type="button" class="btn-wa-sm" data-cust="{{ col.customer_name }}" data-doc="{{ col.doc_no }}" data-amount="{{ col.remaining_amount|idr }}" onclick="openAiCollectionWaBtn(this)">Tagih WA</button></td>
         </tr>
         {% endfor %}
         {% endif %}
@@ -293,18 +304,23 @@
 </div>
 {% endif %}
 
+<script id="aiCompanyMeta" data-company="{{ company.company_name }}"></script>
 <script>
-function openAiFollowupWa(custName, docNo, amount, orderId) {
-  const msg = `Halo Bapak/Ibu ${custName},\n\nKami dari {{ company.company_name }} ingin menindaklanjuti penawaran harga *${docNo}* senilai *${amount}*.\n\nApakah ada spesifikasi atau harga yang perlu kami sesuaikan agar dapat segera diproses ke PO? Terima kasih.`;
-  openWaComposer('', '', msg, 'Follow-up Penawaran — ' + custName);
+const AI_COMPANY_NAME = document.getElementById('aiCompanyMeta')?.dataset.company || '';
+function openAiFollowupWaBtn(btn) {
+  const d = btn.dataset;
+  const msg = `Halo Bapak/Ibu ${d.cust},\n\nKami dari ${AI_COMPANY_NAME} ingin menindaklanjuti penawaran harga *${d.doc}* senilai *${d.amount}*.\n\nApakah ada spesifikasi atau harga yang perlu kami sesuaikan agar dapat segera diproses ke PO? Terima kasih.`;
+  openWaComposer('', '', msg, 'Follow-up Penawaran — ' + d.cust);
 }
-function openAiRepeatWa(phone, custName, lastItem, days) {
-  const msg = `Halo Bapak/Ibu ${custName},\n\nKami dari {{ company.company_name }} ingin menyapa kembali (sudah ${days} hari sejak pesanan terakhir untuk *${lastItem}*).\n\nApakah saat ini ada kebutuhan restock atau pengadaan baru? Kami siap berikan harga terbaik. Terima kasih.`;
-  openWaComposer(phone || '', '', msg, 'Follow-up Repeat Order — ' + custName);
+function openAiRepeatWaBtn(btn) {
+  const d = btn.dataset;
+  const msg = `Halo Bapak/Ibu ${d.cust},\n\nKami dari ${AI_COMPANY_NAME} ingin menyapa kembali (sudah ${d.days} hari sejak pesanan terakhir untuk *${d.item}*).\n\nApakah saat ini ada kebutuhan restock atau pengadaan baru? Kami siap berikan harga terbaik. Terima kasih.`;
+  openWaComposer(d.phone || '', '', msg, 'Follow-up Repeat Order — ' + d.cust);
 }
-function openAiCollectionWa(custName, docNo, amount) {
-  const msg = `Halo Bapak/Ibu ${custName},\n\nKami dari {{ company.company_name }} menginformasikan bahwa tagihan *${docNo}* sebesar *${amount}* masih menunggu pelunasan.\n\nMohon konfirmasi jadwal pembayarannya. Terima kasih.`;
-  openWaComposer('', '', msg, 'Penagihan Piutang — ' + custName);
+function openAiCollectionWaBtn(btn) {
+  const d = btn.dataset;
+  const msg = `Halo Bapak/Ibu ${d.cust},\n\nKami dari ${AI_COMPANY_NAME} menginformasikan bahwa tagihan *${d.doc}* sebesar *${d.amount}* masih menunggu pelunasan.\n\nMohon konfirmasi jadwal pembayarannya. Terima kasih.`;
+  openWaComposer('', '', msg, 'Penagihan Piutang — ' + d.cust);
 }
 </script>
 {% endblock %}

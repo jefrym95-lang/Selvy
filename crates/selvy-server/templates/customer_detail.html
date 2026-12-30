@@ -47,7 +47,12 @@
           <span class="badge b-draft">Tempo Default (NET {{ company.payment_terms_days }} Hr)</span>
       {% endmatch %}
       {% if !customer.pic_phone.is_empty() || !customer.phone.is_empty() %}
-      <button type="button" class="btn btn-sm" style="background:#16a34a;" onclick="openWaComposer('{% if !customer.pic_phone.is_empty() %}{{ customer.pic_phone }}{% else %}{{ customer.phone }}{% endif %}', '{{ customer.alt_phone }}', 'Halo {{ customer.pic_name }} ({{ customer.name }}), kami dari {{ company.company_name }} ingin berkoordinasi mengenai kebutuhan barang Anda.', 'Hubungi Customer via WhatsApp')">Chat WhatsApp</button>
+      <button type="button" class="btn btn-sm" style="background:#16a34a;"
+        data-phone="{% if !customer.pic_phone.is_empty() %}{{ customer.pic_phone }}{% else %}{{ customer.phone }}{% endif %}"
+        data-alt="{{ customer.alt_phone }}"
+        data-msg="Halo {{ customer.pic_name }} ({{ customer.name }}), kami dari {{ company.company_name }} ingin berkoordinasi mengenai kebutuhan barang Anda."
+        data-title="Hubungi Customer via WhatsApp"
+        onclick="openWaBtn(this)">Chat WhatsApp</button>
       {% endif %}
     </div>
   </div>
@@ -136,7 +141,7 @@
     <div class="entries-ctrl"><strong>Semua Order &amp; Penawaran — {{ customer.name }} ({{ all_orders.len() }})</strong></div>
     <div class="dt-tools">
       <button type="button" class="dt-btn" onclick="dtExportExcel('custAllOrders','order-{{ customer.code }}')">Export Excel</button>
-      <button type="button" class="dt-btn" onclick="dtPrintA4('custAllOrders','Riwayat Order {{ customer.name }}')">Print (A4)</button>
+      <button type="button" class="dt-btn" data-title="Riwayat Order {{ customer.name }}" onclick="dtPrintA4('custAllOrders', this.dataset.title)">Print (A4)</button>
     </div>
   </div>
   <div class="table-wrap">
@@ -419,7 +424,7 @@
     <div class="entries-ctrl"><strong>Buku Besar Mutasi Piutang — {{ customer.name }}</strong></div>
     <div class="dt-tools">
       <button type="button" class="dt-btn" onclick="dtExportExcel('custLedgerTable','buku-besar-{{ customer.code }}')">Export Excel</button>
-      <button type="button" class="dt-btn" onclick="dtPrintA4('custLedgerTable','Buku Besar {{ customer.name }}')">Print (A4)</button>
+      <button type="button" class="dt-btn" data-title="Buku Besar {{ customer.name }}" onclick="dtPrintA4('custLedgerTable', this.dataset.title)">Print (A4)</button>
     </div>
   </div>
   <div class="table-wrap">

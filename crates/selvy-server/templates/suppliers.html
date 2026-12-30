@@ -80,7 +80,7 @@
                   data-pic="{{ s.pic_name }}" data-notes="{{ s.notes }}"
                   onclick="editSupplier(this)">Edit Supplier</button>
                 {% if user.can_approve_quotation() || user.can_manage_settings() %}
-                <form method="post" action="/suppliers/{{ s.id }}/delete" onsubmit="return confirm('Hapus supplier {{ s.name }}?');">
+                <form method="post" action="/suppliers/{{ s.id }}/delete" data-confirm="Hapus supplier {{ s.name }}?" onsubmit="return confirmForm(this);">
                   <button type="submit" class="rm-danger">Hapus Supplier</button>
                 </form>
                 {% endif %}

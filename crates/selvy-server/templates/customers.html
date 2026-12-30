@@ -100,7 +100,7 @@
                 <button type="button" onclick="sendBulkRecap('{{ c.id }}', false)">Kirim WA Rekap Semua</button>
                 <button type="button" onclick="sendBulkRecap('{{ c.id }}', true)">Kirim WA Tagihan</button>
                 {% if user.can_approve_quotation() || user.can_manage_settings() %}
-                <form method="post" action="/customers/{{ c.id }}/delete" onsubmit="return confirm('Hapus customer {{ c.name }} dari daftar aktif?');">
+                <form method="post" action="/customers/{{ c.id }}/delete" data-confirm="Hapus customer {{ c.name }} dari daftar aktif?" onsubmit="return confirmForm(this);">
                   <button type="submit" class="rm-danger">Hapus Customer</button>
                 </form>
                 {% endif %}

@@ -227,7 +227,7 @@
                 {% endif %}
                 {% if let Some(qid) = row.quote_id %}
                 {% if user.can_manage_products() %}
-                <button type="button" class="btn btn-danger btn-sm" title="Hapus harga toko ini" onclick="deleteQuoteById('{{ qid }}', '{{ row.supplier_name }}')">×</button>
+                <button type="button" class="btn btn-danger btn-sm" title="Hapus harga toko ini" data-qid="{{ qid }}" data-supplier="{{ row.supplier_name }}" onclick="deleteQuoteBtn(this)">×</button>
                 {% endif %}
                 {% endif %}
               </div>
@@ -433,6 +433,10 @@ function deleteQuoteById(qid, supName) {
   const f = document.getElementById('delQuoteForm');
   f.action = '/purchases/compare/' + encodeURIComponent(qid) + '/delete';
   f.submit();
+}
+function deleteQuoteBtn(btn) {
+  if (!btn || !btn.dataset) return;
+  deleteQuoteById(btn.dataset.qid || '', btn.dataset.supplier || '');
 }
 </script>
 {% endblock %}

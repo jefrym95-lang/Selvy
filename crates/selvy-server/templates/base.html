@@ -1556,12 +1556,38 @@ function openWaComposer(primaryPhone, altPhone, message, title) {
   document.getElementById('waCompPhone').value = primaryPhone || altPhone || '';
   document.getElementById('waCompMsg').value = message || '';
   const picks = document.getElementById('waCompPicks');
-  let btns = '';
-  if (primaryPhone) btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompPhone').value='${String(primaryPhone).replace(/'/g,'')}'">Nomor Utama: ${primaryPhone}</button>`;
-  if (altPhone) btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompPhone').value='${String(altPhone).replace(/'/g,'')}'">Nomor Cadangan: ${altPhone}</button>`;
-  btns += `<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('waCompPhone').value=''">Kosongkan (Pilih Manual di WA)</button>`;
-  picks.innerHTML = btns;
+  picks.innerHTML = '';
+  const addPick = (label, val) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-secondary btn-sm';
+    b.textContent = label;
+    b.addEventListener('click', () => { document.getElementById('waCompPhone').value = val; });
+    picks.appendChild(b);
+  };
+  if (primaryPhone) addPick('Nomor Utama: ' + primaryPhone, primaryPhone);
+  if (altPhone) addPick('Nomor Cadangan: ' + altPhone, altPhone);
+  addPick('Kosongkan (Pilih Manual di WA)', '');
   modal.style.display = 'flex';
+}
+function openWaFromHref(waUrl, primaryPhone, altPhone, title) {
+  try {
+    const u = new URL(waUrl, window.location.origin);
+    const msg = u.searchParams.get('text') || '';
+    openWaComposer(primaryPhone || '', altPhone || '', msg, title || 'Kirim Pesan WhatsApp');
+  } catch (e) {
+    if (waUrl) window.open(waUrl, '_blank', 'noopener');
+    else openWaComposer(primaryPhone || '', altPhone || '', '', title || 'Kirim Pesan WhatsApp');
+  }
+}
+function openWaBtn(btn) {
+  if (!btn || !btn.dataset) return;
+  const d = btn.dataset;
+  if (d.waUrl) {
+    openWaFromHref(d.waUrl, d.phone || '', d.alt || '', d.title || 'Kirim Pesan WhatsApp');
+  } else {
+    openWaComposer(d.phone || '', d.alt || '', d.msg || '', d.title || 'Kirim Pesan WhatsApp');
+  }
 }
 function closeWaComposer() {
   const modal = document.getElementById('waComposerModal');
@@ -1573,10 +1599,49 @@ function sendWaComposer(ignorePhone) {
   const url = (phone ? 'https://wa.me/' + phone : 'https://wa.me/') + '?text=' + encodeURIComponent(msg);
   window.open(url, '_blank', 'noopener');
 }
+function copyTextGlobal(text, btn, alertMsg) {
+  const str = String(text || '');
+  const done = () => {
+    if (btn) {
+      const old = btn.dataset.origLabel || btn.textContent;
+      btn.dataset.origLabel = old;
+      btn.textContent = '✓ Tersalin!';
+      setTimeout(() => { btn.textContent = old; }, 1800);
+    } else if (alertMsg) {
+      alert(alertMsg);
+    }
+  };
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) { done(); return; }
+    } catch (_) {}
+    prompt('Salin teks/link berikut:', str);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+function copyTextBtn(btn) {
+  if (!btn || !btn.dataset) return;
+  copyTextGlobal(btn.dataset.copy || '', btn, btn.dataset.copyAlert || '');
+}
 function copyWaComposer() {
   const msg = document.getElementById('waCompMsg').value || '';
-  if (navigator.clipboard) navigator.clipboard.writeText(msg);
-  alert('Pesan WhatsApp berhasil disalin!');
+  copyTextGlobal(msg, null, 'Pesan WhatsApp berhasil disalin!');
+}
+function confirmForm(form) {
+  return confirm((form && form.dataset && form.dataset.confirm) || 'Lanjutkan tindakan ini?');
 }
 </script>
 <div id="waComposerModal" onclick="if(event.target===this)closeWaComposer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.58);backdrop-filter:blur(2px);z-index:120;align-items:center;justify-content:center;padding:12px;">

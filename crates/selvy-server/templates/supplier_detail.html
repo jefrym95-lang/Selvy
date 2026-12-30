@@ -36,7 +36,11 @@
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <span class="badge b-po">Kode: {{ supplier.code }}</span>
       {% if !supplier.phone.is_empty() %}
-      <button type="button" class="btn btn-sm" style="background:#16a34a;" onclick="openWaComposer('{{ supplier.phone }}', '', 'Halo {{ supplier.pic_name }} ({{ supplier.name }}), kami dari {{ company.company_name }} ingin menanyakan ketersediaan &amp; harga barang terbaru.', 'Hubungi Supplier via WhatsApp')">Chat WhatsApp</button>
+      <button type="button" class="btn btn-sm" style="background:#16a34a;"
+        data-phone="{{ supplier.phone }}"
+        data-msg="Halo {{ supplier.pic_name }} ({{ supplier.name }}), kami dari {{ company.company_name }} ingin menanyakan ketersediaan &amp; harga barang terbaru."
+        data-title="Hubungi Supplier via WhatsApp"
+        onclick="openWaBtn(this)">Chat WhatsApp</button>
       {% endif %}
     </div>
   </div>
@@ -105,7 +109,7 @@
     <div class="entries-ctrl"><strong>Semua Pembelian dari {{ supplier.name }} ({{ all_purchases.len() }})</strong></div>
     <div class="dt-tools">
       <button type="button" class="dt-btn" onclick="dtExportExcel('supPurchTable','pembelian-{{ supplier.code }}')">Export Excel</button>
-      <button type="button" class="dt-btn" onclick="dtPrintA4('supPurchTable','Riwayat Pembelian {{ supplier.name }}')">Print (A4)</button>
+      <button type="button" class="dt-btn" data-title="Riwayat Pembelian {{ supplier.name }}" onclick="dtPrintA4('supPurchTable', this.dataset.title)">Print (A4)</button>
     </div>
   </div>
   <div class="table-wrap">
@@ -289,7 +293,7 @@
     <div class="entries-ctrl"><strong>Buku Besar Mutasi Hutang Usaha — {{ supplier.name }}</strong></div>
     <div class="dt-tools">
       <button type="button" class="dt-btn" onclick="dtExportExcel('supLedgerTable','buku-besar-{{ supplier.code }}')">Export Excel</button>
-      <button type="button" class="dt-btn" onclick="dtPrintA4('supLedgerTable','Buku Besar {{ supplier.name }}')">Print (A4)</button>
+      <button type="button" class="dt-btn" data-title="Buku Besar {{ supplier.name }}" onclick="dtPrintA4('supLedgerTable', this.dataset.title)">Print (A4)</button>
     </div>
   </div>
   <div class="table-wrap">
