@@ -253,7 +253,6 @@ pub struct ProductsTemplate {
     pub user: User,
     pub company: CompanySettings,
     pub products: Vec<Product>,
-    pub total_products: i64,
     pub units: Vec<Unit>,
     pub search_query: String,
     pub can_view_profit: bool,

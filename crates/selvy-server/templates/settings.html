@@ -3,12 +3,29 @@
 {% block content %}
 <div class="topbar">
   <div>
-    <h1>Pengaturan Global &amp; Hak Akses (RBAC)</h1>
-    <div class="subtitle">Kelola profil bisnis, penjualan &amp; PPN/DP, cetak A4/PDF, tema tampilan, rekening bank, satuan, role permission, user, dan backup Google Sheet.</div>
+    <h1>
+      {% if active_tab == "users" %}Manajemen User › Daftar Pengguna ({{ users.len() }})
+      {% else if active_tab == "roles" %}Manajemen User › Role &amp; Hak Akses ({{ roles.len() }})
+      {% else if active_tab == "sales" %}Pengaturan › Penjualan, Harga &amp; PPN/DP
+      {% else if active_tab == "print" %}Pengaturan › Cetak A4 &amp; PDF
+      {% else if active_tab == "appearance" %}Pengaturan › Tampilan &amp; Tema Warna
+      {% else if active_tab == "banks" %}Pengaturan › Rekening Bank
+      {% else if active_tab == "units" %}Pengaturan › Satuan Barang (Unit)
+      {% else if active_tab == "backup" %}Pengaturan › Backup Google Sheet &amp; Audit
+      {% else %}Pengaturan › Profil Bisnis &amp; Kop
+      {% endif %}
+    </h1>
+    <div class="subtitle">
+      {% if active_tab == "users" || active_tab == "roles" %}
+        Kelola akun pengguna, reset password, dan pembagian hak akses (RBAC) dari menu Manajemen User di navigasi kiri.
+      {% else %}
+        Kelola konfigurasi perusahaan melalui menu Pengaturan &amp; Backup di navigasi kiri.
+      {% endif %}
+    </div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <a href="/docs" class="btn btn-secondary btn-sm">Buka Tutorial Pengaturan</a>
-    {% if user.can_manage_settings() %}
+    <a href="/docs" class="btn btn-secondary btn-sm">Buka Tutorial</a>
+    {% if user.can_manage_settings() && active_tab != "users" && active_tab != "roles" %}
     <form method="post" action="/settings/sync-sheets" style="margin:0;">
       <button type="submit" class="btn btn-accent btn-sm">↻ Sync Google Sheet Sekarang</button>
     </form>
@@ -20,26 +37,7 @@
   {% when Some with (msg) %}<div class="flash">{{ msg }}</div>{% when None %}
 {% endmatch %}
 
-<div class="settings-shell">
-  <nav class="settings-nav" aria-label="Kategori Pengaturan">
-    {% if user.can_manage_settings() %}
-    <a href="/settings?tab=business" class="{% if active_tab == "business" %}active{% endif %}">Profil Bisnis &amp; Kop</a>
-    <a href="/settings?tab=sales" class="{% if active_tab == "sales" %}active{% endif %}">Penjualan, Harga &amp; PPN/DP</a>
-    <a href="/settings?tab=print" class="{% if active_tab == "print" %}active{% endif %}">Cetak A4 &amp; PDF</a>
-    <a href="/settings?tab=appearance" class="{% if active_tab == "appearance" %}active{% endif %}">Tampilan &amp; Tema Warna</a>
-    <a href="/settings?tab=banks" class="{% if active_tab == "banks" %}active{% endif %}">Rekening Bank</a>
-    <a href="/settings?tab=units" class="{% if active_tab == "units" %}active{% endif %}">Satuan Barang (Unit)</a>
-    {% endif %}
-    {% if user.can_manage_users() %}
-    <a href="/settings?tab=roles" class="{% if active_tab == "roles" %}active{% endif %}">Role &amp; Hak Akses ({{ roles.len() }})</a>
-    <a href="/settings?tab=users" class="{% if active_tab == "users" %}active{% endif %}">Manajemen User ({{ users.len() }})</a>
-    {% endif %}
-    {% if user.can_manage_settings() %}
-    <a href="/settings?tab=backup" class="{% if active_tab == "backup" %}active{% endif %}">Backup Google Sheet &amp; Audit</a>
-    {% endif %}
-  </nav>
-
-  <div class="settings-panel">
+<div class="settings-panel">
     {% if active_tab == "business" %}
     <div class="card">
       <h2>Profil Bisnis, Kop Surat &amp; Penanda Tangan</h2>
@@ -699,7 +697,6 @@
       </div>
     </div>
     {% endif %}
-  </div>
 </div>
 
 <script>

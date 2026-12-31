@@ -2784,7 +2784,6 @@ pub async fn products_page(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let total_products = ProductRepo::count_active(&state.pool).await.unwrap_or(0);
     let filtered_total = ProductRepo::count_filtered(&state.pool, q.q.as_deref())
         .await
         .unwrap_or(0);
@@ -2802,7 +2801,6 @@ pub async fn products_page(
         user,
         company,
         products,
-        total_products,
         units,
         search_query: q.q.unwrap_or_default(),
         pager,
@@ -3671,16 +3669,23 @@ pub async fn reports_page(
             if mode == "top_products" {
                 let rows = sqlx::query(
                     "SELECT oi.product_name_snapshot, oi.unit_snapshot,
-                            CAST(SUM(oi.qty) AS REAL) AS qty_sum, SUM(oi.line_total) AS rev,
-                            SUM(oi.line_total - ROUND(oi.qty * oi.unit_cost_snapshot)) AS prof
+                            CAST(COALESCE(SUM(oi.qty), 0.0) AS REAL) AS qty_sum,
+                            CAST(COALESCE(SUM(oi.line_total), 0) AS INTEGER) AS rev,
+                            CAST(COALESCE(SUM(oi.line_total - ROUND(oi.qty * oi.unit_cost_snapshot)), 0) AS INTEGER) AS prof
                      FROM order_items oi JOIN orders o ON o.id = oi.order_id
                      WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID') AND o.order_date >= ? AND o.order_date <= ?
                      GROUP BY oi.product_name_snapshot, oi.unit_snapshot
                      ORDER BY rev DESC",
                 ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
                 for r in rows {
-                    let rev: i64 = r.get("rev");
-                    let prof: i64 = r.get("prof");
+                    let rev: i64 = r
+                        .try_get::<i64, _>("rev")
+                        .or_else(|_| r.try_get::<f64, _>("rev").map(|v| v.round() as i64))
+                        .unwrap_or(0);
+                    let prof: i64 = r
+                        .try_get::<i64, _>("prof")
+                        .or_else(|_| r.try_get::<f64, _>("prof").map(|v| v.round() as i64))
+                        .unwrap_or(0);
                     total_revenue += rev;
                     total_profit += prof;
                     let mut cells = vec![
@@ -3717,13 +3722,13 @@ pub async fn reports_page(
             } else {
                 let rows = sqlx::query(
                     "SELECT o.id, o.order_date, COALESCE(o.invoice_no, o.quotation_no) AS doc_no, c.name AS cname,
-                            oi.product_name_snapshot, oi.qty, oi.unit_price_snapshot, oi.line_total
+                            oi.product_name_snapshot, CAST(oi.qty AS REAL) AS qty, oi.unit_price_snapshot, oi.line_total
                      FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN customers c ON c.id = o.customer_id
                      WHERE o.status != 'CANCELLED' AND o.order_date >= ? AND o.order_date <= ?
                      ORDER BY o.order_date DESC, oi.line_no ASC",
                 ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
                 for r in rows {
-                    let lt: i64 = r.get("line_total");
+                    let lt: i64 = r.try_get::<i64, _>("line_total").unwrap_or(0);
                     total_revenue += lt;
                     let oid: String = r.get("id");
                     all_generic_rows.push(ReportTableRow {
@@ -3736,8 +3741,16 @@ pub async fn reports_page(
                             ),
                             rcell(r.get::<String, _>("cname"), false, None),
                             rcell(r.get::<String, _>("product_name_snapshot"), false, None),
-                            rcell(format!("{:.2}", r.get::<f64, _>("qty")), true, None),
-                            rcell(format_idr(r.get("unit_price_snapshot")), true, None),
+                            rcell(
+                                format!("{:.2}", r.try_get::<f64, _>("qty").unwrap_or(0.0)),
+                                true,
+                                None,
+                            ),
+                            rcell(
+                                format_idr(r.try_get::<i64, _>("unit_price_snapshot").unwrap_or(0)),
+                                true,
+                                None,
+                            ),
                             rcell(format_idr(lt), true, None),
                         ],
                     });
@@ -3764,13 +3777,13 @@ pub async fn reports_page(
                 "Subtotal".into(),
             ];
             let rows = sqlx::query(
-                "SELECT p.id, p.purchase_date, p.purchase_no, p.supplier_name, pi.product_name_snapshot, pi.qty, pi.unit_cost, pi.line_total
+                "SELECT p.id, p.purchase_date, p.purchase_no, p.supplier_name, pi.product_name_snapshot, CAST(pi.qty AS REAL) AS qty, pi.unit_cost, pi.line_total
                  FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
                  WHERE p.status != 'CANCELLED' AND p.purchase_date >= ? AND p.purchase_date <= ?
                  ORDER BY p.purchase_date DESC",
             ).bind(df).bind(dt).fetch_all(&state.pool).await.unwrap_or_default();
             for r in rows {
-                let lt: i64 = r.get("line_total");
+                let lt: i64 = r.try_get::<i64, _>("line_total").unwrap_or(0);
                 total_purchases_amt += lt;
                 let pid: String = r.get("id");
                 all_generic_rows.push(ReportTableRow {
@@ -3783,8 +3796,16 @@ pub async fn reports_page(
                         ),
                         rcell(r.get::<String, _>("supplier_name"), false, None),
                         rcell(r.get::<String, _>("product_name_snapshot"), false, None),
-                        rcell(format!("{:.2}", r.get::<f64, _>("qty")), true, None),
-                        rcell(format_idr(r.get("unit_cost")), true, None),
+                        rcell(
+                            format!("{:.2}", r.try_get::<f64, _>("qty").unwrap_or(0.0)),
+                            true,
+                            None,
+                        ),
+                        rcell(
+                            format_idr(r.try_get::<i64, _>("unit_cost").unwrap_or(0)),
+                            true,
+                            None,
+                        ),
                         rcell(format_idr(lt), true, None),
                     ],
                 });
@@ -4468,6 +4489,8 @@ pub async fn settings_page(
         | Some("units") | Some("roles") | Some("users") | Some("backup") => {
             q.tab.unwrap_or_else(|| "business".to_string())
         }
+        Some("theme") => "appearance".to_string(),
+        Some("numbering") => "sales".to_string(),
         _ => {
             if user.can_manage_settings() {
                 "business".to_string()
@@ -4475,6 +4498,11 @@ pub async fn settings_page(
                 "users".to_string()
             }
         }
+    };
+    let active_nav = if active_tab == "users" || active_tab == "roles" {
+        "users"
+    } else {
+        "settings"
     };
 
     let company = match load_company(&state.pool).await {
@@ -4497,7 +4525,7 @@ pub async fn settings_page(
         .unwrap_or_default();
 
     HtmlTemplate(SettingsTemplate {
-        active_nav: "settings",
+        active_nav,
         active_tab,
         default_tax_pct: bps_to_input_str(company.default_tax_rate_bps),
         default_dp_pct: bps_to_input_str(company.default_dp_percent_bps),

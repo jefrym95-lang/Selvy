@@ -140,14 +140,6 @@
 </div>
 
 <div class="card">
-  <div class="tabs" style="margin-bottom:12px;">
-    <a href="/orders?stage=all&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "all" || stage.is_empty() %}active{% endif %}">Semua Order</a>
-    <a href="/orders?stage=quotation&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "quotation" %}active{% endif %}">1. Penawaran &amp; ACC</a>
-    <a href="/orders?stage=po&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "po" %}active{% endif %}">2. Purchase Order (PO)</a>
-    <a href="/orders?stage=delivery&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "delivery" %}active{% endif %}">3. Surat Jalan (DO)</a>
-    <a href="/orders?stage=invoice&preset={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ pager.per_page }}" class="tab {% if stage == "invoice" %}active{% endif %}">4. Invoice &amp; Tagihan</a>
-  </div>
-
   <div class="table-toolbar">
     <div class="entries-ctrl">
       <span>Tampilkan</span>

@@ -833,7 +833,7 @@
       </a>
       {% endif %}
 
-      {% if user.can_access_settings_panel() %}
+      {% if user.can_manage_users() %}
       <div class="nav-group {% if active_nav == "users" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -873,8 +873,6 @@
           <a href="/stock" class="{% if active_nav == "stock" %}sub-active{% endif %}">Manajemen Stok &amp; Kartu Stok</a>
           <a href="/stock/adjustments" class="{% if active_nav == "stock_adjustments" %}sub-active{% endif %}">Stock Adjustment &amp; Opname</a>
           {% endif %}
-          {% if user.can_manage_settings() %}<a href="/settings?tab=units">Satuan / Unit</a>{% endif %}
-          {% if user.can_manage_settings() %}<a href="/settings?tab=backup#dedup">Gabung Item Duplikat</a>{% endif %}
         </div>
       </div>
 
@@ -890,7 +888,6 @@
           {% if user.can_manage_products() %}<a href="/purchases/new">Tambah Pembelian Baru</a>{% endif %}
           {% if user.can_manage_products() || user.can_view_reports() %}<a href="/purchases/inquiries" class="{% if active_nav == "purchases_inquiries" %}sub-active{% endif %}">Inquiry / RFQ Supplier</a>{% endif %}
           {% if user.can_manage_products() || user.can_view_reports() %}<a href="/purchases/compare" class="{% if active_nav == "purchases_compare" %}sub-active{% endif %}">Perbandingan Harga Toko</a>{% endif %}
-          {% if user.can_view_reports() && (user.can_manage_products() || user.can_view_cost_and_profit()) %}<a href="/reports?mode=payables">Hutang Pembelian (AP)</a>{% endif %}
         </div>
       </div>
       {% endif %}
@@ -967,7 +964,7 @@
       </div>
       {% endif %}
 
-      {% if user.can_access_settings_panel() %}
+      {% if user.can_manage_settings() %}
       <div class="nav-group {% if active_nav == "settings" %}active open{% endif %}">
         <button type="button" class="nav-group-btn" onclick="toggleNavGroup(this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -976,10 +973,12 @@
         </button>
         <div class="nav-sub">
           <a href="/settings?tab=business">Profil Bisnis &amp; Kop</a>
-          <a href="/settings?tab=theme">Warna &amp; Tampilan</a>
-          <a href="/settings?tab=numbering">Penomoran &amp; Cetak</a>
+          <a href="/settings?tab=sales">Penjualan, Harga &amp; PPN/DP</a>
+          <a href="/settings?tab=print">Cetak A4 &amp; PDF</a>
+          <a href="/settings?tab=appearance">Tampilan &amp; Tema Warna</a>
           <a href="/settings?tab=banks">Rekening Bank</a>
-          <a href="/settings?tab=backup">Administrator Backup &amp; Sync</a>
+          <a href="/settings?tab=units">Satuan Barang (Unit)</a>
+          <a href="/settings?tab=backup">Backup Google Sheet &amp; Audit</a>
         </div>
       </div>
       {% endif %}

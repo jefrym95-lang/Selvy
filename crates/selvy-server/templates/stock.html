@@ -53,8 +53,6 @@
   <div class="tabs" style="margin-bottom:14px;" id="stockMainTabs">
     <a class="tab {% if active_tab == "overview" %}active{% endif %}" href="/stock">Stok Gudang Real-Time ({{ products.len() }})</a>
     <a class="tab {% if active_tab == "ledger" %}active{% endif %}" href="/stock?tab=ledger">Kartu Stok / Buku Mutasi</a>
-    <a class="tab" href="/stock/adjustments">Dokumen Stock Adjustment ({{ summary.total_adjustments }})</a>
-    <a class="tab" href="/products">Master Barang &amp; Jasa</a>
   </div>
 
   {% if active_tab == "overview" %}

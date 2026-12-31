@@ -19,12 +19,6 @@
 {% endmatch %}
 
 <div class="card">
-  <div class="tabs" style="margin-bottom:14px;">
-    <a class="tab" href="/stock">Stok Gudang Real-Time</a>
-    <a class="tab" href="/stock?tab=ledger">Kartu Stok / Buku Mutasi</a>
-    <a class="tab active" href="/stock/adjustments">Dokumen Stock Adjustment ({{ adjustments.len() }})</a>
-  </div>
-
   <div class="table-toolbar">
     <div class="entries-ctrl"><strong>Total: {{ adjustments.len() }} dokumen adjustment</strong></div>
     <div class="dt-tools">
