@@ -116,6 +116,94 @@ fn draw_owner_signature(
     layer.set_outline_thickness(0.5);
 }
 
+fn draw_circle_ring(layer: &PdfLayerReference, cx: f32, cy: f32, r: f32, thickness: f32) {
+    const SEGMENTS: usize = 48;
+    let mut pts = Vec::with_capacity(SEGMENTS + 1);
+    for i in 0..=SEGMENTS {
+        let theta = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+        pts.push((
+            Point::new(Mm(cx + r * theta.cos()), Mm(cy + r * theta.sin())),
+            false,
+        ));
+    }
+    layer.set_outline_thickness(thickness);
+    layer.add_line(Line {
+        points: pts,
+        is_closed: true,
+    });
+}
+
+fn draw_company_stamp_pdf(
+    layer: &PdfLayerReference,
+    bold: &IndirectFontRef,
+    cx: f32,
+    cy: f32,
+    r: f32,
+    company: &CompanySettings,
+) {
+    let stamp_blue = Color::Rgb(Rgb::new(0.11, 0.31, 0.84, None));
+    layer.set_outline_color(stamp_blue.clone());
+    layer.set_fill_color(stamp_blue);
+
+    draw_circle_ring(layer, cx, cy, r, 1.35);
+    draw_circle_ring(layer, cx, cy, r - 1.3, 0.45);
+    draw_circle_ring(layer, cx, cy, r * 0.62, 0.55);
+
+    let short_name: String = sanitize_ascii(&company.company_name)
+        .to_uppercase()
+        .chars()
+        .take(22)
+        .collect();
+    let sub_raw = if company.stamp_subtext.trim().is_empty() {
+        company.city.as_str()
+    } else {
+        company.stamp_subtext.as_str()
+    };
+    let sub_txt: String = sanitize_ascii(sub_raw)
+        .to_uppercase()
+        .chars()
+        .take(16)
+        .collect();
+    let initials: String = sanitize_ascii(&company.company_name)
+        .split_whitespace()
+        .filter(|w| {
+            !w.eq_ignore_ascii_case("PT.")
+                && !w.eq_ignore_ascii_case("PT")
+                && !w.eq_ignore_ascii_case("CV.")
+                && !w.eq_ignore_ascii_case("CV")
+        })
+        .filter_map(|w| w.chars().next())
+        .take(4)
+        .collect::<String>()
+        .to_uppercase();
+    let badge = if initials.is_empty() {
+        "SDJ".to_string()
+    } else {
+        initials
+    };
+
+    let badge_w = (badge.len() as f32) * 2.1;
+    layer.use_text(badge, 9.5, Mm(cx - badge_w * 0.5), Mm(cy - 1.4), bold);
+
+    let top_size = if short_name.len() > 18 { 4.3 } else { 4.8 };
+    let top_w = (short_name.len() as f32) * (top_size * 0.21);
+    layer.use_text(
+        short_name,
+        top_size,
+        Mm(cx - top_w * 0.5),
+        Mm(cy + r * 0.68),
+        bold,
+    );
+
+    let sub_w = (sub_txt.len() as f32) * 1.1;
+    layer.use_text(sub_txt, 4.8, Mm(cx - sub_w * 0.5), Mm(cy - r * 0.80), bold);
+
+    let black = Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None));
+    layer.set_outline_color(black.clone());
+    layer.set_fill_color(black);
+    layer.set_outline_thickness(0.5);
+}
+
 fn draw_header(
     layer: &PdfLayerReference,
     bold: &IndirectFontRef,
@@ -168,6 +256,7 @@ fn doc_date_string(company: &CompanySettings, date_str: Option<&str>) -> String 
 pub fn generate_quotation_pdf(
     detail: &OrderDetail,
     company: &CompanySettings,
+    banks: &[BankAccount],
 ) -> anyhow::Result<Vec<u8>> {
     let (doc, page1, layer1) = PdfDocument::new(
         format!("Surat Penawaran {}", detail.order.quotation_no),
@@ -254,15 +343,15 @@ pub fn generate_quotation_pdf(
     layer.use_text(format!("Di - {city}"), 9.5, Mm(MARGIN_L), Mm(y), &font_reg);
     y -= 8.0;
 
-    layer.use_text("Dengan hormat,", 9.5, Mm(MARGIN_L), Mm(y), &font_reg);
-    y -= 5.0;
-    for line in wrap_text(
-        &format!(
-            "Melalui surat ini, perkenalkan kami dari Perusahaan {} yang bergerak di bidang {}. Bermaksud untuk memberikan penawaran harga sebagai berikut:",
-            company.company_name, company.business_desc
-        ),
-        92,
-    ) {
+    let q_intro = if company.quotation_intro.trim().is_empty() {
+        format!(
+            "Dengan hormat, melalui surat ini kami dari {} bermaksud memberikan penawaran harga sebagai berikut:",
+            company.company_name
+        )
+    } else {
+        company.quotation_intro.clone()
+    };
+    for line in wrap_text(&q_intro, 92) {
         layer.use_text(line, 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
         y -= 4.5;
     }
@@ -328,7 +417,7 @@ pub fn generate_quotation_pdf(
         draw_hline(&layer, MARGIN_L, MARGIN_R, y + 1.8, 0.2);
     }
 
-    if y < 78.0 {
+    if y < 95.0 {
         let (p, l) = doc.add_page(Mm(PAGE_W), Mm(PAGE_H), "Summary");
         layer = doc.get_page(p).get_layer(l);
         y = 276.0;
@@ -392,30 +481,75 @@ pub fn generate_quotation_pdf(
         y -= 5.5;
     }
 
-    y -= 6.0;
-    for line in wrap_text(
-        &format!(
-            "Jika perusahaan Bapak/Ibu membutuhkan produk dan layanan kami, mohon menghubungi kami di nomor {} ({}). Besar harapan kami dapat menjalin kerjasama yang saling menguntungkan.",
+    if company.print_show_bank_on_invoice && !banks.is_empty() {
+        y -= 4.0;
+        let bank_hdr = if company.bank_transfer_label.trim().is_empty() {
+            "Pembayaran dapat ditransfer ke rekening di bawah ini:"
+        } else {
+            company.bank_transfer_label.trim()
+        };
+        layer.use_text(
+            sanitize_ascii(bank_hdr),
+            9.0,
+            Mm(MARGIN_L),
+            Mm(y),
+            &font_bold,
+        );
+        y -= 4.8;
+        for bank in banks {
+            layer.use_text(
+                sanitize_ascii(&format!(
+                    "{} - No. Rekening: {} a/n {}",
+                    bank.bank_name, bank.account_number, bank.account_holder
+                )),
+                8.8,
+                Mm(MARGIN_L + 2.0),
+                Mm(y),
+                &font_reg,
+            );
+            y -= 4.5;
+        }
+    }
+
+    y -= 5.0;
+    let q_closing = if company.quotation_closing.trim().is_empty() {
+        format!(
+            "Untuk informasi lebih lanjut, hubungi {} ({}). Atas perhatian dan kerjasamanya, kami ucapkan terima kasih.",
             company.phone, company.signatory_name
-        ),
-        92,
-    ) {
+        )
+    } else {
+        company.quotation_closing.clone()
+    };
+    for line in wrap_text(&q_closing, 92) {
         layer.use_text(line, 8.8, Mm(MARGIN_L), Mm(y), &font_reg);
         y -= 4.4;
     }
-    y -= 2.0;
+    if !company.quotation_notes.trim().is_empty() {
+        y -= 1.5;
+        for line in wrap_text(&format!("Catatan: {}", company.quotation_notes.trim()), 92) {
+            layer.use_text(line, 8.2, Mm(MARGIN_L), Mm(y), &font_reg);
+            y -= 4.0;
+        }
+    }
+    y -= 8.0;
+    let greeting = if company.signatory_greeting.trim().is_empty() {
+        "Hormat kami,"
+    } else {
+        company.signatory_greeting.trim()
+    };
     layer.use_text(
-        "Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih.",
-        8.8,
+        sanitize_ascii(greeting),
+        9.0,
         Mm(MARGIN_L),
         Mm(y),
         &font_reg,
     );
-    y -= 10.0;
-    layer.use_text("Hormat kami,", 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
     y -= 19.0;
     if detail.order.approval_status == "APPROVED" {
-        draw_owner_signature(&layer, MARGIN_L - 1.0, y + 1.5, 26.0);
+        if company.stamp_show {
+            draw_company_stamp_pdf(&layer, &font_bold, MARGIN_L + 4.0, y + 9.5, 11.5, company);
+        }
+        draw_owner_signature(&layer, MARGIN_L + 5.0, y + 1.5, 26.0);
     }
     layer.use_text(
         sanitize_ascii(&company.signatory_name),
@@ -532,17 +666,21 @@ pub fn generate_delivery_order_pdf(
     layer.use_text(format!("Di - {city}"), 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
     y -= 8.0;
 
-    layer.use_text(
+    let do_intro = if company.delivery_intro.trim().is_empty() {
         format!(
             "Dengan hormat, bersama ini kami kirimkan barang berdasarkan PO nomor {} sebagai berikut:",
             sanitize_ascii(&detail.order.po_number)
-        ),
-        9.0,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_reg,
-    );
-    y -= 7.0;
+        )
+    } else {
+        company
+            .delivery_intro
+            .replace("{po_number}", &detail.order.po_number)
+    };
+    for line in wrap_text(&do_intro, 92) {
+        layer.use_text(line, 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
+        y -= 4.5;
+    }
+    y -= 2.5;
 
     let draw_table_hdr = |l: &PdfLayerReference, y_pos: f32| -> f32 {
         draw_hline(l, MARGIN_L, MARGIN_R, y_pos + 3.5, 0.8);
@@ -601,18 +739,23 @@ pub fn generate_delivery_order_pdf(
     }
 
     y -= 8.0;
-    layer.use_text(
-        "Mohon untuk diterima dengan baik. Atas perhatian dan kerjasamanya diucapkan terima kasih.",
-        8.8,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_reg,
-    );
-    y -= 10.0;
+    let deliv_note = if company.delivery_notes_default.trim().is_empty() {
+        "Mohon untuk diterima dengan baik. Atas perhatian dan kerjasamanya diucapkan terima kasih."
+    } else {
+        company.delivery_notes_default.trim()
+    };
+    for line in wrap_text(deliv_note, 92) {
+        layer.use_text(line, 8.8, Mm(MARGIN_L), Mm(y), &font_reg);
+        y -= 4.4;
+    }
+    y -= 6.0;
 
     layer.use_text("Pengirim / Supir,", 9.0, Mm(24.0), Mm(y), &font_bold);
     layer.use_text("Penerima Barang,", 9.0, Mm(130.0), Mm(y), &font_bold);
     y -= 20.0;
+    if company.stamp_show {
+        draw_company_stamp_pdf(&layer, &font_bold, 30.0, y + 9.5, 10.5, company);
+    }
     let sender = if detail.order.sender_name.trim().is_empty() {
         "(............................................)".to_string()
     } else {
@@ -647,16 +790,18 @@ pub fn generate_delivery_order_pdf(
     );
 
     y -= 12.0;
-    layer.use_text(
+    let footer_nb = if company.delivery_footer_nb.trim().is_empty() {
         format!(
             "Nb: Mohon tanda terima dokumen ini dapat di-emailkan kembali ke {} setelah berkas diterima.",
             sanitize_ascii(&company.email)
-        ),
-        8.0,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_reg,
-    );
+        )
+    } else {
+        format!("Nb: {}", company.delivery_footer_nb.trim())
+    };
+    for line in wrap_text(&footer_nb, 100) {
+        layer.use_text(line, 8.0, Mm(MARGIN_L), Mm(y), &font_reg);
+        y -= 4.0;
+    }
 
     save_pdf_bytes(doc)
 }
@@ -762,19 +907,21 @@ pub fn generate_invoice_pdf(
     layer.use_text(format!("Di - {city}"), 9.5, Mm(MARGIN_L), Mm(y), &font_reg);
     y -= 7.5;
 
-    layer.use_text("Dengan hormat,", 9.5, Mm(MARGIN_L), Mm(y), &font_reg);
-    y -= 4.8;
-    layer.use_text(
+    let inv_intro = if company.invoice_intro.trim().is_empty() {
         format!(
-            "Bersama ini kami kirimkan tagihan berdasarkan PO dengan nomor: {}. Berikut data terlampir:",
+            "Dengan hormat, bersama ini kami kirimkan tagihan berdasarkan PO dengan nomor: {}. Berikut data terlampir:",
             sanitize_ascii(&detail.order.po_number)
-        ),
-        9.0,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_reg,
-    );
-    y -= 7.0;
+        )
+    } else {
+        company
+            .invoice_intro
+            .replace("{po_number}", &detail.order.po_number)
+    };
+    for line in wrap_text(&inv_intro, 92) {
+        layer.use_text(line, 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
+        y -= 4.5;
+    }
+    y -= 2.5;
 
     let draw_table_hdr = |l: &PdfLayerReference, y_pos: f32| -> f32 {
         draw_hline(l, MARGIN_L, MARGIN_R, y_pos + 3.5, 0.8);
@@ -916,41 +1063,71 @@ pub fn generate_invoice_pdf(
         y -= 5.5;
     }
 
-    y -= 6.0;
-    layer.use_text(
-        "Pembayaran dapat ditransfer ke rekening di bawah ini:",
-        9.0,
-        Mm(MARGIN_L),
-        Mm(y),
-        &font_bold,
-    );
-    y -= 5.2;
-    for bank in banks {
+    if company.print_show_bank_on_invoice && !banks.is_empty() {
+        y -= 6.0;
+        let bank_hdr = if company.bank_transfer_label.trim().is_empty() {
+            "Pembayaran dapat ditransfer ke rekening di bawah ini:"
+        } else {
+            company.bank_transfer_label.trim()
+        };
         layer.use_text(
-            sanitize_ascii(&format!(
-                "{} — No. Rekening: {} a/n {}",
-                bank.bank_name, bank.account_number, bank.account_holder
-            )),
+            sanitize_ascii(bank_hdr),
             9.0,
-            Mm(MARGIN_L + 2.0),
+            Mm(MARGIN_L),
             Mm(y),
-            &font_reg,
+            &font_bold,
         );
-        y -= 4.8;
+        y -= 5.2;
+        for bank in banks {
+            layer.use_text(
+                sanitize_ascii(&format!(
+                    "{} - No. Rekening: {} a/n {}",
+                    bank.bank_name, bank.account_number, bank.account_holder
+                )),
+                9.0,
+                Mm(MARGIN_L + 2.0),
+                Mm(y),
+                &font_reg,
+            );
+            y -= 4.8;
+        }
     }
 
     y -= 5.0;
+    let inv_closing = if company.invoice_closing.trim().is_empty() {
+        "Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih."
+    } else {
+        company.invoice_closing.trim()
+    };
+    for line in wrap_text(inv_closing, 92) {
+        layer.use_text(line, 8.8, Mm(MARGIN_L), Mm(y), &font_reg);
+        y -= 4.4;
+    }
+    if !company.invoice_notes.trim().is_empty() {
+        y -= 1.5;
+        for line in wrap_text(&format!("Catatan: {}", company.invoice_notes.trim()), 92) {
+            layer.use_text(line, 8.2, Mm(MARGIN_L), Mm(y), &font_reg);
+            y -= 4.0;
+        }
+    }
+    y -= 8.0;
+    let greeting = if company.signatory_greeting.trim().is_empty() {
+        "Hormat kami,"
+    } else {
+        company.signatory_greeting.trim()
+    };
     layer.use_text(
-        "Demikian atas perhatian dan kerjasama yang baik selama ini, kami ucapkan terima kasih.",
-        8.8,
+        sanitize_ascii(greeting),
+        9.0,
         Mm(MARGIN_L),
         Mm(y),
         &font_reg,
     );
-    y -= 10.0;
-    layer.use_text("Hormat kami,", 9.0, Mm(MARGIN_L), Mm(y), &font_reg);
     y -= 19.0;
-    draw_owner_signature(&layer, MARGIN_L - 1.0, y + 1.5, 26.0);
+    if company.stamp_show {
+        draw_company_stamp_pdf(&layer, &font_bold, MARGIN_L + 4.0, y + 9.5, 11.5, company);
+    }
+    draw_owner_signature(&layer, MARGIN_L + 5.0, y + 1.5, 26.0);
     layer.use_text(
         sanitize_ascii(&company.signatory_name),
         9.5,

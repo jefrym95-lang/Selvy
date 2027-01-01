@@ -122,15 +122,29 @@ function buildUnitOpts(sel) {
   return html;
 }
 
+function setRfqUnit(sel, unitCode, locked) {
+  const u = (unitCode || 'PCS').toUpperCase();
+  if (!Array.from(sel.options).some(o => o.value === u)) {
+    const opt = document.createElement('option');
+    opt.value = u;
+    opt.textContent = u;
+    sel.insertBefore(opt, sel.firstChild);
+  }
+  sel.value = u;
+  sel.disabled = !!locked;
+  sel.style.background = locked ? '#f1f5f9' : '';
+  sel.title = locked ? 'Satuan mengikuti data master barang (otomatis)' : 'Pilih satuan untuk barang baru';
+}
+
 function addRfqRow() {
   const tb = document.getElementById('rfqItemsBody');
   const tr = document.createElement('tr');
   tr.innerHTML = `
     <td>
       <input type="hidden" class="it-pid" value="">
-      <input type="text" class="it-name" data-uppercase="1" placeholder="Ketik nama barang atau pilih..." autocomplete="off" oninput="filterRfqDrop(this)" onfocus="filterRfqDrop(this)">
+      <input type="text" class="it-name" data-uppercase="1" placeholder="Ketik nama barang atau pilih..." autocomplete="off" oninput="onRfqNameInput(this)" onfocus="filterRfqDrop(this)">
     </td>
-    <td><select class="it-unit">${buildUnitOpts('PCS')}</select></td>
+    <td><select class="it-unit no-search">${buildUnitOpts('PCS')}</select></td>
     <td><input type="number" step="0.01" min="0.01" class="it-qty" value="1"></td>
     <td><input type="text" class="it-note" placeholder="Merk / spesifikasi / kemasan"></td>
     <td><button type="button" class="btn btn-secondary btn-sm" onclick="this.closest('tr').remove()">✕</button></td>
@@ -138,23 +152,60 @@ function addRfqRow() {
   tb.appendChild(tr);
 }
 
+function positionRfqDrop(inp) {
+  const dd = document.getElementById('rfqItemDrop');
+  if (!dd || !inp) return;
+  const rect = inp.getBoundingClientRect();
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const w = Math.min(Math.max(rect.width, 300), vw - 24);
+  const left = Math.max(12, Math.min(rect.left, vw - w - 12));
+  const spaceBelow = vh - rect.bottom - 12;
+  const spaceAbove = rect.top - 64;
+  dd.style.left = left + 'px';
+  dd.style.width = w + 'px';
+  if (spaceBelow < 150 && spaceAbove > spaceBelow) {
+    const maxH = Math.max(120, Math.min(260, spaceAbove));
+    dd.style.maxHeight = maxH + 'px';
+    dd.style.top = Math.max(60, rect.top - Math.min(dd.scrollHeight || maxH, maxH) - 4) + 'px';
+  } else {
+    dd.style.maxHeight = Math.max(140, Math.min(280, spaceBelow)) + 'px';
+    dd.style.top = (rect.bottom + 4) + 'px';
+  }
+}
+
+function onRfqNameInput(inp) {
+  const tr = inp.closest('tr');
+  const raw = inp.value.trim().toLowerCase();
+  const exact = raw ? CATALOG.find(p => (p.name || '').trim().toLowerCase() === raw) : null;
+  if (exact) {
+    tr.querySelector('.it-pid').value = exact.id;
+    setRfqUnit(tr.querySelector('.it-unit'), exact.unit_code || 'PCS', true);
+  } else {
+    tr.querySelector('.it-pid').value = '';
+    setRfqUnit(tr.querySelector('.it-unit'), tr.querySelector('.it-unit').value || 'PCS', false);
+  }
+  filterRfqDrop(inp);
+}
+
 function filterRfqDrop(inp) {
   activeRfqInp = inp;
   const q = inp.value.trim().toLowerCase();
   const dd = document.getElementById('rfqItemDrop');
   const matches = CATALOG.filter(p => !q || (p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)).slice(0, 25);
-  if (!matches.length) { dd.style.display = 'none'; return; }
-  const rect = inp.getBoundingClientRect();
-  dd.style.left = rect.left + 'px';
-  dd.style.top = (rect.bottom + window.scrollY + 2) + 'px';
-  dd.style.width = Math.max(rect.width, 300) + 'px';
-  dd.innerHTML = matches.map(p => `
-    <div class="item-opt" onmousedown="pickRfqProd('${p.id}')">
-      <div><strong>${p.name}</strong> <span class="muted">(${p.unit_code})</span></div>
-      <div class="muted" style="font-size:11px;">SKU: ${p.sku}</div>
-    </div>
-  `).join('');
+  if (!matches.length) {
+    if (!q) { dd.style.display = 'none'; return; }
+    dd.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--ok);">Barang baru — <strong>otomatis masuk Master Barang</strong> (satuan bebas dipilih).</div>`;
+  } else {
+    dd.innerHTML = matches.map(p => `
+      <div class="item-opt" onmousedown="event.preventDefault();pickRfqProd('${p.id}')">
+        <div><strong>${p.name}</strong> <span class="muted">(${p.unit_code})</span></div>
+        <div class="muted" style="font-size:11px;">SKU: ${p.sku}</div>
+      </div>
+    `).join('');
+  }
   dd.style.display = 'block';
+  positionRfqDrop(inp);
 }
 
 function pickRfqProd(pid) {
@@ -163,7 +214,7 @@ function pickRfqProd(pid) {
   const tr = activeRfqInp.closest('tr');
   tr.querySelector('.it-pid').value = p.id;
   tr.querySelector('.it-name').value = (p.name || '').toUpperCase();
-  tr.querySelector('.it-unit').value = p.unit_code || 'PCS';
+  setRfqUnit(tr.querySelector('.it-unit'), p.unit_code || 'PCS', true);
   document.getElementById('rfqItemDrop').style.display = 'none';
 }
 
@@ -171,6 +222,14 @@ document.addEventListener('click', function(e) {
   if (!e.target.closest('#rfqItemDrop') && !e.target.classList.contains('it-name')) {
     document.getElementById('rfqItemDrop').style.display = 'none';
   }
+});
+window.addEventListener('scroll', function() {
+  const dd = document.getElementById('rfqItemDrop');
+  if (dd && dd.style.display === 'block' && activeRfqInp) positionRfqDrop(activeRfqInp);
+}, true);
+window.addEventListener('resize', function() {
+  const dd = document.getElementById('rfqItemDrop');
+  if (dd && dd.style.display === 'block' && activeRfqInp) positionRfqDrop(activeRfqInp);
 });
 
 function toggleAllSuppliers(checked) {

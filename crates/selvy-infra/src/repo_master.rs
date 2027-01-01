@@ -24,6 +24,9 @@ impl SettingsRepo {
                     ui_density, default_unit_code, enable_quick_guide,
                     gsheets_backup_spreadsheet_id, gsheets_sync_enabled, gsheets_sync_interval_secs,
                     theme_palette, theme_custom_primary,
+                    logo_data_url, stamp_show, stamp_subtext,
+                    quotation_intro, quotation_closing, invoice_intro, invoice_closing,
+                    delivery_intro, delivery_footer_nb, bank_transfer_label, signatory_greeting,
                     updated_at
              FROM company_settings WHERE id = 1",
         )
@@ -68,6 +71,17 @@ impl SettingsRepo {
             gsheets_sync_interval_secs: r.get("gsheets_sync_interval_secs"),
             theme_palette: r.get("theme_palette"),
             theme_custom_primary: r.get("theme_custom_primary"),
+            logo_data_url: r.get("logo_data_url"),
+            stamp_show: r.get::<i64, _>("stamp_show") != 0,
+            stamp_subtext: r.get("stamp_subtext"),
+            quotation_intro: r.get("quotation_intro"),
+            quotation_closing: r.get("quotation_closing"),
+            invoice_intro: r.get("invoice_intro"),
+            invoice_closing: r.get("invoice_closing"),
+            delivery_intro: r.get("delivery_intro"),
+            delivery_footer_nb: r.get("delivery_footer_nb"),
+            bank_transfer_label: r.get("bank_transfer_label"),
+            signatory_greeting: r.get("signatory_greeting"),
             updated_at: r.get("updated_at"),
         })
     }
@@ -105,6 +119,7 @@ impl SettingsRepo {
         let do_pfx = selvy_domain::sanitize_prefix(&s.do_prefix, "DO");
         let pb_pfx = selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB");
         let by_pfx = selvy_domain::sanitize_prefix(&s.expense_prefix, "BY");
+        let clean_logo = sanitize_logo_data_url(&s.logo_data_url);
 
         sqlx::query(
             "UPDATE company_settings SET
@@ -120,6 +135,9 @@ impl SettingsRepo {
                 ui_density = ?, default_unit_code = ?, enable_quick_guide = ?,
                 gsheets_backup_spreadsheet_id = ?, gsheets_sync_enabled = ?, gsheets_sync_interval_secs = ?,
                 theme_palette = ?, theme_custom_primary = ?,
+                logo_data_url = ?, stamp_show = ?, stamp_subtext = ?,
+                quotation_intro = ?, quotation_closing = ?, invoice_intro = ?, invoice_closing = ?,
+                delivery_intro = ?, delivery_footer_nb = ?, bank_transfer_label = ?, signatory_greeting = ?,
                 updated_at = ?
              WHERE id = 1",
         )
@@ -159,6 +177,17 @@ impl SettingsRepo {
         .bind(s.gsheets_sync_interval_secs.max(60))
         .bind(&palette)
         .bind(&custom_hex)
+        .bind(&clean_logo)
+        .bind(if s.stamp_show { 1 } else { 0 })
+        .bind(s.stamp_subtext.trim())
+        .bind(s.quotation_intro.trim())
+        .bind(s.quotation_closing.trim())
+        .bind(s.invoice_intro.trim())
+        .bind(s.invoice_closing.trim())
+        .bind(s.delivery_intro.trim())
+        .bind(s.delivery_footer_nb.trim())
+        .bind(s.bank_transfer_label.trim())
+        .bind(s.signatory_greeting.trim())
         .bind(&now)
         .execute(pool)
         .await?;
@@ -1082,5 +1111,22 @@ impl CustomerPriceRepo {
                 }
             })
             .collect())
+    }
+}
+
+fn sanitize_logo_data_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 800_000 {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let ok_prefix = lower.starts_with("data:image/png;base64,")
+        || lower.starts_with("data:image/jpeg;base64,")
+        || lower.starts_with("data:image/jpg;base64,")
+        || lower.starts_with("data:image/webp;base64,");
+    if ok_prefix {
+        trimmed.to_string()
+    } else {
+        String::new()
     }
 }

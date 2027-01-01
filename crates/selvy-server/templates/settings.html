@@ -60,17 +60,80 @@
           <div><label>Nama Penanda Tangan</label><input type="text" name="signatory_name" value="{{ company.signatory_name }}"></div>
           <div><label>Jabatan Penanda Tangan</label><input type="text" name="signatory_title" value="{{ company.signatory_title }}"></div>
         </div>
-        <div style="margin:12px 0 16px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-          <div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px 14px;">
-            <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="height:56px;width:auto;display:block;">
+        <div class="form-row" style="margin-top:8px;">
+          <div>
+            <label>Upload / Ganti Logo Perusahaan (PNG / JPG / WebP)</label>
+            <input type="file" id="logoFileInput" accept="image/png,image/jpeg,image/webp" onchange="handleLogoUpload(this)">
+            <input type="hidden" name="logo_data_url" id="logoDataUrlInput" value="">
+            <input type="hidden" name="clear_logo" id="clearLogoInput" value="0">
+            <div class="helper">Otomatis dipakai di <strong>Kop Surat, Stempel Cair Biru, Penawaran Publik, &amp; Header</strong>. Disarankan PNG latar transparan.</div>
+            {% if !company.logo_data_url.is_empty() %}
+            <button type="button" class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="resetCompanyLogo()">Reset ke Logo Default</button>
+            {% endif %}
           </div>
-          <div style="font-size:12.5px;line-height:1.5;">
-            <div style="font-weight:700;color:var(--text);">Tanda Tangan Digital Owner Aktif</div>
-            <div class="muted">Otomatis ditampilkan pada cetak A4 &amp; PDF <strong>Penawaran (setelah ACC Owner)</strong>, <strong>Invoice</strong>, <strong>Link Penawaran Publik (ACC)</strong>, dan <strong>Berita Acara Stock Adjustment</strong>.</div>
+          <div>
+            <label>Teks Bawah Stempel Biru (Opsional)</label>
+            <input type="text" name="stamp_subtext" value="{{ company.stamp_subtext }}" placeholder="Kosongkan agar otomatis pakai Kota ({{ company.city }})">
+            <div class="helper">Tampil melingkar di bagian bawah stempel cair warna biru.</div>
           </div>
         </div>
-        <button type="submit" class="btn">Simpan Profil Bisnis</button>
+
+        <div style="margin:14px 0 16px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;">
+              <img id="logoPreviewImg" src="/company-logo" alt="Logo {{ company.company_name }}" style="height:56px;width:56px;object-fit:contain;display:block;margin:0 auto;">
+              <div class="muted" style="font-size:10px;margin-top:3px;">Logo Kop</div>
+            </div>
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:6px 14px;position:relative;min-width:170px;height:78px;display:flex;align-items:center;justify-content:center;">
+              <img src="/company-stamp.svg" alt="Stempel Cair Biru" style="position:absolute;left:12px;top:1px;height:74px;width:74px;object-fit:contain;opacity:0.84;transform:rotate(-8deg);mix-blend-mode:multiply;">
+              <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:60px;width:auto;display:block;margin-left:24px;">
+            </div>
+          </div>
+          <div style="font-size:12.5px;line-height:1.5;flex:1;min-width:220px;">
+            <div style="font-weight:700;color:var(--text);">Pratinjau Logo, Stempel Cair Biru &amp; Tanda Tangan Owner</div>
+            <div class="muted">Stempel logo tinta cair biru otomatis menempel pada setiap tanda tangan di <strong>Penawaran (setelah ACC Owner)</strong>, <strong>Invoice</strong>, <strong>Surat Jalan</strong>, <strong>Link Penawaran Publik</strong>, dan <strong>Berita Acara Stock Opname</strong>.</div>
+          </div>
+        </div>
+        <button type="submit" class="btn">Simpan Profil Bisnis &amp; Logo</button>
       </form>
+      <script>
+      function handleLogoUpload(inp) {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+          const img = new Image();
+          img.onload = function() {
+            const maxDim = 360;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              const ratio = Math.min(maxDim / w, maxDim / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            const ctx = cv.getContext('2d');
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = cv.toDataURL('image/png');
+            document.getElementById('logoDataUrlInput').value = dataUrl;
+            document.getElementById('clearLogoInput').value = '0';
+            const prev = document.getElementById('logoPreviewImg');
+            if (prev) prev.src = dataUrl;
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+      function resetCompanyLogo() {
+        document.getElementById('logoDataUrlInput').value = '';
+        document.getElementById('clearLogoInput').value = '1';
+        const prev = document.getElementById('logoPreviewImg');
+        if (prev) prev.style.opacity = '0.35';
+        alert('Logo akan dikembalikan ke default setelah Anda klik "Simpan Profil Bisnis & Logo".');
+      }
+      </script>
     </div>
 
     {% else if active_tab == "sales" %}
@@ -160,8 +223,8 @@
 
     {% else if active_tab == "print" %}
     <div class="card">
-      <h2>Pengaturan Cetak A4, Layout PDF &amp; Catatan Kaki Dokumen</h2>
-      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Sesuaikan tata letak cetak Surat Penawaran, Surat Jalan (DO), dan Invoice agar langsung rapi saat dicetak ke printer atau PDF.</div>
+      <h2>Pengaturan Cetak A4, Layout PDF, Stempel &amp; Teks Penting Dokumen</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">Edit seluruh kalimat pembuka, penutup, catatan kaki, stempel cair biru, dan tampilan nomor rekening untuk Surat Penawaran, Surat Jalan (DO), dan Invoice.</div>
       <form method="post" action="/settings">
         <input type="hidden" name="section" value="print">
         <div class="form-row">
@@ -173,36 +236,81 @@
               <option value="HALF_A4" {% if company.print_paper_size == "HALF_A4" %}selected{% endif %}>Setengah A4 / Continuous Form</option>
             </select>
           </div>
+          <div>
+            <label>Salam Penutup Tanda Tangan</label>
+            <input type="text" name="signatory_greeting" value="{{ company.signatory_greeting }}" placeholder="Hormat kami,">
+          </div>
+          <div>
+            <label>Judul Kotak Rekening Transfer</label>
+            <input type="text" name="bank_transfer_label" value="{{ company.bank_transfer_label }}" placeholder="Pembayaran dapat ditransfer ke rekening berikut:">
+          </div>
         </div>
 
         <div style="display:grid;gap:10px;margin:14px 0;padding:14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
           <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
             <input type="checkbox" name="print_show_letterhead" value="1" {% if company.print_show_letterhead %}checked{% endif %} style="width:auto;min-height:auto;">
-            <span>Tampilkan Kop Surat Perusahaan di bagian atas dokumen (matikan jika mencetak di kertas kop berlogo)</span>
+            <span>Tampilkan Kop Surat &amp; Logo Perusahaan di bagian atas dokumen</span>
           </label>
           <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
             <input type="checkbox" name="print_show_bank_on_invoice" value="1" {% if company.print_show_bank_on_invoice %}checked{% endif %} style="width:auto;min-height:auto;">
-            <span>Tampilkan kotak Rekening Bank Pembayaran pada Invoice</span>
+            <span>Tampilkan Nomor Rekening Bank Pembayaran pada <strong>Penawaran &amp; Invoice</strong> (Cetak A4, PDF, Link Publik, &amp; WA)</span>
           </label>
           <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
             <input type="checkbox" name="print_show_signatory" value="1" {% if company.print_show_signatory %}checked{% endif %} style="width:auto;min-height:auto;">
             <span>Tampilkan area Tanda Tangan &amp; Jabatan pada cetakan dokumen</span>
           </label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
+            <input type="checkbox" name="stamp_show" value="1" {% if company.stamp_show %}checked{% endif %} style="width:auto;min-height:auto;">
+            <span>Tampilkan <strong>Stempel Cair Warna Biru (dengan Logo Perusahaan)</strong> pada setiap tanda tangan</span>
+          </label>
         </div>
 
-        <div style="margin-bottom:12px;">
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+        <h3>1. Teks Surat Penawaran (Quotation)</h3>
+        <div style="margin-bottom:10px;">
+          <label>Kalimat Pembuka Penawaran</label>
+          <textarea name="quotation_intro" rows="2">{{ company.quotation_intro }}</textarea>
+        </div>
+        <div style="margin-bottom:10px;">
+          <label>Kalimat Penutup Penawaran</label>
+          <textarea name="quotation_closing" rows="2">{{ company.quotation_closing }}</textarea>
+        </div>
+        <div style="margin-bottom:14px;">
           <label>Syarat &amp; Catatan Default Penawaran (SO)</label>
           <textarea name="quotation_notes" rows="2">{{ company.quotation_notes }}</textarea>
         </div>
-        <div style="margin-bottom:12px;">
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+        <h3>2. Teks Invoice / Tagihan</h3>
+        <div style="margin-bottom:10px;">
+          <label>Kalimat Pembuka Invoice</label>
+          <textarea name="invoice_intro" rows="2">{{ company.invoice_intro }}</textarea>
+        </div>
+        <div style="margin-bottom:10px;">
+          <label>Kalimat Penutup Invoice</label>
+          <textarea name="invoice_closing" rows="2">{{ company.invoice_closing }}</textarea>
+        </div>
+        <div style="margin-bottom:14px;">
           <label>Catatan Default Invoice</label>
           <textarea name="invoice_notes" rows="2">{{ company.invoice_notes }}</textarea>
         </div>
-        <div style="margin-bottom:14px;">
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+        <h3>3. Teks Surat Jalan (Delivery Order)</h3>
+        <div style="margin-bottom:10px;">
+          <label>Kalimat Pembuka Surat Jalan</label>
+          <textarea name="delivery_intro" rows="2">{{ company.delivery_intro }}</textarea>
+        </div>
+        <div style="margin-bottom:10px;">
           <label>Catatan Default Surat Jalan (DO)</label>
           <textarea name="delivery_notes_default" rows="2">{{ company.delivery_notes_default }}</textarea>
         </div>
-        <button type="submit" class="btn">Simpan Pengaturan Cetak</button>
+        <div style="margin-bottom:14px;">
+          <label>Catatan Kaki / Nb Surat Jalan</label>
+          <textarea name="delivery_footer_nb" rows="2">{{ company.delivery_footer_nb }}</textarea>
+        </div>
+
+        <button type="submit" class="btn">Simpan Pengaturan Cetak &amp; Teks Dokumen</button>
       </form>
     </div>
 

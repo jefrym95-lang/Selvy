@@ -564,6 +564,7 @@ pub struct PrintDocTemplate {
 pub struct PublicQuotationTemplate {
     pub company: CompanySettings,
     pub detail: OrderDetail,
+    pub banks: Vec<BankAccount>,
     pub doc_date_str: String,
 }
 

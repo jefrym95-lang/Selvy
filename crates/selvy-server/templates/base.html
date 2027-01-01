@@ -709,7 +709,11 @@
   <div class="top-left-wrap">
     <div class="top-brand">
       <a href="/" class="top-brand-name" style="text-decoration:none;">
+        {% if !company.logo_data_url.is_empty() %}
+        <img src="/company-logo" alt="" style="width:24px;height:24px;object-fit:contain;border-radius:6px;background:#fff;padding:2px;flex-shrink:0;">
+        {% else %}
         <span class="status-dot" title="Sistem Aktif"></span>
+        {% endif %}
         <span style="overflow:hidden;text-overflow:ellipsis;">{{ company.company_name }}</span>
       </a>
     </div>

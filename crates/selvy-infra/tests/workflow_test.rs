@@ -206,7 +206,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
 
     // 8. Verify PDF Generation (Quotation, Delivery Order, Invoice)
     let banks = SettingsRepo::list_bank_accounts(&pool).await.unwrap();
-    let pdf_q = generate_quotation_pdf(&detail, &settings).unwrap();
+    let pdf_q = generate_quotation_pdf(&detail, &settings, &banks).unwrap();
     let pdf_d = generate_delivery_order_pdf(&detail, &settings).unwrap();
     let pdf_i = generate_invoice_pdf(&detail, &settings, &banks).unwrap();
     assert!(pdf_q.starts_with(b"%PDF-"));

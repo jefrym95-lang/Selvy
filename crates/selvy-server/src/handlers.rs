@@ -1627,7 +1627,7 @@ pub async fn order_pdf(
 
     let (bytes_res, filename) = match kind.to_lowercase().as_str() {
         "quotation" | "penawaran" => (
-            generate_quotation_pdf(&detail, &company),
+            generate_quotation_pdf(&detail, &company, &banks),
             format!(
                 "Penawaran_{}.pdf",
                 detail.order.quotation_no.replace('/', "-")
@@ -4582,6 +4582,18 @@ pub struct CompanySettingsForm {
     pub gsheets_sync_interval_secs: Option<i64>,
     pub theme_palette: Option<String>,
     pub theme_custom_primary: Option<String>,
+    pub logo_data_url: Option<String>,
+    pub clear_logo: Option<String>,
+    pub stamp_show: Option<String>,
+    pub stamp_subtext: Option<String>,
+    pub quotation_intro: Option<String>,
+    pub quotation_closing: Option<String>,
+    pub invoice_intro: Option<String>,
+    pub invoice_closing: Option<String>,
+    pub delivery_intro: Option<String>,
+    pub delivery_footer_nb: Option<String>,
+    pub bank_transfer_label: Option<String>,
+    pub signatory_greeting: Option<String>,
 }
 
 pub async fn settings_update(
@@ -4695,12 +4707,47 @@ pub async fn settings_update(
     if let Some(hex) = f.theme_custom_primary {
         current.theme_custom_primary = hex;
     }
+    if f.clear_logo.as_deref() == Some("1") {
+        current.logo_data_url.clear();
+    } else if let Some(logo) = f.logo_data_url
+        && !logo.trim().is_empty()
+    {
+        current.logo_data_url = logo;
+    }
+    if let Some(v) = f.stamp_subtext {
+        current.stamp_subtext = v;
+    }
+    if let Some(v) = f.quotation_intro {
+        current.quotation_intro = v;
+    }
+    if let Some(v) = f.quotation_closing {
+        current.quotation_closing = v;
+    }
+    if let Some(v) = f.invoice_intro {
+        current.invoice_intro = v;
+    }
+    if let Some(v) = f.invoice_closing {
+        current.invoice_closing = v;
+    }
+    if let Some(v) = f.delivery_intro {
+        current.delivery_intro = v;
+    }
+    if let Some(v) = f.delivery_footer_nb {
+        current.delivery_footer_nb = v;
+    }
+    if let Some(v) = f.bank_transfer_label {
+        current.bank_transfer_label = v;
+    }
+    if let Some(v) = f.signatory_greeting {
+        current.signatory_greeting = v;
+    }
 
     // Checkboxes only update when their section is submitted
     if section == "print" || section == "all" {
         current.print_show_letterhead = f.print_show_letterhead.is_some();
         current.print_show_bank_on_invoice = f.print_show_bank_on_invoice.is_some();
         current.print_show_signatory = f.print_show_signatory.is_some();
+        current.stamp_show = f.stamp_show.is_some();
     }
     if section == "appearance" || section == "all" {
         current.enable_quick_guide = f.enable_quick_guide.is_some();
@@ -5597,6 +5644,16 @@ fn build_order_wa_url(
             if o.dp_amount > 0 {
                 lines.push(format!("Ketentuan DP: {}", fmt_idr_wa(o.dp_amount)));
             }
+            if company.print_show_bank_on_invoice && !banks.is_empty() {
+                lines.push(String::new());
+                lines.push("*Rekening Pembayaran:*".to_string());
+                for b in banks {
+                    lines.push(format!(
+                        "• {} — {} a/n {}",
+                        b.bank_name, b.account_number, b.account_holder
+                    ));
+                }
+            }
             if let Some(url) = public_url
                 && !url.trim().is_empty()
             {
@@ -5722,10 +5779,15 @@ pub async fn public_quotation_page(
         .map(format_date_id)
         .unwrap_or_else(|_| ref_date.to_string());
 
+    let banks = SettingsRepo::list_bank_accounts(&state.pool)
+        .await
+        .unwrap_or_default();
+
     HtmlTemplate(PublicQuotationTemplate {
         company,
         detail,
         doc_date_str,
+        banks,
     })
     .into_response()
 }
@@ -6568,6 +6630,9 @@ pub struct CreatePurchaseForm {
     pub tax_rate_percent: Option<String>,
     pub mark_received: Option<String>,
     pub notes: Option<String>,
+    pub initial_paid_amount: Option<String>,
+    pub initial_payment_method: Option<String>,
+    pub initial_reference_no: Option<String>,
     pub items_json: String,
 }
 
@@ -6603,6 +6668,23 @@ pub async fn purchase_create_submit(
         .as_deref()
         .map(|s| s == "true" || s == "1")
         .unwrap_or(true);
+    let initial_paid: i64 = f
+        .initial_paid_amount
+        .as_deref()
+        .map(|s| {
+            let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+            digits.parse::<i64>().unwrap_or(0)
+        })
+        .unwrap_or(0);
+    let payment_date = f.purchase_date.clone();
+    let initial_method = f
+        .initial_payment_method
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Transfer")
+        .to_string();
+    let initial_ref = f.initial_reference_no.unwrap_or_default();
 
     let input = CreatePurchaseInput {
         supplier_id: f.supplier_id,
@@ -6624,11 +6706,40 @@ pub async fn purchase_create_submit(
                 "CREATE_PURCHASE",
                 Some(&user.id),
                 &user.full_name,
-                serde_json::json!({ "purchase_no": detail.purchase.purchase_no, "total": detail.purchase.grand_total }),
+                serde_json::json!({ "purchase_no": detail.purchase.purchase_no, "total": detail.purchase.grand_total, "initial_paid": initial_paid }),
             )
             .await;
+
+            let flash_msg = if initial_paid > 0 && user.can_record_payment() {
+                let capped_paid = initial_paid.min(detail.purchase.grand_total);
+                let pay_res = PurchaseRepo::record_payment(
+                    &state.pool,
+                    &detail.purchase.id,
+                    RecordPurchasePaymentInput {
+                        payment_date,
+                        amount: capped_paid,
+                        method: initial_method,
+                        reference_no: initial_ref,
+                        notes: "Pembayaran awal saat input pembelian".to_string(),
+                    },
+                    &user.full_name,
+                )
+                .await;
+                if pay_res.is_ok() {
+                    if capped_paid >= detail.purchase.grand_total {
+                        "Pembelian+berhasil+disimpan+dengan+status+Lunas"
+                    } else {
+                        "Pembelian+%26+pembayaran+awal+dicatat.+Sisa+otomatis+masuk+Daftar+Hutang+ke+Supplier"
+                    }
+                } else {
+                    "Pembelian+berhasil+disimpan+(pembayaran+awal+belum+tercatat,+silakan+input+di+bawah)"
+                }
+            } else {
+                "Pembelian+berhasil+disimpan+dan+otomatis+masuk+Daftar+Hutang+ke+Supplier+(Belum+Lunas)"
+            };
+
             Redirect::to(&format!(
-                "/purchases/{}?flash=Pembelian+berhasil+disimpan",
+                "/purchases/{}?flash={flash_msg}",
                 detail.purchase.id
             ))
             .into_response()
@@ -7684,6 +7795,146 @@ pub async fn owner_signature_svg() -> Response {
             (header::CACHE_CONTROL, "public, max-age=86400"),
         ],
         OWNER_SIGNATURE_SVG,
+    )
+        .into_response()
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+const DEFAULT_COMPANY_LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect x="6" y="6" width="108" height="108" rx="22" fill="#0f172a"/>
+  <rect x="12" y="12" width="96" height="96" rx="17" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
+  <path d="M60 26 C44 26 35 35 35 46 C35 54 41 59 50 61 C39 64 33 71 33 80 C33 91 44 98 60 98 C76 98 87 91 87 80 C87 71 81 64 70 61 C79 59 85 54 85 46 C85 35 76 26 60 26 Z M60 36 C68 36 73 40 73 46 C73 52 68 56 60 56 C52 56 47 52 47 46 C47 40 52 36 60 36 Z M60 66 C70 66 75 71 75 79 C75 86 69 89 60 89 C51 89 45 86 45 79 C45 71 50 66 60 66 Z" fill="#ffffff"/>
+  <path d="M77 25 L95 25 L86 41 Z" fill="#f59e0b"/>
+</svg>"##;
+
+pub async fn company_logo_image(State(state): State<AppState>) -> Response {
+    use base64::Engine as _;
+    if let Ok(company) = SettingsRepo::get_company(&state.pool).await {
+        let data_url = company.logo_data_url.trim();
+        if let Some((meta, b64)) = data_url.split_once(";base64,") {
+            let mime = meta.strip_prefix("data:").unwrap_or("image/png");
+            if matches!(
+                mime,
+                "image/png" | "image/jpeg" | "image/jpg" | "image/webp"
+            ) && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64)
+            {
+                let ct = if mime == "image/jpg" {
+                    "image/jpeg"
+                } else {
+                    mime
+                };
+                return (
+                    [
+                        (header::CONTENT_TYPE, ct.to_string()),
+                        (header::CACHE_CONTROL, "no-cache".to_string()),
+                    ],
+                    bytes,
+                )
+                    .into_response();
+            }
+        }
+    }
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        DEFAULT_COMPANY_LOGO_SVG,
+    )
+        .into_response()
+}
+
+pub async fn company_stamp_svg(State(state): State<AppState>) -> Response {
+    let company = SettingsRepo::get_company(&state.pool).await.ok();
+    let (name_raw, sub_raw, logo_url) = match company {
+        Some(c) => {
+            let sub = if c.stamp_subtext.trim().is_empty() {
+                c.city.clone()
+            } else {
+                c.stamp_subtext.clone()
+            };
+            (c.company_name, sub, c.logo_data_url)
+        }
+        None => (
+            "PT. SILEM DELAPAN JAYA".to_string(),
+            "SAMARINDA".to_string(),
+            String::new(),
+        ),
+    };
+
+    let name_up = xml_escape(&name_raw.trim().to_uppercase());
+    let sub_up = xml_escape(&sub_raw.trim().to_uppercase());
+    let name_font = if name_raw.len() > 26 {
+        11.2
+    } else if name_raw.len() > 20 {
+        12.8
+    } else {
+        14.2
+    };
+
+    // Center emblem: uploaded logo tinted to authentic blue liquid ink, or crisp built-in blue emblem
+    let center_art = if !logo_url.trim().is_empty() && logo_url.trim().starts_with("data:image/") {
+        let esc_url = xml_escape(logo_url.trim());
+        format!(
+            r##"<image href="{esc_url}" x="72" y="72" width="76" height="76" preserveAspectRatio="xMidYMid meet" clip-path="url(#stampCenterClip)" filter="url(#blueLiquidInk)" opacity="0.92"/>"##
+        )
+    } else {
+        r##"<g fill="#1d4ed8" opacity="0.92">
+      <path d="M110 77 C97 77 90 84 90 93 C90 99 95 103 102 105 C93 107 88 113 88 121 C88 130 97 137 110 137 C123 137 132 130 132 121 C132 113 127 107 118 105 C125 103 130 99 130 93 C130 84 123 77 110 77 Z M110 85 C117 85 121 88 121 93 C121 98 117 101 110 101 C103 101 99 98 99 93 C99 88 103 85 110 85 Z M110 109 C118 109 122 113 122 120 C122 126 117 129 110 129 C103 129 98 126 98 120 C98 113 102 109 110 109 Z"/>
+      <path d="M124 76 L138 76 L131 89 Z"/>
+    </g>"##
+            .to_string()
+    };
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" width="220" height="220">
+  <defs>
+    <path id="stampTopArc" d="M 35,110 A 75,75 0 1,1 185,110"/>
+    <path id="stampBotArc" d="M 189,112 A 79,79 0 0,1 31,112"/>
+    <clipPath id="stampCenterClip"><circle cx="110" cy="110" r="46"/></clipPath>
+    <filter id="blueLiquidInk" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="
+        0.10 0.10 0.10 0 0.03
+        0.22 0.22 0.22 0 0.10
+        0.72 0.72 0.72 0 0.45
+        0    0    0    0.95 0"/>
+    </filter>
+    <filter id="stampInkGrain" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="2" seed="7" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+  <g filter="url(#stampInkGrain)" opacity="0.86">
+    <circle cx="110" cy="110" r="102" fill="rgba(29,78,216,0.03)" stroke="#1d4ed8" stroke-width="4.2"/>
+    <circle cx="110" cy="110" r="94" fill="none" stroke="#1d4ed8" stroke-width="1.35"/>
+    <circle cx="110" cy="110" r="57" fill="none" stroke="#1d4ed8" stroke-width="1.8"/>
+    <circle cx="110" cy="110" r="52.5" fill="none" stroke="#1d4ed8" stroke-width="0.8" stroke-dasharray="3 2.5"/>
+    <text fill="#1d4ed8" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="{name_font}" letter-spacing="1.4">
+      <textPath href="#stampTopArc" startOffset="50%" text-anchor="middle">{name_up}</textPath>
+    </text>
+    <text fill="#1d4ed8" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="12.5" letter-spacing="2.2">
+      <textPath href="#stampBotArc" startOffset="50%" text-anchor="middle">{sub_up}</textPath>
+    </text>
+    <text x="34" y="116" fill="#1d4ed8" font-family="Arial, sans-serif" font-size="14" text-anchor="middle">&#9733;</text>
+    <text x="186" y="116" fill="#1d4ed8" font-family="Arial, sans-serif" font-size="14" text-anchor="middle">&#9733;</text>
+    {center_art}
+  </g>
+</svg>"##
+    );
+
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        svg,
     )
         .into_response()
 }

@@ -165,7 +165,11 @@ function applyProductToRow(tr, p, overwriteName) {
   if (overwriteName !== false) {
     tr.querySelector('.f-name').value = p.name || '';
   }
-  tr.querySelector('.f-unit').value = p.unit_code || 'PCS';
+  const unitEl = tr.querySelector('.f-unit');
+  unitEl.value = (p.unit_code || 'PCS').toUpperCase();
+  unitEl.readOnly = true;
+  unitEl.style.background = '#f1f5f9';
+  unitEl.title = 'Satuan mengikuti data master barang (otomatis)';
   setRibuanInput(tr.querySelector('.f-price'), p.effective_price || 0);
   setRibuanInput(tr.querySelector('.f-cost'), p.buy_price || 0);
   const tag = tr.querySelector('.f-price-tag');
@@ -286,8 +290,12 @@ function addRow(prefill) {
       recalc();
     } else {
       tr.querySelector('.f-pid').value = '';
+      const unitEl = tr.querySelector('.f-unit');
+      unitEl.readOnly = false;
+      unitEl.style.background = '';
+      unitEl.title = 'Masukkan satuan untuk barang baru';
       const tag = tr.querySelector('.f-price-tag');
-      if (tag && rawVal.trim()) tag.innerHTML = '<span class="badge b-draft" style="margin-top:4px;">Ketik Bebas</span>';
+      if (tag && rawVal.trim()) tag.innerHTML = '<span class="badge b-draft" style="margin-top:4px;">Barang Baru</span>';
     }
     renderDropdown(inp);
   });

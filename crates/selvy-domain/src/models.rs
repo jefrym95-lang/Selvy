@@ -148,6 +148,17 @@ pub struct CompanySettings {
     pub gsheets_sync_interval_secs: i64,
     pub theme_palette: String,
     pub theme_custom_primary: String,
+    pub logo_data_url: String,
+    pub stamp_show: bool,
+    pub stamp_subtext: String,
+    pub quotation_intro: String,
+    pub quotation_closing: String,
+    pub invoice_intro: String,
+    pub invoice_closing: String,
+    pub delivery_intro: String,
+    pub delivery_footer_nb: String,
+    pub bank_transfer_label: String,
+    pub signatory_greeting: String,
     pub updated_at: String,
 }
 
