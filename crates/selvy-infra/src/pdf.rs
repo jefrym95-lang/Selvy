@@ -753,9 +753,6 @@ pub fn generate_delivery_order_pdf(
     layer.use_text("Pengirim / Supir,", 9.0, Mm(24.0), Mm(y), &font_bold);
     layer.use_text("Penerima Barang,", 9.0, Mm(130.0), Mm(y), &font_bold);
     y -= 20.0;
-    if company.stamp_show {
-        draw_company_stamp_pdf(&layer, &font_bold, 30.0, y + 9.5, 10.5, company);
-    }
     let sender = if detail.order.sender_name.trim().is_empty() {
         "(............................................)".to_string()
     } else {

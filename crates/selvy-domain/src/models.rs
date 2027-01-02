@@ -155,6 +155,7 @@ pub struct CompanySettings {
     pub theme_palette: String,
     pub theme_custom_primary: String,
     pub logo_data_url: String,
+    pub signature_data_url: String,
     pub stamp_show: bool,
     pub stamp_subtext: String,
     pub quotation_intro: String,

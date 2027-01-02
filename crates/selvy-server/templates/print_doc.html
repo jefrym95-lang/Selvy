@@ -283,11 +283,7 @@
         {% if doc_kind == "DELIVERY" %}
         <div class="sign-box">
           <div>Pengirim / Supir,</div>
-          <div style="position:relative;height:74px;display:flex;align-items:center;justify-content:center;margin:2px 0;">
-            {% if company.stamp_show %}
-            <img src="/company-stamp.svg" alt="Stempel {{ company.company_name }}" style="position:absolute;left:14px;top:-2px;height:74px;width:74px;object-fit:contain;opacity:0.82;transform:rotate(-8deg);mix-blend-mode:multiply;pointer-events:none;">
-            {% endif %}
-          </div>
+          <div class="sign-space"></div>
           <div>{% if detail.order.sender_name.is_empty() %}(................................................){% else %}<strong>{{ detail.order.sender_name }}</strong>{% endif %}</div>
           <div style="font-size:11px;color:#000000;">{{ company.company_name }}</div>
         </div>
@@ -300,11 +296,11 @@
         <div class="sign-box">
           <div>{% if !company.signatory_greeting.is_empty() %}{{ company.signatory_greeting }}{% else %}Hormat kami,{% endif %}</div>
           {% if doc_kind == "INVOICE" || (doc_kind == "QUOTATION" && detail.order.approval_status == "APPROVED") %}
-          <div style="position:relative;height:78px;display:flex;align-items:center;justify-content:center;margin:2px 0;">
+          <div style="position:relative;height:82px;display:flex;align-items:center;justify-content:center;margin:2px 0;">
+            <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:66px;max-width:190px;width:auto;display:block;object-fit:contain;margin:0 auto;">
             {% if company.stamp_show %}
-            <img src="/company-stamp.svg" alt="Stempel {{ company.company_name }}" style="position:absolute;left:14px;top:-2px;height:78px;width:78px;object-fit:contain;opacity:0.82;transform:rotate(-8deg);mix-blend-mode:multiply;pointer-events:none;">
+            <img src="/company-stamp.svg" alt="Stempel {{ company.company_name }}" style="position:absolute;left:50%;top:50%;height:78px;width:78px;object-fit:contain;z-index:3;opacity:0.72;transform:translate(-50%,-50%) rotate(-7deg);mix-blend-mode:multiply;pointer-events:none;">
             {% endif %}
-            <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:66px;width:auto;display:block;object-fit:contain;margin-left:24px;">
           </div>
           {% else %}
           <div class="sign-space" style="display:flex;align-items:center;justify-content:center;font-size:10.5px;color:#64748b;font-style:italic;">(Menunggu ACC Owner)</div>

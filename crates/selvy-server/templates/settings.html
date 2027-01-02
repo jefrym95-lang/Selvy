@@ -66,37 +66,79 @@
             <input type="file" id="logoFileInput" accept="image/png,image/jpeg,image/webp" onchange="handleLogoUpload(this)">
             <input type="hidden" name="logo_data_url" id="logoDataUrlInput" value="">
             <input type="hidden" name="clear_logo" id="clearLogoInput" value="0">
-            <div class="helper">Otomatis dipakai di <strong>Kop Surat, Stempel Cair Biru, Penawaran Publik, &amp; Header</strong>. Disarankan PNG latar transparan.</div>
+            <div class="helper">Dipakai di <strong>Kop Surat, Header, &amp; otomatis jadi desain Stempel Cair Biru Transparan</strong> (background putih otomatis dibuat transparan).</div>
             {% if !company.logo_data_url.is_empty() %}
             <button type="button" class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="resetCompanyLogo()">Reset ke Logo Default</button>
             {% endif %}
           </div>
           <div>
-            <label>Teks Bawah Stempel Biru (Opsional)</label>
-            <input type="text" name="stamp_subtext" value="{{ company.stamp_subtext }}" placeholder="Kosongkan agar otomatis pakai Kota ({{ company.city }})">
-            <div class="helper">Tampil melingkar di bagian bawah stempel cair warna biru.</div>
+            <label>Upload / Ganti Tanda Tangan (TTD) Sendiri (PNG / JPG / WebP)</label>
+            <input type="file" id="sigFileInput" accept="image/png,image/jpeg,image/webp" onchange="handleSigUpload(this)">
+            <input type="hidden" name="signature_data_url" id="sigDataUrlInput" value="">
+            <input type="hidden" name="clear_signature" id="clearSigInput" value="0">
+            <div style="margin-top:5px;display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" id="sigRemoveWhiteBg" checked style="width:auto;min-height:auto;">
+              <label for="sigRemoveWhiteBg" style="margin:0;font-size:11.5px;font-weight:500;cursor:pointer;color:var(--text);">Otomatis hapus background putih (jika upload foto TTD di kertas)</label>
+            </div>
+            {% if !company.signature_data_url.is_empty() %}
+            <button type="button" class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="resetCompanySig()">Reset ke TTD Default</button>
+            {% endif %}
           </div>
         </div>
 
         <div style="margin:14px 0 16px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px 12px;text-align:center;">
               <img id="logoPreviewImg" src="/company-logo" alt="Logo {{ company.company_name }}" style="height:56px;width:56px;object-fit:contain;display:block;margin:0 auto;">
               <div class="muted" style="font-size:10px;margin-top:3px;">Logo Kop</div>
             </div>
-            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:6px 14px;position:relative;min-width:170px;height:78px;display:flex;align-items:center;justify-content:center;">
-              <img src="/company-stamp.svg" alt="Stempel Cair Biru" style="position:absolute;left:12px;top:1px;height:74px;width:74px;object-fit:contain;opacity:0.84;transform:rotate(-8deg);mix-blend-mode:multiply;">
-              <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:60px;width:auto;display:block;margin-left:24px;">
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px 16px;text-align:center;">
+              <div style="position:relative;min-width:160px;height:78px;display:flex;align-items:center;justify-content:center;">
+                <img id="sigPreviewImg" src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:62px;max-width:170px;width:auto;display:block;object-fit:contain;margin:0 auto;">
+                <img id="stampPreviewImg" src="/company-stamp.svg" alt="Stempel Cair Biru" style="position:absolute;left:50%;top:50%;height:74px;width:74px;object-fit:contain;z-index:3;opacity:0.72;transform:translate(-50%,-50%) rotate(-7deg);mix-blend-mode:multiply;pointer-events:none;">
+              </div>
+              <div class="muted" style="font-size:10px;margin-top:2px;">Stempel Cair Biru Timpa TTD</div>
             </div>
           </div>
           <div style="font-size:12.5px;line-height:1.5;flex:1;min-width:220px;">
-            <div style="font-weight:700;color:var(--text);">Pratinjau Logo, Stempel Cair Biru &amp; Tanda Tangan Owner</div>
-            <div class="muted">Stempel logo tinta cair biru otomatis menempel pada setiap tanda tangan di <strong>Penawaran (setelah ACC Owner)</strong>, <strong>Invoice</strong>, <strong>Surat Jalan</strong>, <strong>Link Penawaran Publik</strong>, dan <strong>Berita Acara Stock Opname</strong>.</div>
+            <div style="font-weight:700;color:var(--text);">Pratinjau Logo, TTD Sendiri &amp; Stempel Cair Biru Transparan</div>
+            <div class="muted">Stempel otomatis mengikuti <strong>desain logo perusahaan Anda</strong> dalam tinta cair biru transparan dan <strong>hanya menimpa area tanda tangan (TTD)</strong> pada Penawaran (ACC Owner), Invoice, Penawaran Publik, dan Berita Acara Stock Opname.</div>
           </div>
         </div>
-        <button type="submit" class="btn">Simpan Profil Bisnis &amp; Logo</button>
+        <button type="submit" class="btn">Simpan Profil Bisnis, Logo &amp; TTD</button>
       </form>
       <script>
+      function makeLiquidBlueStampPreview(logoDataUrl, cb) {
+        const img = new Image();
+        img.onload = function() {
+          const size = 220;
+          const cv = document.createElement('canvas');
+          cv.width = size; cv.height = size;
+          const ctx = cv.getContext('2d');
+          const ratio = Math.min((size - 20) / img.width, (size - 20) / img.height);
+          const w = Math.max(1, Math.round(img.width * ratio));
+          const h = Math.max(1, Math.round(img.height * ratio));
+          ctx.drawImage(img, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h);
+          const im = ctx.getImageData(0, 0, size, size);
+          const d = im.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const a = d[i + 3] / 255;
+            if (a <= 0.02) { d[i + 3] = 0; continue; }
+            const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+            const ink = Math.max(0, a - lum);
+            if (ink < 0.10) {
+              d[i + 3] = 0;
+            } else {
+              const outA = Math.min(0.80, Math.pow(ink, 0.65) * 0.85);
+              d[i] = 20; d[i + 1] = 70; d[i + 2] = 200;
+              d[i + 3] = Math.round(outA * 255);
+            }
+          }
+          ctx.putImageData(im, 0, 0);
+          cb(cv.toDataURL('image/png'));
+        };
+        img.src = logoDataUrl;
+      }
       function handleLogoUpload(inp) {
         const file = inp.files && inp.files[0];
         if (!file) return;
@@ -120,7 +162,11 @@
             document.getElementById('logoDataUrlInput').value = dataUrl;
             document.getElementById('clearLogoInput').value = '0';
             const prev = document.getElementById('logoPreviewImg');
-            if (prev) prev.src = dataUrl;
+            if (prev) { prev.src = dataUrl; prev.style.opacity = '1'; }
+            makeLiquidBlueStampPreview(dataUrl, function(stampUrl) {
+              const sp = document.getElementById('stampPreviewImg');
+              if (sp) sp.src = stampUrl;
+            });
           };
           img.src = ev.target.result;
         };
@@ -131,7 +177,57 @@
         document.getElementById('clearLogoInput').value = '1';
         const prev = document.getElementById('logoPreviewImg');
         if (prev) prev.style.opacity = '0.35';
-        alert('Logo akan dikembalikan ke default setelah Anda klik "Simpan Profil Bisnis & Logo".');
+        alert('Logo akan dikembalikan ke default setelah Anda klik "Simpan Profil Bisnis, Logo & TTD".');
+      }
+      function handleSigUpload(inp) {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const removeWhite = document.getElementById('sigRemoveWhiteBg') && document.getElementById('sigRemoveWhiteBg').checked;
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+          const img = new Image();
+          img.onload = function() {
+            const maxW = 480, maxH = 220;
+            let w = img.width, h = img.height;
+            if (w > maxW || h > maxH) {
+              const ratio = Math.min(maxW / w, maxH / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            const ctx = cv.getContext('2d');
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            if (removeWhite) {
+              const im = ctx.getImageData(0, 0, w, h);
+              const d = im.data;
+              for (let i = 0; i < d.length; i += 4) {
+                const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                if (lum > 228) {
+                  d[i + 3] = 0;
+                } else if (lum > 185) {
+                  d[i + 3] = Math.round(d[i + 3] * ((228 - lum) / 43));
+                }
+              }
+              ctx.putImageData(im, 0, 0);
+            }
+            const dataUrl = cv.toDataURL('image/png');
+            document.getElementById('sigDataUrlInput').value = dataUrl;
+            document.getElementById('clearSigInput').value = '0';
+            const prev = document.getElementById('sigPreviewImg');
+            if (prev) { prev.src = dataUrl; prev.style.opacity = '1'; }
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+      function resetCompanySig() {
+        document.getElementById('sigDataUrlInput').value = '';
+        document.getElementById('clearSigInput').value = '1';
+        const prev = document.getElementById('sigPreviewImg');
+        if (prev) prev.style.opacity = '0.35';
+        alert('Tanda tangan akan dikembalikan ke default setelah Anda klik "Simpan Profil Bisnis, Logo & TTD".');
       }
       </script>
     </div>

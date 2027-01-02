@@ -26,7 +26,7 @@ impl SettingsRepo {
                     gdrive_backup_folder_id, gdrive_apps_script_url, gdrive_apps_script_secret,
                     gdrive_service_account_json, gdrive_db_backup_enabled, gdrive_db_backup_retention,
                     theme_palette, theme_custom_primary,
-                    logo_data_url, stamp_show, stamp_subtext,
+                    logo_data_url, signature_data_url, stamp_show, stamp_subtext,
                     quotation_intro, quotation_closing, invoice_intro, invoice_closing,
                     delivery_intro, delivery_footer_nb, bank_transfer_label, signatory_greeting,
                     updated_at
@@ -80,6 +80,7 @@ impl SettingsRepo {
             theme_palette: r.get("theme_palette"),
             theme_custom_primary: r.get("theme_custom_primary"),
             logo_data_url: r.get("logo_data_url"),
+            signature_data_url: r.get("signature_data_url"),
             stamp_show: r.get::<i64, _>("stamp_show") != 0,
             stamp_subtext: r.get("stamp_subtext"),
             quotation_intro: r.get("quotation_intro"),
@@ -128,6 +129,7 @@ impl SettingsRepo {
         let pb_pfx = selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB");
         let by_pfx = selvy_domain::sanitize_prefix(&s.expense_prefix, "BY");
         let clean_logo = sanitize_logo_data_url(&s.logo_data_url);
+        let clean_sig = sanitize_logo_data_url(&s.signature_data_url);
         let clean_sheet_id =
             crate::importer::extract_spreadsheet_id(&s.gsheets_backup_spreadsheet_id);
         let clean_folder_id =
@@ -157,7 +159,7 @@ impl SettingsRepo {
                 gdrive_backup_folder_id = ?, gdrive_apps_script_url = ?, gdrive_apps_script_secret = ?,
                 gdrive_service_account_json = ?, gdrive_db_backup_enabled = ?, gdrive_db_backup_retention = ?,
                 theme_palette = ?, theme_custom_primary = ?,
-                logo_data_url = ?, stamp_show = ?, stamp_subtext = ?,
+                logo_data_url = ?, signature_data_url = ?, stamp_show = ?, stamp_subtext = ?,
                 quotation_intro = ?, quotation_closing = ?, invoice_intro = ?, invoice_closing = ?,
                 delivery_intro = ?, delivery_footer_nb = ?, bank_transfer_label = ?, signatory_greeting = ?,
                 updated_at = ?
@@ -206,6 +208,7 @@ impl SettingsRepo {
         .bind(&palette)
         .bind(&custom_hex)
         .bind(&clean_logo)
+        .bind(&clean_sig)
         .bind(if s.stamp_show { 1 } else { 0 })
         .bind(s.stamp_subtext.trim())
         .bind(s.quotation_intro.trim())

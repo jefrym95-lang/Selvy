@@ -229,11 +229,11 @@
     <div style="display:flex;justify-content:flex-end;margin-top:22px;">
       <div style="text-align:center;min-width:220px;">
         <div style="font-size:12.5px;">{% if !company.signatory_greeting.is_empty() %}{{ company.signatory_greeting }}{% else %}Hormat kami,{% endif %}</div>
-        <div style="position:relative;height:78px;display:flex;align-items:center;justify-content:center;margin:2px 0;">
+        <div style="position:relative;height:82px;display:flex;align-items:center;justify-content:center;margin:2px 0;">
+          <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:66px;max-width:190px;width:auto;display:block;object-fit:contain;margin:0 auto;">
           {% if company.stamp_show %}
-          <img src="/company-stamp.svg" alt="Stempel {{ company.company_name }}" style="position:absolute;left:16px;top:-2px;height:78px;width:78px;object-fit:contain;opacity:0.82;transform:rotate(-8deg);mix-blend-mode:multiply;pointer-events:none;">
+          <img src="/company-stamp.svg" alt="Stempel {{ company.company_name }}" style="position:absolute;left:50%;top:50%;height:78px;width:78px;object-fit:contain;z-index:3;opacity:0.72;transform:translate(-50%,-50%) rotate(-7deg);mix-blend-mode:multiply;pointer-events:none;">
           {% endif %}
-          <img src="/signature-owner.svg" alt="Tanda Tangan {{ company.signatory_name }}" style="position:relative;z-index:2;height:66px;width:auto;display:block;object-fit:contain;margin-left:24px;">
         </div>
         <div style="font-weight:700;font-size:13px;">{{ company.signatory_name }}</div>
         <div style="font-size:11px;color:#000000;">{{ company.signatory_title }} • {{ company.company_name }}</div>
