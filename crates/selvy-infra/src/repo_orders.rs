@@ -22,6 +22,7 @@ pub struct OrderFilter {
     pub date_to: Option<String>,
     pub search: Option<String>,
     pub po_only: bool,
+    pub stage: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -1583,6 +1584,21 @@ impl OrderRepo {
         if filter.po_only {
             qb.push(" AND o.status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')");
         }
+        if let Some(st) = filter.stage.as_deref() {
+            match st {
+                "quotation" => {
+                    qb.push(
+                        " AND o.status NOT IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')",
+                    );
+                }
+                "po" => {
+                    qb.push(
+                        " AND (o.approval_status = 'APPROVED' OR o.status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID'))",
+                    );
+                }
+                _ => {}
+            }
+        }
         if let Some(df) = filter.date_from.as_deref().filter(|s| !s.is_empty()) {
             if filter.po_only {
                 qb.push(" AND COALESCE(o.invoice_date, o.order_date) >= ")
@@ -1645,6 +1661,21 @@ impl OrderRepo {
         }
         if filter.po_only {
             qb.push(" AND o.status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')");
+        }
+        if let Some(st) = filter.stage.as_deref() {
+            match st {
+                "quotation" => {
+                    qb.push(
+                        " AND o.status NOT IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID')",
+                    );
+                }
+                "po" => {
+                    qb.push(
+                        " AND (o.approval_status = 'APPROVED' OR o.status IN ('PO_RECEIVED', 'DELIVERING', 'DELIVERED', 'PAID'))",
+                    );
+                }
+                _ => {}
+            }
         }
         if let Some(df) = filter.date_from.as_deref().filter(|s| !s.is_empty()) {
             if filter.po_only {

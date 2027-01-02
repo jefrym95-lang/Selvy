@@ -23,6 +23,8 @@ impl SettingsRepo {
                     print_show_letterhead, print_show_bank_on_invoice, print_show_signatory, print_paper_size,
                     ui_density, default_unit_code, enable_quick_guide,
                     gsheets_backup_spreadsheet_id, gsheets_sync_enabled, gsheets_sync_interval_secs,
+                    gdrive_backup_folder_id, gdrive_apps_script_url, gdrive_apps_script_secret,
+                    gdrive_service_account_json, gdrive_db_backup_enabled, gdrive_db_backup_retention,
                     theme_palette, theme_custom_primary,
                     logo_data_url, stamp_show, stamp_subtext,
                     quotation_intro, quotation_closing, invoice_intro, invoice_closing,
@@ -69,6 +71,12 @@ impl SettingsRepo {
             gsheets_backup_spreadsheet_id: r.get("gsheets_backup_spreadsheet_id"),
             gsheets_sync_enabled: r.get::<i64, _>("gsheets_sync_enabled") != 0,
             gsheets_sync_interval_secs: r.get("gsheets_sync_interval_secs"),
+            gdrive_backup_folder_id: r.get("gdrive_backup_folder_id"),
+            gdrive_apps_script_url: r.get("gdrive_apps_script_url"),
+            gdrive_apps_script_secret: r.get("gdrive_apps_script_secret"),
+            gdrive_service_account_json: r.get("gdrive_service_account_json"),
+            gdrive_db_backup_enabled: r.get::<i64, _>("gdrive_db_backup_enabled") != 0,
+            gdrive_db_backup_retention: r.get::<i32, _>("gdrive_db_backup_retention"),
             theme_palette: r.get("theme_palette"),
             theme_custom_primary: r.get("theme_custom_primary"),
             logo_data_url: r.get("logo_data_url"),
@@ -120,6 +128,18 @@ impl SettingsRepo {
         let pb_pfx = selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB");
         let by_pfx = selvy_domain::sanitize_prefix(&s.expense_prefix, "BY");
         let clean_logo = sanitize_logo_data_url(&s.logo_data_url);
+        let clean_sheet_id =
+            crate::importer::extract_spreadsheet_id(&s.gsheets_backup_spreadsheet_id);
+        let clean_folder_id =
+            crate::gsheets_sync::extract_drive_folder_id(&s.gdrive_backup_folder_id);
+        let clean_script_url = s.gdrive_apps_script_url.trim();
+        let valid_script_url = if clean_script_url.starts_with("https://script.google.com/")
+            || clean_script_url.starts_with("https://script.googleusercontent.com/")
+        {
+            clean_script_url
+        } else {
+            ""
+        };
 
         sqlx::query(
             "UPDATE company_settings SET
@@ -134,6 +154,8 @@ impl SettingsRepo {
                 print_show_letterhead = ?, print_show_bank_on_invoice = ?, print_show_signatory = ?, print_paper_size = ?,
                 ui_density = ?, default_unit_code = ?, enable_quick_guide = ?,
                 gsheets_backup_spreadsheet_id = ?, gsheets_sync_enabled = ?, gsheets_sync_interval_secs = ?,
+                gdrive_backup_folder_id = ?, gdrive_apps_script_url = ?, gdrive_apps_script_secret = ?,
+                gdrive_service_account_json = ?, gdrive_db_backup_enabled = ?, gdrive_db_backup_retention = ?,
                 theme_palette = ?, theme_custom_primary = ?,
                 logo_data_url = ?, stamp_show = ?, stamp_subtext = ?,
                 quotation_intro = ?, quotation_closing = ?, invoice_intro = ?, invoice_closing = ?,
@@ -172,9 +194,15 @@ impl SettingsRepo {
         .bind(density)
         .bind(&default_unit)
         .bind(if s.enable_quick_guide { 1 } else { 0 })
-        .bind(s.gsheets_backup_spreadsheet_id.trim())
+        .bind(&clean_sheet_id)
         .bind(if s.gsheets_sync_enabled { 1 } else { 0 })
         .bind(s.gsheets_sync_interval_secs.max(60))
+        .bind(&clean_folder_id)
+        .bind(valid_script_url)
+        .bind(s.gdrive_apps_script_secret.trim())
+        .bind(s.gdrive_service_account_json.trim())
+        .bind(if s.gdrive_db_backup_enabled { 1 } else { 0 })
+        .bind(s.gdrive_db_backup_retention.clamp(1, 90))
         .bind(&palette)
         .bind(&custom_hex)
         .bind(&clean_logo)

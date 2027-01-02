@@ -742,40 +742,219 @@
       </form>
     </div>
 
-    <div class="card">
-      <h2>Konfigurasi Backup Pihak Ke-3 (Google Sheet Read-Only Mirror)</h2>
+    <div class="card" style="border-left:4px solid var(--ok);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h2 style="margin:0;">Backup Eksternal: Google Sheet &amp; Database Google Drive</h2>
+          <div class="muted" style="font-size:12.5px;margin-top:4px;">
+            Kirim laporan 6 tab ke Google Sheet (otomatis buat tab jika pindah ke Sheet baru) dan backup file database penuh (<code>.db</code>) ke Folder Google Drive Anda. URL Sheet maupun Folder Drive bisa diganti kapan saja jika Google Drive penuh.
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <form method="post" action="/settings/sync-sheets" style="margin:0;">
+            <button type="submit" class="btn btn-sm">🔄 Sync Google Sheet Sekarang</button>
+          </form>
+          <form method="post" action="/settings/backup-db-gdrive" style="margin:0;">
+            <button type="submit" class="btn btn-sm" style="background:#0f766e;color:#fff;border-color:#0f766e;">☁️ Backup DB ke GDrive</button>
+          </form>
+          <a href="/settings/backup/download-db" class="btn btn-secondary btn-sm">⬇ Download DB (.db)</a>
+        </div>
+      </div>
+
       <form method="post" action="/settings">
         <input type="hidden" name="section" value="backup">
         <div class="form-row">
-          <div>
-            <label>Google Sheet Backup ID</label>
-            <input type="text" name="gsheets_backup_spreadsheet_id" value="{{ company.gsheets_backup_spreadsheet_id }}">
-          </div>
-          <div>
-            <label>Interval Sync Otomatis (detik, min 60)</label>
-            <input type="number" min="60" name="gsheets_sync_interval_secs" value="{{ company.gsheets_sync_interval_secs }}">
+          <div style="grid-column:span 2;">
+            <label>URL atau ID Google Sheet Backup (bisa diganti kapan saja jika Drive penuh)</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="text" name="gsheets_backup_spreadsheet_id" value="{{ company.gsheets_backup_spreadsheet_id }}" placeholder="Tempel URL lengkap https://docs.google.com/spreadsheets/d/... atau ID Sheet" style="flex:1;">
+              {% if !company.gsheets_backup_spreadsheet_id.is_empty() %}
+              <a href="https://docs.google.com/spreadsheets/d/{{ company.gsheets_backup_spreadsheet_id }}/edit" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Buka Sheet ↗</a>
+              {% endif %}
+            </div>
           </div>
         </div>
-        <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+
+        <div class="form-row">
+          <div style="grid-column:span 2;">
+            <label>URL atau ID Folder Google Drive (Tujuan Backup Database <code>.db</code>)</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="text" name="gdrive_backup_folder_id" value="{{ company.gdrive_backup_folder_id }}" placeholder="Tempel URL https://drive.google.com/drive/folders/... atau kosongkan untuk Root Drive" style="flex:1;">
+              {% if !company.gdrive_backup_folder_id.is_empty() %}
+              <a href="https://drive.google.com/drive/folders/{{ company.gdrive_backup_folder_id }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Buka Folder ↗</a>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div style="padding:12px 14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--line);margin-bottom:14px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Metode 1 (Direkomendasikan — Gratis, Tanpa Google Cloud, Support Gmail Pribadi 15 GB): Google Apps Script Web App</div>
+          <div class="form-row" style="margin-bottom:8px;">
+            <div style="grid-column:span 2;">
+              <label>URL Web App Google Apps Script</label>
+              <input type="url" name="gdrive_apps_script_url" value="{{ company.gdrive_apps_script_url }}" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+            </div>
+            <div>
+              <label>Secret Token Keamanan</label>
+              <div style="display:flex;gap:6px;">
+                <input type="text" id="gasSecretInput" name="gdrive_apps_script_secret" value="{{ company.gdrive_apps_script_secret }}" placeholder="contoh: selvy-rahasia-2027" oninput="refreshGasSnippet()">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="genGasSecret()" style="white-space:nowrap;">Buat Acak</button>
+              </div>
+            </div>
+          </div>
+          <details style="margin-top:6px;">
+            <summary style="cursor:pointer;font-weight:600;font-size:12.5px;color:var(--primary);">📋 Lihat Panduan 1 Menit &amp; Kode Google Apps Script (Copy-Paste)</summary>
+            <div style="margin-top:10px;font-size:12px;line-height:1.6;">
+              <ol style="margin:0 0 10px 18px;padding:0;">
+                <li>Buka Google Sheet backup Anda → klik menu <strong>Extensions (Ekstensi) → Apps Script</strong>.</li>
+                <li>Hapus kode bawaan, lalu <strong>Copy &amp; Paste</strong> kode di bawah ini ke editor Apps Script, lalu klik ikon <strong>Save</strong>.</li>
+                <li>Klik <strong>Deploy → New deployment → Pilih tipe Web app</strong> → <em>Execute as:</em> <strong>Me</strong> → <em>Who has access:</em> <strong>Anyone (Siapa saja)</strong> → klik <strong>Deploy</strong> &amp; izinkan akses Drive/Sheets.</li>
+                <li>Salin <strong>Web app URL</strong> (berakhiran <code>/exec</code>), tempel di kolom <em>URL Web App Google Apps Script</em> di atas, lalu klik <strong>Simpan Konfigurasi Backup</strong>. Selesai! Kalau Google Drive penuh di masa depan, cukup ganti URL Sheet / Folder Drive di atas atau deploy ulang di akun Gmail baru.</li>
+              </ol>
+              <div style="display:flex;justify-content:flex-end;margin-bottom:4px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="copyGasSnippet()">📋 Salin Kode Apps Script</button>
+              </div>
+              <pre id="gasCodeSnippet" style="margin:0;padding:10px 12px;border-radius:8px;background:#0f172a;color:#e2e8f0;font-size:11px;overflow:auto;max-height:260px;"></pre>
+            </div>
+          </details>
+        </div>
+
+        <details style="padding:10px 14px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--line);margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:600;font-size:12.5px;">
+            Metode 2 (Opsional — Google Cloud Service Account JSON)
+            {% if !service_account_email.is_empty() %}
+              <span class="badge b-paid" style="margin-left:6px;">Aktif: {{ service_account_email }}</span>
+            {% else %}
+              <span class="badge b-draft" style="margin-left:6px;">Belum diisi</span>
+            {% endif %}
+          </summary>
+          <div style="margin-top:10px;font-size:12px;">
+            {% if !service_account_email.is_empty() %}
+            <div style="margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span>Share Google Sheet Anda sebagai <strong>Editor</strong> ke email ini: <code id="saEmailCode">{{ service_account_email }}</code></span>
+              <button type="button" class="btn btn-secondary btn-sm" data-copy-text="{{ service_account_email }}" onclick="copyTextBtn(this)">Salin Email</button>
+              <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                <input type="checkbox" name="clear_service_account" value="1" style="width:auto;min-height:auto;"> Hapus JSON tersimpan
+              </label>
+            </div>
+            {% endif %}
+            <label>Tempel isi file JSON Service Account Google Cloud (opsional jika sudah pakai Apps Script di atas)</label>
+            <textarea name="gdrive_service_account_json" rows="3" placeholder='{"type":"service_account","client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----\n..."}'></textarea>
+          </div>
+        </details>
+
+        <div class="form-row">
+          <div>
+            <label>Interval Sync Google Sheet (detik, min 60)</label>
+            <input type="number" min="60" name="gsheets_sync_interval_secs" value="{{ company.gsheets_sync_interval_secs }}">
+          </div>
+          <div>
+            <label>Simpan Maksimal File Backup DB di Drive (retensi)</label>
+            <input type="number" min="1" max="90" name="gdrive_db_backup_retention" value="{{ company.gdrive_db_backup_retention }}">
+          </div>
+        </div>
+        <div style="margin-bottom:8px;display:flex;align-items:center;gap:8px;">
           <input type="checkbox" id="syncEn" name="gsheets_sync_enabled" value="1" {% if company.gsheets_sync_enabled %}checked{% endif %} style="width:auto;min-height:auto;">
-          <label for="syncEn" style="margin:0;cursor:pointer;color:var(--text);">Aktifkan Sinkronisasi Otomatis ke Google Sheet Backup di Background (membutuhkan env <code>GOOGLE_SERVICE_ACCOUNT_JSON</code>)</label>
+          <label for="syncEn" style="margin:0;cursor:pointer;color:var(--text);">Aktifkan Sync Otomatis Laporan ke Google Sheet di Background</label>
+        </div>
+        <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="dbBakEn" name="gdrive_db_backup_enabled" value="1" {% if company.gdrive_db_backup_enabled %}checked{% endif %} style="width:auto;min-height:auto;">
+          <label for="dbBakEn" style="margin:0;cursor:pointer;color:var(--text);">Aktifkan Backup Database <code>.db</code> Otomatis ke Google Drive (setiap 6 jam, auto-hapus file lama sesuai retensi)</label>
         </div>
         <button type="submit" class="btn">Simpan Konfigurasi Backup</button>
       </form>
     </div>
 
+    <script>
+    function buildGasCode(secret) {
+      var sec = (secret || 'GANTI_SECRET_ANDA').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      return [
+        "const SECRET = '" + sec + "';",
+        "",
+        "function doPost(e) {",
+        "  try {",
+        "    const req = JSON.parse(e.postData.contents || '{}');",
+        "    if (SECRET && req.secret !== SECRET) {",
+        "      return jsonOut({ ok: false, error: 'Secret token tidak cocok' });",
+        "    }",
+        "    if (req.action === 'sync_sheets') {",
+        "      const ss = SpreadsheetApp.openById(req.spreadsheet_id);",
+        "      (req.tabs || []).forEach(function(tab) {",
+        "        let sh = ss.getSheetByName(tab.title);",
+        "        if (!sh) sh = ss.insertSheet(tab.title);",
+        "        sh.clearContents();",
+        "        const rows = tab.values || [];",
+        "        if (rows.length > 0 && rows[0].length > 0) {",
+        "          const cols = Math.max.apply(null, rows.map(function(r){ return r.length; }));",
+        "          const norm = rows.map(function(r){ while(r.length < cols) r.push(''); return r; });",
+        "          sh.getRange(1, 1, norm.length, cols).setValues(norm);",
+        "        }",
+        "      });",
+        "      return jsonOut({ ok: true, mode: 'sync_sheets' });",
+        "    }",
+        "    if (req.action === 'backup_db') {",
+        "      const bytes = Utilities.base64Decode(req.content_base64);",
+        "      const blob = Utilities.newBlob(bytes, req.mime_type || 'application/x-sqlite3', req.filename || 'selvy-backup.db');",
+        "      const folder = req.folder_id ? DriveApp.getFolderById(req.folder_id) : DriveApp.getRootFolder();",
+        "      const created = folder.createFile(blob);",
+        "      const keep = Math.max(1, Number(req.retention || 14));",
+        "      const files = [];",
+        "      const it = folder.getFiles();",
+        "      while (it.hasNext()) {",
+        "        const f = it.next();",
+        "        if (f.getName().indexOf('selvy-db-') === 0) files.push(f);",
+        "      }",
+        "      files.sort(function(a, b){ return b.getDateCreated().getTime() - a.getDateCreated().getTime(); });",
+        "      for (let i = keep; i < files.length; i++) files[i].setTrashed(true);",
+        "      return jsonOut({ ok: true, file_id: created.getId(), name: created.getName() });",
+        "    }",
+        "    return jsonOut({ ok: false, error: 'Action tidak dikenal' });",
+        "  } catch (err) {",
+        "    return jsonOut({ ok: false, error: String(err) });",
+        "  }",
+        "}",
+        "",
+        "function jsonOut(obj) {",
+        "  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);",
+        "}"
+      ].join("\n");
+    }
+    function refreshGasSnippet() {
+      var inp = document.getElementById('gasSecretInput');
+      var pre = document.getElementById('gasCodeSnippet');
+      if (pre) pre.textContent = buildGasCode(inp ? inp.value.trim() : '');
+    }
+    function genGasSecret() {
+      var inp = document.getElementById('gasSecretInput');
+      if (!inp) return;
+      var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      var out = 'selvy-';
+      for (var i = 0; i < 18; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      inp.value = out;
+      refreshGasSnippet();
+    }
+    function copyGasSnippet() {
+      var pre = document.getElementById('gasCodeSnippet');
+      if (!pre) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pre.textContent).then(function(){ alert('Kode Apps Script berhasil disalin!'); });
+      }
+    }
+    refreshGasSnippet();
+    </script>
+
     <div class="grid grid-2">
       <div class="card">
-        <h2>Riwayat Sinkronisasi Backup Google Sheet</h2>
+        <h2>Riwayat Sinkronisasi Sheet &amp; Backup Drive</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Waktu</th><th>Status</th><th>Data</th><th>Durasi</th><th>Keterangan</th></tr></thead>
             <tbody>
               {% for s in sync_logs %}
               <tr>
-                <td style="font-size:11px;">{{ s.synced_at }}</td>
+                <td style="font-size:11px;white-space:nowrap;">{{ s.synced_at }}</td>
                 <td><span class="badge {% if s.status == "SUCCESS" %}b-paid{% else if s.status == "SKIPPED" %}b-po{% else %}b-cancel{% endif %}">{{ s.status }}</span></td>
-                <td>{{ s.orders_synced }} order</td>
+                <td style="white-space:nowrap;">{% if s.orders_synced > 0 %}{{ s.orders_synced }} order{% else %}DB / Backup{% endif %}</td>
                 <td>{{ s.duration_ms }}ms</td>
                 <td style="font-size:11px;">{{ s.error_message }}</td>
               </tr>

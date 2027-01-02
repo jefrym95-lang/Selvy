@@ -585,6 +585,15 @@ pub async fn orders_page(
     };
     let po_only_stage = matches!(stage.as_str(), "delivery" | "invoice");
 
+    let stage_sql_filter = if effective_status.is_none() {
+        match stage.as_str() {
+            "quotation" | "po" => Some(stage.clone()),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
     let count_filter = OrderFilter {
         status: effective_status.clone(),
         payment_status: q.payment.clone().filter(|s| !s.is_empty()),
@@ -592,6 +601,7 @@ pub async fn orders_page(
         date_to: period.date_to.clone(),
         search: q.q.clone().filter(|s| !s.is_empty()),
         po_only: po_only_stage,
+        stage: stage_sql_filter,
         ..Default::default()
     };
     let total_items = OrderRepo::count_orders(&state.pool, &count_filter)
@@ -604,14 +614,9 @@ pub async fn orders_page(
         offset: Some(offset),
         ..count_filter
     };
-    let mut orders = OrderRepo::list_orders(&state.pool, &filter)
+    let orders = OrderRepo::list_orders(&state.pool, &filter)
         .await
         .unwrap_or_default();
-    if stage == "quotation" && q.status.as_deref().unwrap_or("").is_empty() {
-        orders.retain(|o| !o.status.has_po());
-    } else if stage == "po" && q.status.as_deref().unwrap_or("").is_empty() {
-        orders.retain(|o| o.approval_status == "APPROVED" || o.status.has_po());
-    }
 
     let approved_orders = if matches!(stage.as_str(), "delivery" | "invoice") {
         OrderRepo::list_orders(
@@ -4524,11 +4529,16 @@ pub async fn settings_page(
         .await
         .unwrap_or_default();
 
+    let service_account_email =
+        selvy_infra::extract_service_account_email(&company.gdrive_service_account_json)
+            .unwrap_or_default();
+
     HtmlTemplate(SettingsTemplate {
         active_nav,
         active_tab,
         default_tax_pct: bps_to_input_str(company.default_tax_rate_bps),
         default_dp_pct: bps_to_input_str(company.default_dp_percent_bps),
+        service_account_email,
         user,
         company,
         banks,
@@ -4580,6 +4590,13 @@ pub struct CompanySettingsForm {
     pub gsheets_backup_spreadsheet_id: Option<String>,
     pub gsheets_sync_enabled: Option<String>,
     pub gsheets_sync_interval_secs: Option<i64>,
+    pub gdrive_backup_folder_id: Option<String>,
+    pub gdrive_apps_script_url: Option<String>,
+    pub gdrive_apps_script_secret: Option<String>,
+    pub gdrive_service_account_json: Option<String>,
+    pub clear_service_account: Option<String>,
+    pub gdrive_db_backup_enabled: Option<String>,
+    pub gdrive_db_backup_retention: Option<i32>,
     pub theme_palette: Option<String>,
     pub theme_custom_primary: Option<String>,
     pub logo_data_url: Option<String>,
@@ -4696,10 +4713,29 @@ pub async fn settings_update(
         current.default_unit_code = v;
     }
     if let Some(v) = f.gsheets_backup_spreadsheet_id {
-        current.gsheets_backup_spreadsheet_id = v;
+        current.gsheets_backup_spreadsheet_id = selvy_infra::importer::extract_spreadsheet_id(&v);
     }
     if let Some(v) = f.gsheets_sync_interval_secs {
         current.gsheets_sync_interval_secs = v.max(60);
+    }
+    if let Some(v) = f.gdrive_backup_folder_id {
+        current.gdrive_backup_folder_id = selvy_infra::extract_drive_folder_id(&v);
+    }
+    if let Some(v) = f.gdrive_apps_script_url {
+        current.gdrive_apps_script_url = v.trim().to_string();
+    }
+    if let Some(v) = f.gdrive_apps_script_secret {
+        current.gdrive_apps_script_secret = v.trim().to_string();
+    }
+    if f.clear_service_account.as_deref() == Some("1") {
+        current.gdrive_service_account_json.clear();
+    } else if let Some(v) = f.gdrive_service_account_json
+        && !v.trim().is_empty()
+    {
+        current.gdrive_service_account_json = v.trim().to_string();
+    }
+    if let Some(v) = f.gdrive_db_backup_retention {
+        current.gdrive_db_backup_retention = v.clamp(1, 90);
     }
     if let Some(pal) = f.theme_palette {
         current.theme_palette = pal;
@@ -4754,6 +4790,7 @@ pub async fn settings_update(
     }
     if section == "backup" || section == "all" {
         current.gsheets_sync_enabled = f.gsheets_sync_enabled.is_some();
+        current.gdrive_db_backup_enabled = f.gdrive_db_backup_enabled.is_some();
     }
 
     let _ = SettingsRepo::update_company(&state.pool, &current).await;
@@ -5262,18 +5299,117 @@ pub async fn trigger_gsheets_sync(
             .await;
             let msg = if log.status == "SUCCESS" {
                 format!(
-                    "Backup+Google+Sheet+berhasil+({}+order,+{}ms)",
+                    "Backup Google Sheet berhasil ({} order, {}ms)",
                     log.orders_synced, log.duration_ms
                 )
             } else {
-                format!("Sync+status:+{}+-+{}", log.status, log.error_message)
+                format!("Sync status: {} - {}", log.status, log.error_message)
             };
-            Redirect::to(&format!("/settings?tab=backup&flash={msg}")).into_response()
+            Redirect::to(&format!(
+                "/settings?tab=backup&flash={}",
+                wa_percent_encode(&msg)
+            ))
+            .into_response()
         }
-        Err(e) => {
-            Redirect::to(&format!("/settings?tab=backup&flash=Sync+gagal:+{e}")).into_response()
-        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=backup&flash={}",
+            wa_percent_encode(&format!("Sync gagal: {e}"))
+        ))
+        .into_response(),
     }
+}
+
+pub async fn trigger_gdrive_db_backup(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match selvy_infra::backup_database_to_gdrive(&state.pool).await {
+        Ok(log) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "BACKUP",
+                &log.id,
+                "MANUAL_GDRIVE_DB_BACKUP",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "status": log.status, "msg": log.error_message }),
+            )
+            .await;
+            let msg = if log.status == "SUCCESS" {
+                log.error_message
+            } else {
+                format!("Backup DB status: {} - {}", log.status, log.error_message)
+            };
+            Redirect::to(&format!(
+                "/settings?tab=backup&flash={}",
+                wa_percent_encode(&msg)
+            ))
+            .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=backup&flash={}",
+            wa_percent_encode(&format!("Backup DB gagal: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn download_db_backup(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    let backup_dir =
+        std::env::var("SELVY_BACKUP_DIR").unwrap_or_else(|_| "data/backups".to_string());
+    let local_path = match selvy_infra::run_verified_backup(&state.pool, &backup_dir, 14).await {
+        Ok(p) => p,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Gagal membuat snapshot database: {e}"),
+            )
+                .into_response();
+        }
+    };
+    let bytes = match std::fs::read(&local_path) {
+        Ok(b) => b,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Gagal membaca file backup: {e}"),
+            )
+                .into_response();
+        }
+    };
+    let stamp = (Utc::now() + chrono::Duration::hours(8)).format("%Y%m%d-%H%M%S");
+    let fname = format!("selvy-backup-{stamp}.db");
+    let _ = AuditRepo::log(
+        &state.pool,
+        "BACKUP",
+        &fname,
+        "DOWNLOAD_DB_BACKUP",
+        Some(&user.id),
+        &user.full_name,
+        serde_json::json!({ "size_bytes": bytes.len() }),
+    )
+    .await;
+    (
+        [
+            (header::CONTENT_TYPE, "application/x-sqlite3".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{fname}\""),
+            ),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

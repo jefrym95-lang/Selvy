@@ -288,6 +288,14 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::trigger_gsheets_sync),
         )
         .route(
+            "/settings/backup-db-gdrive",
+            post(handlers::trigger_gdrive_db_backup),
+        )
+        .route(
+            "/settings/backup/download-db",
+            get(handlers::download_db_backup),
+        )
+        .route(
             "/settings/sync-raw-sheet",
             post(handlers::trigger_raw_sheet_sync),
         )

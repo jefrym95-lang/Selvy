@@ -18,7 +18,8 @@ pub use auth::{AuthRepo, RoleRepo};
 pub use db::{backup_database, create_pool, run_verified_backup, spawn_daily_backup_worker};
 pub use export_xlsx::{export_orders_xlsx, export_orders_xlsx_filtered};
 pub use gsheets_sync::{
-    BackupSnapshot, build_backup_snapshot, spawn_backup_sync_worker, sync_backup_to_google_sheets,
+    BackupSnapshot, backup_database_to_gdrive, build_backup_snapshot, extract_drive_folder_id,
+    extract_service_account_email, spawn_backup_sync_worker, sync_backup_to_google_sheets,
 };
 pub use importer::{
     DEFAULT_RAW_SHEET_ID, DEFAULT_RAW_SHEET_URL, ImportSummary, KkmExportPayload,

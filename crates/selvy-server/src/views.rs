@@ -521,6 +521,7 @@ pub struct SettingsTemplate {
     pub audit_logs: Vec<AuditLog>,
     pub default_tax_pct: String,
     pub default_dp_pct: String,
+    pub service_account_email: String,
     pub flash: Option<String>,
 }
 

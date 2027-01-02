@@ -321,32 +321,77 @@ pub async fn build_backup_snapshot(pool: &SqlitePool) -> anyhow::Result<BackupSn
     })
 }
 
-fn load_service_account() -> anyhow::Result<Option<ServiceAccountKey>> {
-    if let Ok(raw_json) = std::env::var("GOOGLE_SERVICE_ACCOUNT_JSON")
+use base64::Engine;
+
+/// Extracts a Google Drive folder ID from either a full Drive folder URL or a bare folder ID.
+pub fn extract_drive_folder_id(url_or_id: &str) -> String {
+    let s = url_or_id.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    if let Some(pos) = s.find("/folders/") {
+        let after = &s[pos + "/folders/".len()..];
+        let id = after
+            .split(['/', '?', '#', '&'])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !id.is_empty() {
+            return id.to_string();
+        }
+    }
+    if let Some(pos) = s.find("id=") {
+        let after = &s[pos + 3..];
+        let id = after.split(['&', '#', '/']).next().unwrap_or("").trim();
+        if !id.is_empty() {
+            return id.to_string();
+        }
+    }
+    s.to_string()
+}
+
+fn load_service_account_with_fallback(db_json: &str) -> anyhow::Result<Option<ServiceAccountKey>> {
+    let candidate = if !db_json.trim().is_empty() {
+        Some(db_json.trim().to_string())
+    } else if let Ok(raw_json) = std::env::var("GOOGLE_SERVICE_ACCOUNT_JSON")
         && !raw_json.trim().is_empty()
     {
-        let trimmed = raw_json.trim();
-        let content = if trimmed.starts_with('{') {
-            trimmed.to_string()
-        } else {
-            std::fs::read_to_string(trimmed)
-                .with_context(|| format!("Gagal membaca file service account: {trimmed}"))?
-        };
-        let sa: ServiceAccountKey = serde_json::from_str(&content)
-            .context("Format JSON Google Service Account tidak valid")?;
-        return Ok(Some(sa));
-    }
-    Ok(None)
+        Some(raw_json.trim().to_string())
+    } else {
+        None
+    };
+
+    let Some(trimmed) = candidate else {
+        return Ok(None);
+    };
+    let content = if trimmed.starts_with('{') {
+        trimmed
+    } else {
+        std::fs::read_to_string(&trimmed)
+            .with_context(|| format!("Gagal membaca file service account: {trimmed}"))?
+    };
+    let sa: ServiceAccountKey =
+        serde_json::from_str(&content).context("Format JSON Google Service Account tidak valid")?;
+    Ok(Some(sa))
+}
+
+/// Returns the Service Account `client_email` (from DB settings or env) for display in Settings UI.
+pub fn extract_service_account_email(db_json: &str) -> Option<String> {
+    load_service_account_with_fallback(db_json)
+        .ok()
+        .flatten()
+        .map(|sa| sa.client_email)
 }
 
 async fn fetch_google_access_token(
     client: &reqwest::Client,
     sa: &ServiceAccountKey,
+    scope: &str,
 ) -> anyhow::Result<String> {
     let now = Utc::now().timestamp() as usize;
     let claims = JwtClaims {
         iss: &sa.client_email,
-        scope: "https://www.googleapis.com/auth/spreadsheets",
+        scope,
         aud: &sa.token_uri,
         iat: now,
         exp: now + 3600,
@@ -375,12 +420,99 @@ async fn fetch_google_access_token(
     Ok(token.access_token)
 }
 
-/// Pushes a complete read-only backup snapshot to the configured Google Sheet via Service Account.
-/// Never throws unhandled errors into request paths: logs failure to `sync_logs` so SQL ops continue unaffected.
+async fn ensure_sheet_tabs_exist(
+    client: &reqwest::Client,
+    token: &str,
+    sid: &str,
+    tabs: &[BackupSheetTab],
+) -> anyhow::Result<()> {
+    let meta_url = format!(
+        "https://sheets.googleapis.com/v4/spreadsheets/{sid}?fields=sheets.properties.title"
+    );
+    let meta_resp = client.get(&meta_url).bearer_auth(token).send().await?;
+    if !meta_resp.status().is_success() {
+        let txt = meta_resp.text().await.unwrap_or_default();
+        return Err(anyhow!(
+            "Tidak dapat mengakses Google Sheet (pastikan sudah di-Share sebagai Editor): {txt}"
+        ));
+    }
+    let meta_json: serde_json::Value = meta_resp.json().await.unwrap_or_default();
+    let existing: std::collections::HashSet<String> = meta_json["sheets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["properties"]["title"].as_str().map(str::to_string))
+        .collect();
+
+    let missing_reqs: Vec<serde_json::Value> = tabs
+        .iter()
+        .filter_map(|t| t.range.split('!').next())
+        .filter(|name| !name.is_empty() && !existing.contains(*name))
+        .map(|name| {
+            serde_json::json!({
+                "addSheet": { "properties": { "title": name } }
+            })
+        })
+        .collect();
+
+    if !missing_reqs.is_empty() {
+        let batch_url = format!("https://sheets.googleapis.com/v4/spreadsheets/{sid}:batchUpdate");
+        let add_resp = client
+            .post(&batch_url)
+            .bearer_auth(token)
+            .json(&serde_json::json!({ "requests": missing_reqs }))
+            .send()
+            .await?;
+        if !add_resp.status().is_success() {
+            let txt = add_resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Gagal membuat tab baru di Google Sheet: {txt}"));
+        }
+    }
+    Ok(())
+}
+
+async fn post_apps_script(
+    client: &reqwest::Client,
+    script_url: &str,
+    payload: &serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    let resp = client
+        .post(script_url)
+        .json(payload)
+        .send()
+        .await
+        .context("Gagal menghubungi Google Apps Script Web App")?;
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(anyhow!(
+            "Google Apps Script HTTP {}: {}",
+            status.as_u16(),
+            body.chars().take(240).collect::<String>()
+        ));
+    }
+    let parsed: serde_json::Value = serde_json::from_str(&body).map_err(|_| {
+        anyhow!(
+            "Respons Google Apps Script bukan JSON (pastikan akses Web App diset 'Anyone' / 'Siapa saja'): {}",
+            body.chars().take(180).collect::<String>()
+        )
+    })?;
+    if parsed.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let err = parsed
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Error tidak diketahui dari Google Apps Script");
+        return Err(anyhow!("Google Apps Script menolak permintaan: {err}"));
+    }
+    Ok(parsed)
+}
+
+/// Pushes a complete read-only backup snapshot to the configured Google Sheet via Apps Script Bridge or Service Account.
+/// Automatically extracts Spreadsheet ID from full URLs and auto-creates missing tabs when switching to a fresh Sheet.
 pub async fn sync_backup_to_google_sheets(pool: &SqlitePool) -> anyhow::Result<SyncLog> {
     let start = Instant::now();
     let settings = SettingsRepo::get_company(pool).await?;
-    let sid = settings.gsheets_backup_spreadsheet_id.trim().to_string();
+    let sid = crate::importer::extract_spreadsheet_id(&settings.gsheets_backup_spreadsheet_id);
 
     if sid.is_empty() {
         return SyncLogRepo::record(
@@ -391,96 +523,131 @@ pub async fn sync_backup_to_google_sheets(pool: &SqlitePool) -> anyhow::Result<S
             0,
             0,
             start.elapsed().as_millis() as i64,
-            "Spreadsheet ID backup belum diisi di Pengaturan",
+            "URL / ID Google Sheet backup belum diisi di Pengaturan",
         )
         .await;
     }
 
-    let sa = match load_service_account() {
-        Ok(Some(sa)) => sa,
-        Ok(None) => {
-            return SyncLogRepo::record(
-                pool,
-                &sid,
-                "SKIPPED",
-                0,
-                0,
-                0,
-                start.elapsed().as_millis() as i64,
-                "Env GOOGLE_SERVICE_ACCOUNT_JSON belum dikonfigurasi di server hosting",
-            )
-            .await;
-        }
+    let script_url = settings.gdrive_apps_script_url.trim().to_string();
+    let sa_opt = match load_service_account_with_fallback(&settings.gdrive_service_account_json) {
+        Ok(sa) => sa,
         Err(e) => {
-            return SyncLogRepo::record(
-                pool,
-                &sid,
-                "FAILED",
-                0,
-                0,
-                0,
-                start.elapsed().as_millis() as i64,
-                &e.to_string(),
-            )
-            .await;
+            if script_url.is_empty() {
+                return SyncLogRepo::record(
+                    pool,
+                    &sid,
+                    "FAILED",
+                    0,
+                    0,
+                    0,
+                    start.elapsed().as_millis() as i64,
+                    &e.to_string(),
+                )
+                .await;
+            }
+            None
         }
     };
 
+    if script_url.is_empty() && sa_opt.is_none() {
+        return SyncLogRepo::record(
+            pool,
+            &sid,
+            "SKIPPED",
+            0,
+            0,
+            0,
+            start.elapsed().as_millis() as i64,
+            "Belum terhubung ke Google: isi URL Apps Script Web App (direkomendasikan) atau Service Account JSON di Pengaturan → Backup",
+        )
+        .await;
+    }
+
     let snapshot = build_backup_snapshot(pool).await?;
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(45))
         .build()?;
 
-    let result: anyhow::Result<()> = async {
-        let token = fetch_google_access_token(&client, &sa).await?;
-
-        // 1. Clear all 6 backup tabs first so stale deleted rows disappear cleanly
-        let clear_url =
-            format!("https://sheets.googleapis.com/v4/spreadsheets/{sid}/values:batchClear");
-        let clear_ranges: Vec<String> = snapshot
+    let result: anyhow::Result<String> = if !script_url.is_empty() {
+        let tabs_payload: Vec<serde_json::Value> = snapshot
             .tabs
             .iter()
-            .map(|t| format!("{}!A:Z", t.range.split('!').next().unwrap_or("")))
+            .map(|t| {
+                let title = t.range.split('!').next().unwrap_or("Sheet1");
+                serde_json::json!({
+                    "title": title,
+                    "values": t.values
+                })
+            })
             .collect();
-        let clear_resp = client
-            .post(&clear_url)
-            .bearer_auth(&token)
-            .json(&serde_json::json!({ "ranges": clear_ranges }))
-            .send()
-            .await?;
-        if !clear_resp.status().is_success() {
-            let txt = clear_resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Google Sheets batchClear gagal: {txt}"));
-        }
-
-        // 2. Push fresh snapshot via batchUpdate
-        let update_url =
-            format!("https://sheets.googleapis.com/v4/spreadsheets/{sid}/values:batchUpdate");
         let payload = serde_json::json!({
-            "valueInputOption": "USER_ENTERED",
-            "data": snapshot.tabs.iter().map(|t| serde_json::json!({
-                "range": t.range,
-                "majorDimension": "ROWS",
-                "values": t.values
-            })).collect::<Vec<_>>()
+            "secret": settings.gdrive_apps_script_secret.trim(),
+            "action": "sync_sheets",
+            "spreadsheet_id": sid,
+            "tabs": tabs_payload,
         });
-        let upd_resp = client
-            .post(&update_url)
-            .bearer_auth(&token)
-            .json(&payload)
-            .send()
+        post_apps_script(&client, &script_url, &payload)
+            .await
+            .map(|_| "OK via Google Apps Script (6 tab diperbarui)".to_string())
+    } else if let Some(sa) = sa_opt {
+        async {
+            let token = fetch_google_access_token(
+                &client,
+                &sa,
+                "https://www.googleapis.com/auth/spreadsheets",
+            )
             .await?;
-        if !upd_resp.status().is_success() {
-            let txt = upd_resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Google Sheets batchUpdate gagal: {txt}"));
+
+            ensure_sheet_tabs_exist(&client, &token, &sid, &snapshot.tabs).await?;
+
+            let clear_url =
+                format!("https://sheets.googleapis.com/v4/spreadsheets/{sid}/values:batchClear");
+            let clear_ranges: Vec<String> = snapshot
+                .tabs
+                .iter()
+                .map(|t| format!("{}!A:Z", t.range.split('!').next().unwrap_or("")))
+                .collect();
+            let clear_resp = client
+                .post(&clear_url)
+                .bearer_auth(&token)
+                .json(&serde_json::json!({ "ranges": clear_ranges }))
+                .send()
+                .await?;
+            if !clear_resp.status().is_success() {
+                let txt = clear_resp.text().await.unwrap_or_default();
+                return Err(anyhow!("Google Sheets batchClear gagal: {txt}"));
+            }
+
+            let update_url =
+                format!("https://sheets.googleapis.com/v4/spreadsheets/{sid}/values:batchUpdate");
+            let payload = serde_json::json!({
+                "valueInputOption": "USER_ENTERED",
+                "data": snapshot.tabs.iter().map(|t| serde_json::json!({
+                    "range": t.range,
+                    "majorDimension": "ROWS",
+                    "values": t.values
+                })).collect::<Vec<_>>()
+            });
+            let upd_resp = client
+                .post(&update_url)
+                .bearer_auth(&token)
+                .json(&payload)
+                .send()
+                .await?;
+            if !upd_resp.status().is_success() {
+                let txt = upd_resp.text().await.unwrap_or_default();
+                return Err(anyhow!("Google Sheets batchUpdate gagal: {txt}"));
+            }
+            Ok("OK via Google Service Account (6 tab diperbarui)".to_string())
         }
-        Ok(())
-    }
-    .await;
+        .await
+    } else {
+        Err(anyhow!("Tidak ada metode autentikasi Google yang aktif"))
+    };
 
     let elapsed = start.elapsed().as_millis() as i64;
     match result {
-        Ok(()) => {
+        Ok(msg) => {
             SyncLogRepo::record(
                 pool,
                 &sid,
@@ -489,7 +656,7 @@ pub async fn sync_backup_to_google_sheets(pool: &SqlitePool) -> anyhow::Result<S
                 snapshot.customers_count,
                 snapshot.products_count,
                 elapsed,
-                "",
+                &msg,
             )
             .await
         }
@@ -497,9 +664,189 @@ pub async fn sync_backup_to_google_sheets(pool: &SqlitePool) -> anyhow::Result<S
     }
 }
 
-/// Spawns a lightweight background worker that periodically mirrors SQL reports to the backup Google Sheet.
+/// Uploads an atomic, integrity-verified SQLite database backup (`.db`) to the configured Google Drive Folder.
+/// Supports both Google Apps Script Web App (recommended for personal Gmail Drive 15 GB quota)
+/// and Google Drive API v3 via Service Account (for Workspace Shared Drives).
+pub async fn backup_database_to_gdrive(pool: &SqlitePool) -> anyhow::Result<SyncLog> {
+    let start = Instant::now();
+    let settings = SettingsRepo::get_company(pool).await?;
+    let folder_id = extract_drive_folder_id(&settings.gdrive_backup_folder_id);
+    let target_label = if folder_id.is_empty() {
+        "GDRIVE_DB:root".to_string()
+    } else {
+        format!("GDRIVE_DB:{folder_id}")
+    };
+
+    let script_url = settings.gdrive_apps_script_url.trim().to_string();
+    let sa_opt = load_service_account_with_fallback(&settings.gdrive_service_account_json)
+        .ok()
+        .flatten();
+
+    if script_url.is_empty() && sa_opt.is_none() {
+        return SyncLogRepo::record(
+            pool,
+            &target_label,
+            "SKIPPED",
+            0,
+            0,
+            0,
+            start.elapsed().as_millis() as i64,
+            "Belum terhubung ke Google Drive: isi URL Apps Script Web App (direkomendasikan) atau Service Account JSON di Pengaturan → Backup",
+        )
+        .await;
+    }
+
+    let backup_dir =
+        std::env::var("SELVY_BACKUP_DIR").unwrap_or_else(|_| "data/backups".to_string());
+    let local_path = match crate::db::run_verified_backup(pool, &backup_dir, 14).await {
+        Ok(p) => p,
+        Err(e) => {
+            return SyncLogRepo::record(
+                pool,
+                &target_label,
+                "FAILED",
+                0,
+                0,
+                0,
+                start.elapsed().as_millis() as i64,
+                &format!("Gagal membuat snapshot SQLite lokal: {e}"),
+            )
+            .await;
+        }
+    };
+
+    let bytes = match std::fs::read(&local_path) {
+        Ok(b) => b,
+        Err(e) => {
+            return SyncLogRepo::record(
+                pool,
+                &target_label,
+                "FAILED",
+                0,
+                0,
+                0,
+                start.elapsed().as_millis() as i64,
+                &format!("Gagal membaca file backup lokal: {e}"),
+            )
+            .await;
+        }
+    };
+    let size_kb = (bytes.len() as i64).max(1) / 1024;
+    let stamp = (Utc::now() + chrono::Duration::hours(8)).format("%Y%m%d-%H%M%S");
+    let filename = format!("selvy-db-{stamp}.db");
+    let retention = settings.gdrive_db_backup_retention.clamp(1, 90);
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(90))
+        .build()?;
+
+    let result: anyhow::Result<String> = if !script_url.is_empty() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let payload = serde_json::json!({
+            "secret": settings.gdrive_apps_script_secret.trim(),
+            "action": "backup_db",
+            "folder_id": folder_id,
+            "filename": filename,
+            "mime_type": "application/x-sqlite3",
+            "retention": retention,
+            "content_base64": b64,
+        });
+        post_apps_script(&client, &script_url, &payload)
+            .await
+            .map(|_| {
+                format!("Backup DB berhasil diunggah ke Google Drive: {filename} ({size_kb} KB)")
+            })
+    } else if let Some(sa) = sa_opt {
+        async {
+            if folder_id.is_empty() {
+                return Err(anyhow!(
+                    "URL / ID Folder Google Drive tujuan backup database wajib diisi"
+                ));
+            }
+            let token = fetch_google_access_token(
+                &client,
+                &sa,
+                "https://www.googleapis.com/auth/drive",
+            )
+            .await?;
+
+            let boundary = format!("selvy_boundary_{}", uuid::Uuid::new_v4().simple());
+            let meta = serde_json::json!({
+                "name": filename,
+                "parents": [folder_id]
+            })
+            .to_string();
+
+            let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 512);
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: application/x-sqlite3\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(&bytes);
+            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+            let upload_url =
+                "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true";
+            let resp = client
+                .post(upload_url)
+                .bearer_auth(&token)
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    format!("multipart/related; boundary={boundary}"),
+                )
+                .body(body)
+                .send()
+                .await
+                .context("Gagal mengunggah file backup ke Google Drive API")?;
+
+            if !resp.status().is_success() {
+                let txt = resp.text().await.unwrap_or_default();
+                if txt.contains("storageQuotaExceeded") {
+                    return Err(anyhow!(
+                        "Google Drive pribadi tidak memberi kuota upload untuk Service Account. Gunakan metode Google Apps Script Web App (1 menit, gratis) di Pengaturan → Backup agar memakai kuota Google Drive 15 GB Anda."
+                    ));
+                }
+                return Err(anyhow!("Upload Google Drive API gagal: {txt}"));
+            }
+            Ok(format!(
+                "Backup DB berhasil diunggah ke Google Drive: {filename} ({size_kb} KB)"
+            ))
+        }
+        .await
+    } else {
+        Err(anyhow!(
+            "Tidak ada metode autentikasi Google Drive yang aktif"
+        ))
+    };
+
+    let elapsed = start.elapsed().as_millis() as i64;
+    match result {
+        Ok(msg) => {
+            SyncLogRepo::record(pool, &target_label, "SUCCESS", 0, 0, 0, elapsed, &msg).await
+        }
+        Err(e) => {
+            SyncLogRepo::record(
+                pool,
+                &target_label,
+                "FAILED",
+                0,
+                0,
+                0,
+                elapsed,
+                &e.to_string(),
+            )
+            .await
+        }
+    }
+}
+
+/// Spawns a lightweight background worker that periodically mirrors SQL reports to Google Sheet
+/// and (when enabled) uploads verified SQLite `.db` backups to Google Drive every 6 hours.
 pub fn spawn_backup_sync_worker(pool: SqlitePool) {
     tokio::spawn(async move {
+        let mut last_gdrive_db_backup: Option<Instant> = None;
         loop {
             let interval = match SettingsRepo::get_company(&pool).await {
                 Ok(s) => {
@@ -515,6 +862,28 @@ pub fn spawn_backup_sync_worker(pool: SqlitePool) {
                             }
                             Err(e) => {
                                 tracing::warn!(error = %e, "Background Google Sheets backup sync gagal");
+                            }
+                        }
+                    }
+                    if s.gdrive_db_backup_enabled {
+                        let due = last_gdrive_db_backup
+                            .map(|t| t.elapsed() >= std::time::Duration::from_secs(6 * 3600))
+                            .unwrap_or(true);
+                        if due {
+                            match backup_database_to_gdrive(&pool).await {
+                                Ok(log) => {
+                                    if log.status == "SUCCESS" {
+                                        last_gdrive_db_backup = Some(Instant::now());
+                                    }
+                                    tracing::info!(
+                                        status = %log.status,
+                                        msg = %log.error_message,
+                                        "Background Google Drive DB backup selesai"
+                                    );
+                                }
+                                Err(e) => {
+                                    tracing::warn!(error = %e, "Background Google Drive DB backup gagal");
+                                }
                             }
                         }
                     }

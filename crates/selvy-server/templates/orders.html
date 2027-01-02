@@ -191,8 +191,10 @@
                 </form>
                 {% endif %}
                 <a href="/orders/{{ o.id }}/print/quotation" target="_blank">Cetak A4 Penawaran</a>
+                {% if o.status.has_po() %}
                 <a href="/orders/{{ o.id }}/print/invoice" target="_blank">Cetak A4 Invoice</a>
                 <a href="/orders/{{ o.id }}/pdf/invoice" target="_blank">Download PDF Invoice</a>
+                {% endif %}
                 {% if !o.status.has_po() && (user.can_manage_orders() || can_approve_quotation) %}
                 <form method="post" action="/orders/{{ o.id }}/delete" onsubmit="return confirm('Hapus permanen penawaran {{ o.quotation_no }}? Tindakan ini tidak bisa dibatalkan.');">
                   <button type="submit" class="rm-danger">🗑 Hapus Penawaran</button>
