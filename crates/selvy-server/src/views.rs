@@ -390,6 +390,9 @@ pub struct CustomerDetailTemplate {
     pub all_orders: Vec<Order>,
     pub quote_orders: Vec<Order>,
     pub invoice_orders: Vec<Order>,
+    pub unpaid_orders: Vec<Order>,
+    pub unpaid_grand_total: i64,
+    pub unpaid_paid_total: i64,
     pub deliveries: Vec<ContactDeliveryRow>,
     pub payments: Vec<ContactPaymentRow>,
     pub custom_prices: Vec<CustomerProductPrice>,
@@ -403,6 +406,19 @@ pub struct CustomerDetailTemplate {
     pub ledger_credit: i64,
     pub ledger_balance: i64,
     pub flash: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "print_customer_receivables.html")]
+pub struct CustomerReceivablesPrintTemplate {
+    pub company: CompanySettings,
+    pub customer: Customer,
+    pub unpaid_orders: Vec<Order>,
+    pub banks: Vec<BankAccount>,
+    pub total_tagihan: i64,
+    pub total_terbayar: i64,
+    pub total_piutang: i64,
+    pub doc_date_str: String,
 }
 
 #[derive(Template)]

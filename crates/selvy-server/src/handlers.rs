@@ -2305,6 +2305,7 @@ pub async fn customer_detail_page(
     let active_tab = match q.tab.as_deref() {
         Some("quotes") => "quotes",
         Some("invoices") => "invoices",
+        Some("receivables") | Some("piutang") => "receivables",
         Some("deliveries") => "deliveries",
         Some("payments") => "payments",
         Some("pricing") => "pricing",
@@ -2334,6 +2335,13 @@ pub async fn customer_detail_page(
         .filter(|o| o.status.has_po() && o.status != selvy_domain::OrderStatus::Cancelled)
         .cloned()
         .collect();
+    let unpaid_orders: Vec<_> = invoice_orders
+        .iter()
+        .filter(|o| o.remaining_amount > 0 && o.payment_status != selvy_domain::PaymentStatus::Paid)
+        .cloned()
+        .collect();
+    let unpaid_grand_total: i64 = unpaid_orders.iter().map(|o| o.grand_total).sum();
+    let unpaid_paid_total: i64 = unpaid_orders.iter().map(|o| o.paid_amount).sum();
 
     let total_po_revenue: i64 = invoice_orders.iter().map(|o| o.grand_total).sum();
     let total_paid: i64 = invoice_orders.iter().map(|o| o.paid_amount).sum();
@@ -2506,6 +2514,9 @@ pub async fn customer_detail_page(
         all_orders,
         quote_orders,
         invoice_orders,
+        unpaid_orders,
+        unpaid_grand_total,
+        unpaid_paid_total,
         deliveries,
         payments,
         custom_prices,
@@ -2519,6 +2530,64 @@ pub async fn customer_detail_page(
         ledger_credit,
         ledger_balance: bal,
         flash: q.flash,
+    })
+    .into_response()
+}
+
+pub async fn customer_receivables_print_page(
+    AuthUser(_user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    let company = match load_company(&state.pool).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(customer) = CustomerRepo::get_by_id(&state.pool, &id)
+        .await
+        .unwrap_or(None)
+    else {
+        return (StatusCode::NOT_FOUND, "Customer tidak ditemukan").into_response();
+    };
+    let all_orders = OrderRepo::list_orders(
+        &state.pool,
+        &OrderFilter {
+            customer_id: Some(id),
+            limit: Some(5_000),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_or_default();
+
+    let unpaid_orders: Vec<_> = all_orders
+        .into_iter()
+        .filter(|o| {
+            o.status.has_po()
+                && o.status != selvy_domain::OrderStatus::Cancelled
+                && o.remaining_amount > 0
+                && o.payment_status != selvy_domain::PaymentStatus::Paid
+        })
+        .collect();
+
+    let total_tagihan: i64 = unpaid_orders.iter().map(|o| o.grand_total).sum();
+    let total_terbayar: i64 = unpaid_orders.iter().map(|o| o.paid_amount).sum();
+    let total_piutang: i64 = unpaid_orders.iter().map(|o| o.remaining_amount).sum();
+    let banks = SettingsRepo::list_bank_accounts(&state.pool)
+        .await
+        .unwrap_or_default();
+    let today_wita = (Utc::now() + chrono::Duration::hours(8)).date_naive();
+    let doc_date_str = format_date_id(today_wita);
+
+    HtmlTemplate(CustomerReceivablesPrintTemplate {
+        company,
+        customer,
+        unpaid_orders,
+        banks,
+        total_tagihan,
+        total_terbayar,
+        total_piutang,
+        doc_date_str,
     })
     .into_response()
 }

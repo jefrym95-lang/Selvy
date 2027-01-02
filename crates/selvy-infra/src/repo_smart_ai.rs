@@ -1461,13 +1461,14 @@ async fn build_live_sql_summary(
                 );
             }
             let top = sqlx::query(
-                "SELECT COALESCE(NULLIF(invoice_no, ''), quotation_no) AS doc_no,
-                        customer_name_snapshot, remaining_amount, COALESCE(invoice_date, order_date) AS ref_date
-                 FROM orders
-                 WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
-                   AND payment_status != 'PAID'
-                   AND remaining_amount > 0
-                 ORDER BY remaining_amount DESC
+                "SELECT COALESCE(NULLIF(o.invoice_no, ''), o.quotation_no) AS doc_no,
+                        c.name AS customer_name, o.remaining_amount, COALESCE(o.invoice_date, o.order_date) AS ref_date
+                 FROM orders o
+                 JOIN customers c ON c.id = o.customer_id
+                 WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+                   AND o.payment_status != 'PAID'
+                   AND o.remaining_amount > 0
+                 ORDER BY o.remaining_amount DESC
                  LIMIT 5",
             )
             .fetch_all(pool)
@@ -1479,7 +1480,7 @@ async fn build_live_sql_summary(
             );
             for r in top {
                 let doc: String = r.get("doc_no");
-                let cust: String = r.get("customer_name_snapshot");
+                let cust: String = r.get("customer_name");
                 let rem: i64 = r.get("remaining_amount");
                 let dt: String = r.get("ref_date");
                 out.push_str(&format!(
@@ -1576,10 +1577,11 @@ async fn build_live_sql_summary(
         }
         "TOP_CUSTOMERS" => {
             let rows = sqlx::query(
-                "SELECT customer_name_snapshot, COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS spend
-                 FROM orders
-                 WHERE status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
-                 GROUP BY customer_name_snapshot
+                "SELECT c.name AS customer_name, COUNT(*) AS cnt, COALESCE(SUM(o.grand_total), 0) AS spend
+                 FROM orders o
+                 JOIN customers c ON c.id = o.customer_id
+                 WHERE o.status IN ('PO_RECEIVED','DELIVERING','DELIVERED','PAID')
+                 GROUP BY o.customer_id, c.name
                  ORDER BY spend DESC
                  LIMIT 5",
             )
@@ -1590,7 +1592,7 @@ async fn build_live_sql_summary(
             }
             let mut out = "Data SQL Live Top 5 Customer:".to_string();
             for (idx, r) in rows.iter().enumerate() {
-                let name: String = r.get("customer_name_snapshot");
+                let name: String = r.get("customer_name");
                 let cnt: i64 = r.get("cnt");
                 let spend: i64 = r.get("spend");
                 out.push_str(&format!(
@@ -1665,10 +1667,11 @@ async fn build_live_sql_summary(
         }
         "DELIVERY_PENDING" => {
             let rows = sqlx::query(
-                "SELECT quotation_no, customer_name_snapshot, status, order_date
-                 FROM orders
-                 WHERE status IN ('PO_RECEIVED', 'DELIVERING')
-                 ORDER BY order_date ASC
+                "SELECT o.quotation_no, c.name AS customer_name, o.status, o.order_date
+                 FROM orders o
+                 JOIN customers c ON c.id = o.customer_id
+                 WHERE o.status IN ('PO_RECEIVED', 'DELIVERING')
+                 ORDER BY o.order_date ASC
                  LIMIT 6",
             )
             .fetch_all(pool)
@@ -1685,7 +1688,7 @@ async fn build_live_sql_summary(
             );
             for r in rows {
                 let qno: String = r.get("quotation_no");
-                let cust: String = r.get("customer_name_snapshot");
+                let cust: String = r.get("customer_name");
                 let st: String = r.get("status");
                 let dt: String = r.get("order_date");
                 out.push_str(&format!("\n  - {} — {} [{} | Tgl {}]", qno, cust, st, dt));

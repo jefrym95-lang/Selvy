@@ -146,6 +146,10 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::customers_page).post(handlers::customer_save),
         )
         .route("/customers/{id}", get(handlers::customer_detail_page))
+        .route(
+            "/customers/{id}/receivables/print",
+            get(handlers::customer_receivables_print_page),
+        )
         .route("/customers/{id}/delete", post(handlers::customer_delete))
         .route("/customers/prices", post(handlers::customer_price_save))
         .route(

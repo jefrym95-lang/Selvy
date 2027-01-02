@@ -129,6 +129,7 @@
   <a href="/customers/{{ customer.id }}?tab=orders" class="btn btn-sm {% if active_tab == "orders" %}{% else %}btn-secondary{% endif %}">Semua Transaksi ({{ all_orders.len() }})</a>
   <a href="/customers/{{ customer.id }}?tab=quotes" class="btn btn-sm {% if active_tab == "quotes" %}{% else %}btn-secondary{% endif %}">Penawaran ({{ quote_orders.len() }})</a>
   <a href="/customers/{{ customer.id }}?tab=invoices" class="btn btn-sm {% if active_tab == "invoices" %}{% else %}btn-secondary{% endif %}">PO &amp; Invoice ({{ invoice_orders.len() }})</a>
+  <a href="/customers/{{ customer.id }}?tab=receivables" class="btn btn-sm {% if active_tab == "receivables" %}{% else %}btn-secondary{% endif %}" {% if active_tab != "receivables" && !unpaid_orders.is_empty() %}style="border-color:#fca5a5;color:#b91c1c;"{% endif %}>Piutang ({{ unpaid_orders.len() }})</a>
   <a href="/customers/{{ customer.id }}?tab=deliveries" class="btn btn-sm {% if active_tab == "deliveries" %}{% else %}btn-secondary{% endif %}">Surat Jalan / DO ({{ deliveries.len() }})</a>
   <a href="/customers/{{ customer.id }}?tab=payments" class="btn btn-sm {% if active_tab == "payments" %}{% else %}btn-secondary{% endif %}">Pembayaran Masuk ({{ payments.len() }})</a>
   <a href="/customers/{{ customer.id }}?tab=pricing" class="btn btn-sm {% if active_tab == "pricing" %}{% else %}btn-secondary{% endif %}">Harga Khusus ({{ custom_prices.len() }})</a>
@@ -231,6 +232,7 @@
     <div class="entries-ctrl"><strong>Daftar PO, Invoice &amp; Piutang — {{ customer.name }} ({{ invoice_orders.len() }})</strong></div>
     <div class="dt-tools">
       <button type="button" class="dt-btn" onclick="dtExportExcel('custInvTable','invoice-{{ customer.code }}')">Export Excel</button>
+      <button type="button" class="dt-btn" data-title="Daftar PO &amp; Invoice {{ customer.name }}" onclick="dtPrintA4('custInvTable', this.dataset.title)">Print (A4)</button>
     </div>
   </div>
   <div class="table-wrap">
@@ -268,6 +270,74 @@
         {% endfor %}
         {% endif %}
       </tbody>
+    </table>
+  </div>
+</div>
+
+{% else if active_tab == "receivables" %}
+<div class="card">
+  <div class="table-toolbar">
+    <div class="entries-ctrl">
+      <strong>Daftar Piutang Belum Lunas — {{ customer.name }} ({{ unpaid_orders.len() }})</strong>
+      <div class="muted" style="font-size:12px;">Total Sisa Piutang: <strong style="color:#dc2626;">{{ total_unpaid|idr }}</strong></div>
+    </div>
+    <div class="dt-tools">
+      <button type="button" class="dt-btn" onclick="sendBulkRecap('{{ customer.id }}', true)">WA Tagihan</button>
+      <button type="button" class="dt-btn" onclick="dtExportExcel('custReceivablesTable','piutang-{{ customer.code }}')">Export Excel</button>
+      <button type="button" class="dt-btn" data-title="Daftar Piutang {{ customer.name }}" onclick="dtPrintA4('custReceivablesTable', this.dataset.title)">Print Tabel (A4)</button>
+      <a href="/customers/{{ customer.id }}/receivables/print" target="_blank" rel="noopener" class="btn btn-sm">Cetak Rekap Piutang (A4)</a>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="custReceivablesTable">
+      <thead>
+        <tr>
+          <th style="width:42px;">No</th>
+          <th>Tgl Invoice</th>
+          <th>No. Invoice / Penawaran</th>
+          <th>No. PO</th>
+          <th>Jatuh Tempo</th>
+          <th>Status</th>
+          <th class="num">Total Tagihan</th>
+          <th class="num">Terbayar</th>
+          <th class="num">Sisa Piutang</th>
+          <th class="no-export">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if unpaid_orders.is_empty() %}
+        <tr><td colspan="10" class="muted" style="text-align:center;padding:24px;">Tidak ada piutang tertunggak. Seluruh tagihan customer ini sudah lunas.</td></tr>
+        {% else %}
+        {% for o in unpaid_orders %}
+        <tr>
+          <td class="mono muted">{{ loop.index }}</td>
+          <td style="white-space:nowrap;">{{ o.invoice_date.as_deref().unwrap_or(o.order_date.as_str())|date_id }}</td>
+          <td>
+            <a href="/orders/{{ o.id }}" style="font-weight:700;color:var(--primary);text-decoration:none;">{{ o.invoice_no.as_deref().unwrap_or(o.quotation_no.as_str()) }}</a>
+            {% if o.invoice_no.is_some() %}<div class="muted" style="font-size:11px;">Ref: {{ o.quotation_no }}</div>{% endif %}
+          </td>
+          <td class="mono">{% if o.po_number.is_empty() %}-{% else %}{{ o.po_number }}{% endif %}</td>
+          <td style="white-space:nowrap;">{{ o.due_date_str()|date_id }}</td>
+          <td><span class="badge {% if o.status.as_str() == "PO_RECEIVED" %}b-po{% else if o.status.as_str() == "DELIVERING" || o.status.as_str() == "DELIVERED" %}b-deliv{% else %}b-draft{% endif %}">{{ o.status.label_id() }}</span></td>
+          <td class="num"><strong>{{ o.grand_total|idr }}</strong></td>
+          <td class="num" style="color:#15803d;">{{ o.paid_amount|idr }}</td>
+          <td class="num" style="font-weight:700;color:#dc2626;">{{ o.remaining_amount|idr }}</td>
+          <td class="no-export"><a href="/orders/{{ o.id }}" class="btn btn-secondary btn-sm">Detail &amp; Bayar</a></td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+      {% if !unpaid_orders.is_empty() %}
+      <tfoot>
+        <tr style="background:#f8fafc;font-weight:700;">
+          <td colspan="6" style="text-align:right;">TOTAL PIUTANG BELUM LUNAS ({{ unpaid_orders.len() }} TAGIHAN)</td>
+          <td class="num">{{ unpaid_grand_total|idr }}</td>
+          <td class="num" style="color:#15803d;">{{ unpaid_paid_total|idr }}</td>
+          <td class="num" style="color:#dc2626;">{{ total_unpaid|idr }}</td>
+          <td class="no-export"></td>
+        </tr>
+      </tfoot>
+      {% endif %}
     </table>
   </div>
 </div>
