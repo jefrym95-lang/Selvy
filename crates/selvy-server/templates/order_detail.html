@@ -152,7 +152,12 @@
             <a href="/orders/{{ detail.order.id }}/deliveries/{{ d.delivery.id }}/print" target="_blank" class="badge b-deliv mono" style="white-space:nowrap;text-decoration:none;" title="Cetak Surat Jalan Tahap #{{ d.delivery.batch_no }}">{{ d.delivery.do_no }}</a>
           {% endfor %}
         {% else %}
-          <strong class="mono" style="white-space:nowrap;color:var(--text);">{{ detail.order.do_no.as_deref().unwrap_or("Belum terbit (menunggu PO)") }}</strong>
+          <strong class="mono" style="white-space:nowrap;color:var(--text);">
+            {% match detail.order.do_no %}
+              {% when Some with (dno) %}{% if !dno.is_empty() %}{{ dno }}{% else if detail.order.status.has_po() %}Belum bernomor{% else %}Belum terbit (menunggu PO){% endif %}
+              {% when None %}{% if detail.order.status.has_po() %}Belum bernomor{% else %}Belum terbit (menunggu PO){% endif %}
+            {% endmatch %}
+          </strong>
         {% endif %}
       </div>
     </div>
@@ -287,12 +292,13 @@
           {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
           <button type="button" class="btn btn-secondary btn-sm" id="sjTabPartBtn" onclick="switchSjTab('partial')">+ Parsial (Bertahap)</button>
           {% endif %}
-          <button type="button" class="btn btn-secondary btn-sm" id="sjTabHistBtn" onclick="switchSjTab('history')">Histori ({{ detail.deliveries.len() }})</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="sjTabHistBtn" onclick="switchSjTab('history')">Histori ({{ detail.delivery_history_count() }})</button>
         </div>
       </div>
 
       <form method="post" action="/orders/{{ detail.order.id }}/delivery" id="sjPaneFull">
         <div class="form-row">
+          <div><label>Nomor Surat Jalan (Kosong = Otomatis)</label><input type="text" name="do_no" id="mainSjDoNoInput" value="{{ detail.order.do_no.as_deref().unwrap_or("") }}" placeholder="Otomatis terbit saat disimpan"></div>
           <div><label>Tanggal Kirim</label><input type="date" name="delivery_date" value="{{ detail.order.delivery_date.as_deref().unwrap_or(today.as_str()) }}"></div>
           <div><label>Tanggal Diterima</label><input type="date" name="delivered_at" value="{{ detail.order.delivered_at.as_deref().unwrap_or("") }}"></div>
         </div>
@@ -301,7 +307,7 @@
           <div><label>Nama Penerima</label><input type="text" name="receiver_name" value="{{ detail.order.receiver_name }}" placeholder="Nama penerima di lokasi"></div>
         </div>
         <div style="margin-bottom:8px;"><label>Catatan Pengiriman</label><input type="text" name="delivery_notes" value="{{ detail.order.delivery_notes }}"></div>
-        <button type="submit" class="btn btn-accent btn-sm">Simpan Status Pengiriman</button>
+        <button type="submit" class="btn btn-accent btn-sm">Simpan Surat Jalan Utama</button>
       </form>
 
       {% if detail.has_remaining_delivery() && user.can_manage_delivery() %}
@@ -346,16 +352,45 @@
 
       <div id="sjPaneHistory" style="display:none;">
         {% if detail.deliveries.is_empty() %}
-          <div style="padding:10px;background:#fff;border:1px solid var(--border);border-radius:8px;font-size:12.5px;">
-            <div><strong>Surat Jalan Utama:</strong> <span class="mono">{{ detail.order.do_no.as_deref().unwrap_or("-") }}</span></div>
-            <div class="muted" style="margin-top:4px;">
-              Tgl Kirim: {{ detail.order.delivery_date.as_deref().unwrap_or("-")|date_id }} •
-              Diterima: {{ detail.order.delivered_at.as_deref().unwrap_or("Belum diterima")|date_id }}
-              {% if !detail.order.sender_name.is_empty() %} • Pengirim/Supir: <strong>{{ detail.order.sender_name }}</strong>{% endif %}
-              {% if !detail.order.receiver_name.is_empty() %} • Penerima: <strong>{{ detail.order.receiver_name }}</strong>{% endif %}
+          {% if detail.has_main_delivery() %}
+          <div class="sj-card" style="padding:10px 12px;background:#fff;border:1px solid var(--border);border-radius:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+              <div>
+                <span class="badge b-deliv">Surat Jalan Utama</span>
+                <strong class="mono" style="font-size:12.5px;margin-left:4px;">{{ detail.order.do_no.as_deref().unwrap_or("Belum bernomor") }}</strong>
+                <div class="muted" style="font-size:11.5px;margin-top:4px;">
+                  Tgl Kirim: <strong>{{ detail.order.delivery_date.as_deref().unwrap_or("-")|date_id }}</strong>
+                  {% if !detail.order.sender_name.is_empty() %} • Pengirim/Supir: <strong>{{ detail.order.sender_name }}</strong>{% endif %}
+                  {% if !detail.order.delivery_notes.is_empty() %} • {{ detail.order.delivery_notes }}{% endif %}
+                </div>
+              </div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                <a href="/orders/{{ detail.order.id }}/pdf/delivery" target="_blank" class="btn-doc btn-doc-pdf">PDF</a>
+                <a href="/orders/{{ detail.order.id }}/print/delivery" target="_blank" class="btn-doc btn-doc-print">Print / WA</a>
+                {% if user.can_manage_delivery() %}
+                <button type="button" class="btn btn-secondary btn-sm" style="min-height:28px;padding:3px 8px;font-size:11.5px;" onclick="switchSjTab('full');var el=document.getElementById('mainSjDoNoInput');if(el)el.focus();">✎ Edit</button>
+                <form method="post" action="/orders/{{ detail.order.id }}/delivery/delete" style="display:inline;margin:0;" onsubmit="return confirm('Hapus data Surat Jalan Utama ini? Status pengiriman akan dikembalikan ke PO Diterima.');">
+                  <button type="submit" class="btn btn-danger btn-sm" style="min-height:28px;padding:3px 8px;font-size:11.5px;">Hapus</button>
+                </form>
+                {% endif %}
+              </div>
             </div>
-            <div class="muted" style="font-size:11.5px;margin-top:4px;">Belum ada tahap pengiriman parsial. Gunakan tab <strong>+ Parsial (Bertahap)</strong> jika barang dikirim bertahap, atau tab <strong>Utama (Penuh)</strong> untuk memperbarui surat jalan utama.</div>
+            <div style="margin-top:8px;">
+              {% match detail.order.delivered_at %}
+                {% when Some with (dt) %}
+                  <span class="badge b-paid">✓ Diterima {{ dt|date_id }}</span>
+                  {% if !detail.order.receiver_name.is_empty() %}<span style="font-size:12px;margin-left:6px;">Penerima: <strong>{{ detail.order.receiver_name }}</strong></span>{% endif %}
+                {% when None %}
+                  <span class="badge b-po">Dalam Pengiriman</span>
+                  {% if !detail.order.receiver_name.is_empty() %}<span style="font-size:12px;margin-left:6px;">Penerima: <strong>{{ detail.order.receiver_name }}</strong></span>{% endif %}
+              {% endmatch %}
+            </div>
           </div>
+          {% else %}
+          <div style="padding:10px;background:#fff;border:1px solid var(--border);border-radius:8px;font-size:12.5px;" class="muted">
+            Belum ada riwayat surat jalan. Gunakan tab <strong>Utama (Penuh)</strong> atau <strong>+ Parsial (Bertahap)</strong> untuk menerbitkan surat jalan.
+          </div>
+          {% endif %}
         {% else %}
           <div style="display:grid;gap:8px;">
             {% for d in detail.deliveries %}

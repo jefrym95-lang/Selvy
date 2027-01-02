@@ -1198,6 +1198,7 @@ pub async fn order_update_items(
 
 #[derive(Deserialize)]
 pub struct DeliveryForm {
+    pub do_no: Option<String>,
     pub delivery_date: Option<String>,
     pub delivered_at: Option<String>,
     pub sender_name: Option<String>,
@@ -1217,6 +1218,7 @@ pub async fn order_update_delivery(
     match OrderRepo::update_delivery(
         &state.pool,
         &id,
+        form.do_no.as_deref(),
         form.delivery_date.as_deref(),
         form.delivered_at.as_deref(),
         form.sender_name.as_deref().unwrap_or(""),
@@ -1227,9 +1229,33 @@ pub async fn order_update_delivery(
     )
     .await
     {
-        Ok(_) => Redirect::to(&format!("/orders/{id}?flash=Status+pengiriman+diperbarui"))
+        Ok(_) => Redirect::to(&format!("/orders/{id}?flash=Surat+Jalan+Utama+diperbarui"))
             .into_response(),
-        Err(e) => Redirect::to(&format!("/orders/{id}?flash=Error:+{e}")).into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash={}",
+            wa_percent_encode(&format!("Error: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn order_delete_main_delivery(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_delivery() {
+        return (StatusCode::FORBIDDEN, "Akses ditolak").into_response();
+    }
+    match OrderRepo::delete_main_delivery(&state.pool, &id, Some(&user.id), &user.full_name).await {
+        Ok(_) => {
+            Redirect::to(&format!("/orders/{id}?flash=Surat+Jalan+Utama+dihapus")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash={}",
+            wa_percent_encode(&format!("Error: {e}"))
+        ))
+        .into_response(),
     }
 }
 

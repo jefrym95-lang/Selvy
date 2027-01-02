@@ -1007,6 +1007,7 @@ impl OrderRepo {
     pub async fn update_delivery(
         pool: &SqlitePool,
         order_id: &str,
+        do_no: Option<&str>,
         delivery_date: Option<&str>,
         delivered_at: Option<&str>,
         sender_name: &str,
@@ -1022,20 +1023,45 @@ impl OrderRepo {
             return Err(anyhow!("Pengiriman hanya bisa dicatat setelah PO diterima"));
         }
 
+        let clean_deliv_date = delivery_date.map(str::trim).filter(|s| !s.is_empty());
+        let clean_delivered_at = delivered_at.map(str::trim).filter(|s| !s.is_empty());
         let new_status = if detail.order.status == OrderStatus::Paid {
             OrderStatus::Paid
-        } else if delivered_at.filter(|s| !s.trim().is_empty()).is_some() {
+        } else if clean_delivered_at.is_some() {
             OrderStatus::Delivered
         } else {
             OrderStatus::Delivering
+        };
+
+        let explicit_do = do_no.map(str::trim).filter(|s| !s.is_empty());
+        let existing_do = detail
+            .order
+            .do_no
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let mut tx = pool.begin().await?;
+        let final_do_no = if let Some(custom) = explicit_do {
+            custom.to_string()
+        } else if let Some(existing) = existing_do {
+            existing.to_string()
+        } else {
+            let settings = SettingsRepo::get_company(pool).await?;
+            let d = clean_deliv_date
+                .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                .or_else(|| NaiveDate::parse_from_str(&detail.order.order_date, "%Y-%m-%d").ok())
+                .unwrap_or_else(|| Utc::now().date_naive());
+            Self::next_unique_do_no(&mut tx, &settings.do_prefix, d, None).await?
         };
 
         let now = Utc::now().to_rfc3339();
         sqlx::query(
             "UPDATE orders SET
                 status = ?,
+                do_no = ?,
                 delivery_date = COALESCE(?, delivery_date),
-                delivered_at = COALESCE(?, delivered_at),
+                delivered_at = ?,
                 sender_name = ?,
                 receiver_name = ?,
                 delivery_notes = ?,
@@ -1043,15 +1069,17 @@ impl OrderRepo {
              WHERE id = ?",
         )
         .bind(new_status.as_str())
-        .bind(delivery_date.map(|s| s.trim()).filter(|s| !s.is_empty()))
-        .bind(delivered_at.map(|s| s.trim()).filter(|s| !s.is_empty()))
+        .bind(&final_do_no)
+        .bind(clean_deliv_date)
+        .bind(clean_delivered_at)
         .bind(sender_name.trim())
         .bind(receiver_name.trim())
         .bind(delivery_notes.trim())
         .bind(&now)
         .bind(order_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         let _ = AuditRepo::log(
             pool,
@@ -1061,11 +1089,75 @@ impl OrderRepo {
             actor_id,
             actor_name,
             serde_json::json!({
+                "do_no": final_do_no,
                 "status": new_status.as_str(),
-                "delivery_date": delivery_date,
-                "delivered_at": delivered_at,
+                "delivery_date": clean_deliv_date,
+                "delivered_at": clean_delivered_at,
                 "sender_name": sender_name.trim(),
                 "receiver_name": receiver_name.trim(),
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    /// Deletes/clears the main (non-partial) delivery record on an order and reverts status to PO_RECEIVED (unless PAID).
+    pub async fn delete_main_delivery(
+        pool: &SqlitePool,
+        order_id: &str,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+        if !detail.deliveries.is_empty() {
+            return Err(anyhow!(
+                "Order ini memiliki surat jalan parsial. Hapus masing-masing tahap surat jalan pada daftar Histori."
+            ));
+        }
+
+        let new_status = if detail.order.status == OrderStatus::Paid {
+            OrderStatus::Paid
+        } else if detail.order.status.has_po() {
+            OrderStatus::PoReceived
+        } else {
+            detail.order.status
+        };
+
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE orders SET
+                status = ?,
+                do_no = NULL,
+                delivery_date = NULL,
+                delivered_at = NULL,
+                sender_name = '',
+                receiver_name = '',
+                delivery_notes = '',
+                updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(new_status.as_str())
+        .bind(&now)
+        .bind(order_id)
+        .execute(pool)
+        .await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "DELETE_MAIN_DELIVERY",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "deleted_do_no": detail.order.do_no,
+                "previous_status": detail.order.status.as_str(),
+                "new_status": new_status.as_str(),
             }),
         )
         .await;

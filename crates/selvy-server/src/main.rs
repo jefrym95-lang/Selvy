@@ -81,6 +81,10 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::order_update_delivery),
         )
         .route(
+            "/orders/{id}/delivery/delete",
+            post(handlers::order_delete_main_delivery),
+        )
+        .route(
             "/orders/{id}/deliveries",
             post(handlers::order_create_partial_delivery),
         )

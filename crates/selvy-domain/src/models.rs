@@ -518,6 +518,41 @@ impl OrderDetail {
     pub fn has_remaining_delivery(&self) -> bool {
         self.items.iter().any(|it| it.qty_remaining() > 0.0001)
     }
+
+    pub fn has_main_delivery(&self) -> bool {
+        self.deliveries.is_empty()
+            && (self
+                .order
+                .do_no
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+                || self
+                    .order
+                    .delivery_date
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+                || self
+                    .order
+                    .delivered_at
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+                || !self.order.sender_name.trim().is_empty()
+                || !self.order.receiver_name.trim().is_empty()
+                || matches!(
+                    self.order.status,
+                    OrderStatus::Delivering | OrderStatus::Delivered
+                ))
+    }
+
+    pub fn delivery_history_count(&self) -> usize {
+        if !self.deliveries.is_empty() {
+            self.deliveries.len()
+        } else if self.has_main_delivery() {
+            1
+        } else {
+            0
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

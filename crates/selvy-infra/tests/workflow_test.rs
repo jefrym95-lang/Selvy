@@ -125,6 +125,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     let detail = OrderRepo::update_delivery(
         &pool,
         &detail.order.id,
+        None,
         Some("2026-01-19"),
         Some("2026-01-20"),
         "Pak Supir Hendra",
