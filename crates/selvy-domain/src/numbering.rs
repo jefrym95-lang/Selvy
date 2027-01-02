@@ -16,12 +16,24 @@ pub fn sanitize_prefix(raw: &str, fallback: &str) -> String {
     }
 }
 
-/// Generates compact, guaranteed 1-line document number:
-/// `{PREFIX}-{YYYY}-{SEQ:06}`
-/// Examples: `SDJ-2026-000001`, `INV-2026-000001`, `DO-2026-000001`, `PO-2026-000001`, `PB-2026-000001`, `BY-2026-000001`.
-pub fn format_compact_number(prefix: &str, date: NaiveDate, seq: i32) -> String {
+/// Generates compact, guaranteed 1-line document number with configurable sequence digit width (3..=8):
+/// `{PREFIX}-{YYYY}-{SEQ:0digits}`
+/// Default 5 digits: `SDJ-2026-00001`, `INV-2026-00001`, `DO-2026-00001`, `PO-2026-00001`.
+pub fn format_compact_number_digits(
+    prefix: &str,
+    date: NaiveDate,
+    seq: i32,
+    digits: i32,
+) -> String {
     let pfx = sanitize_prefix(prefix, "DOC");
-    format!("{pfx}-{}-{seq:06}", date.year())
+    let width = digits.clamp(3, 8) as usize;
+    format!("{pfx}-{}-{seq:0width$}", date.year())
+}
+
+/// Generates compact, guaranteed 1-line document number using the default 5-digit sequence width:
+/// `{PREFIX}-{YYYY}-{SEQ:05}`
+pub fn format_compact_number(prefix: &str, date: NaiveDate, seq: i32) -> String {
+    format_compact_number_digits(prefix, date, seq, 5)
 }
 
 /// Generates compact 1-line document number for orders (replaces legacy long KKM format).
@@ -122,10 +134,18 @@ mod tests {
     fn test_compact_1line_numbering() {
         let d = NaiveDate::from_ymd_opt(2026, 1, 17).unwrap();
         let q = format_document_number("SDJ", 1, "ID003", d);
-        assert_eq!(q, "SDJ-2026-000001");
+        assert_eq!(q, "SDJ-2026-00001");
         assert!(is_compact_doc_number(&q));
-        assert_eq!(swap_document_prefix(&q, "INV"), "INV-2026-000001");
-        assert_eq!(swap_document_prefix(&q, "SJ"), "SJ-2026-000001");
+        assert_eq!(swap_document_prefix(&q, "INV"), "INV-2026-00001");
+        assert_eq!(swap_document_prefix(&q, "SJ"), "SJ-2026-00001");
+        assert_eq!(
+            format_compact_number_digits("SDJ", d, 7, 4),
+            "SDJ-2026-0007"
+        );
+        assert_eq!(
+            format_compact_number_digits("SDJ", d, 7, 6),
+            "SDJ-2026-000007"
+        );
         assert!(!is_compact_doc_number("KKM-001/ID003/2026/001/17"));
         assert_eq!(sanitize_prefix("  sdj/2026! ", "SDJ"), "SDJ2026");
         assert_eq!(sanitize_prefix("   ", "PB"), "PB");

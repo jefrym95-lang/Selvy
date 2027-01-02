@@ -175,10 +175,15 @@ pub struct PurchaseRepo;
 
 impl PurchaseRepo {
     pub async fn next_purchase_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
-        let pfx = SettingsRepo::get_company(pool)
+        let (pfx, width) = SettingsRepo::get_company(pool)
             .await
-            .map(|s| selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB"))
-            .unwrap_or_else(|_| "PB".to_string());
+            .map(|s| {
+                (
+                    selvy_domain::sanitize_prefix(&s.purchase_prefix, "PB"),
+                    s.doc_seq_digits.clamp(3, 8) as usize,
+                )
+            })
+            .unwrap_or_else(|_| ("PB".to_string(), 5));
         let year_prefix = format!("{pfx}-{}-", date.format("%Y"));
         let like_year = format!("{year_prefix}%");
         let existing: Vec<String> =
@@ -194,7 +199,7 @@ impl PurchaseRepo {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{year_prefix}{:06}", max_seq + 1))
+        Ok(format!("{year_prefix}{:0width$}", max_seq + 1))
     }
 
     pub async fn list(pool: &SqlitePool, f: &PurchaseFilter) -> anyhow::Result<Vec<Purchase>> {
@@ -1424,6 +1429,10 @@ pub struct SupplierInquiryRepo;
 
 impl SupplierInquiryRepo {
     pub async fn next_rfq_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
+        let width = SettingsRepo::get_company(pool)
+            .await
+            .map(|s| s.doc_seq_digits.clamp(3, 8) as usize)
+            .unwrap_or(5);
         let prefix = format!("RFQ-{}-", date.format("%Y"));
         let rows = sqlx::query("SELECT rfq_no FROM supplier_inquiries WHERE rfq_no LIKE ?")
             .bind(format!("{prefix}%"))
@@ -1438,7 +1447,7 @@ impl SupplierInquiryRepo {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{prefix}{:06}", max_seq + 1))
+        Ok(format!("{prefix}{:0width$}", max_seq + 1))
     }
 
     pub async fn create_inquiry(

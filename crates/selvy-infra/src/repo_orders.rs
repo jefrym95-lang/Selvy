@@ -5,7 +5,7 @@ use chrono::{NaiveDate, Utc};
 use selvy_domain::{
     CreateOrderInput, CreateOrderItemInput, Order, OrderDetail, OrderItem, OrderStatus, Payment,
     PaymentStatus, PaymentType, RecordPaymentInput, compute_line_amounts, compute_order_financials,
-    format_compact_number, is_compact_doc_number, swap_document_prefix,
+    format_compact_number_digits, is_compact_doc_number, swap_document_prefix,
 };
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
@@ -30,7 +30,17 @@ pub struct OrderFilter {
 pub struct OrderRepo;
 
 impl OrderRepo {
-    /// Atomically allocates the next sequence number for a given key (e.g. `QUO-2026-12`, `DO-2026-12`).
+    async fn doc_seq_digits(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> i32 {
+        sqlx::query_scalar::<_, i32>("SELECT doc_seq_digits FROM company_settings WHERE id = 1")
+            .fetch_optional(&mut **tx)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(5)
+            .clamp(3, 8)
+    }
+
+    /// Atomically allocates the next sequence number for a given key (e.g. `QUO-2026`, `DO-2026`).
     pub async fn next_daily_sequence(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         seq_key: &str,
@@ -51,10 +61,11 @@ impl OrderRepo {
         prefix: &str,
         date: NaiveDate,
     ) -> anyhow::Result<String> {
+        let digits = Self::doc_seq_digits(tx).await;
         let key = format!("QUO-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
-            let cand = format_compact_number(prefix, date, seq);
+            let cand = format_compact_number_digits(prefix, date, seq, digits);
             let exists: Option<i64> =
                 sqlx::query_scalar("SELECT 1 FROM orders WHERE quotation_no = ? LIMIT 1")
                     .bind(&cand)
@@ -83,10 +94,11 @@ impl OrderRepo {
                 return Ok(pref.to_string());
             }
         }
+        let digits = Self::doc_seq_digits(tx).await;
         let key = format!("INV-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
-            let cand = format_compact_number(prefix, date, seq);
+            let cand = format_compact_number_digits(prefix, date, seq, digits);
             let exists: Option<i64> =
                 sqlx::query_scalar("SELECT 1 FROM orders WHERE invoice_no = ? LIMIT 1")
                     .bind(&cand)
@@ -136,10 +148,11 @@ impl OrderRepo {
         {
             return Ok(pref.to_string());
         }
+        let digits = Self::doc_seq_digits(tx).await;
         let key = format!("DO-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
-            let cand = format_compact_number(prefix, date, seq);
+            let cand = format_compact_number_digits(prefix, date, seq, digits);
             if !Self::do_no_exists(tx, &cand).await? {
                 return Ok(cand);
             }
@@ -163,10 +176,11 @@ impl OrderRepo {
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         date: NaiveDate,
     ) -> anyhow::Result<String> {
+        let digits = Self::doc_seq_digits(tx).await;
         let key = format!("PO-{}", date.format("%Y"));
         for _ in 0..5000 {
             let seq = Self::next_daily_sequence(tx, &key).await?;
-            let cand = format_compact_number("PO", date, seq);
+            let cand = format_compact_number_digits("PO", date, seq, digits);
             if !Self::po_number_exists(tx, &cand).await? {
                 return Ok(cand);
             }
@@ -1158,6 +1172,121 @@ impl OrderRepo {
                 "deleted_do_no": detail.order.do_no,
                 "previous_status": detail.order.status.as_str(),
                 "new_status": new_status.as_str(),
+            }),
+        )
+        .await;
+
+        Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")
+    }
+
+    /// Superadmin-only override to edit quotation_no, do_no, and invoice_no directly with uniqueness checks.
+    pub async fn superadmin_update_doc_numbers(
+        pool: &SqlitePool,
+        order_id: &str,
+        quotation_no: &str,
+        do_no: Option<&str>,
+        invoice_no: Option<&str>,
+        actor_id: Option<&str>,
+        actor_name: &str,
+    ) -> anyhow::Result<OrderDetail> {
+        let detail = Self::get_detail(pool, order_id)
+            .await?
+            .context("Order tidak ditemukan")?;
+
+        let new_q = quotation_no.trim();
+        if new_q.is_empty() {
+            return Err(anyhow!("Nomor Penawaran tidak boleh kosong"));
+        }
+        let new_do = do_no.map(str::trim).filter(|s| !s.is_empty());
+        let new_inv = invoice_no.map(str::trim).filter(|s| !s.is_empty());
+
+        let mut tx = pool.begin().await?;
+
+        let q_dup: Option<String> =
+            sqlx::query_scalar("SELECT id FROM orders WHERE quotation_no = ? AND id != ? LIMIT 1")
+                .bind(new_q)
+                .bind(order_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if q_dup.is_some() {
+            return Err(anyhow!(
+                "Nomor Penawaran '{new_q}' sudah dipakai order lain"
+            ));
+        }
+
+        if let Some(inv) = new_inv {
+            let inv_dup: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM orders WHERE invoice_no = ? AND id != ? LIMIT 1",
+            )
+            .bind(inv)
+            .bind(order_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if inv_dup.is_some() {
+                return Err(anyhow!("Nomor Invoice '{inv}' sudah dipakai order lain"));
+            }
+        }
+
+        // If the order has a single partial delivery batch and no comma in new_do, keep that batch's do_no synced
+        if detail.deliveries.len() == 1
+            && let Some(d_str) = new_do
+            && !d_str.contains(',')
+        {
+            let batch_id = &detail.deliveries[0].delivery.id;
+            let do_dup: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM delivery_orders WHERE do_no = ? AND id != ? LIMIT 1",
+            )
+            .bind(d_str)
+            .bind(batch_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if do_dup.is_some() {
+                return Err(anyhow!(
+                    "Nomor Surat Jalan '{d_str}' sudah dipakai surat jalan lain"
+                ));
+            }
+            sqlx::query("UPDATE delivery_orders SET do_no = ?, updated_at = ? WHERE id = ?")
+                .bind(d_str)
+                .bind(Utc::now().to_rfc3339())
+                .bind(batch_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE orders SET
+                quotation_no = ?,
+                do_no = ?,
+                invoice_no = ?,
+                updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(new_q)
+        .bind(new_do)
+        .bind(new_inv)
+        .bind(&now)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        let _ = AuditRepo::log(
+            pool,
+            "ORDER",
+            order_id,
+            "SUPERADMIN_EDIT_DOC_NUMBERS",
+            actor_id,
+            actor_name,
+            serde_json::json!({
+                "old_quotation_no": detail.order.quotation_no,
+                "new_quotation_no": new_q,
+                "old_do_no": detail.order.do_no,
+                "new_do_no": new_do,
+                "old_invoice_no": detail.order.invoice_no,
+                "new_invoice_no": new_inv,
             }),
         )
         .await;

@@ -1260,6 +1260,49 @@ pub async fn order_delete_main_delivery(
 }
 
 #[derive(Deserialize)]
+pub struct SuperadminDocNumbersForm {
+    pub quotation_no: String,
+    pub do_no: Option<String>,
+    pub invoice_no: Option<String>,
+}
+
+pub async fn order_superadmin_update_doc_numbers(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<SuperadminDocNumbersForm>,
+) -> Response {
+    if !user.is_superadmin() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Hanya Superadmin yang dapat mengedit nomor Penawaran, Surat Jalan (DO), dan Invoice",
+        )
+            .into_response();
+    }
+    match OrderRepo::superadmin_update_doc_numbers(
+        &state.pool,
+        &id,
+        &form.quotation_no,
+        form.do_no.as_deref(),
+        form.invoice_no.as_deref(),
+        Some(&user.id),
+        &user.full_name,
+    )
+    .await
+    {
+        Ok(_) => Redirect::to(&format!(
+            "/orders/{id}?flash=Nomor+Penawaran,+DO,+%26+Invoice+berhasil+diperbarui"
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/orders/{id}?flash={}",
+            wa_percent_encode(&format!("Error: {e}"))
+        ))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
 pub struct PaymentForm {
     pub payment_date: String,
     pub amount: i64,
@@ -4597,6 +4640,7 @@ pub struct CompanySettingsForm {
     pub do_prefix: Option<String>,
     pub purchase_prefix: Option<String>,
     pub expense_prefix: Option<String>,
+    pub doc_seq_digits: Option<i32>,
     pub default_tax_percent: Option<String>,
     pub default_dp_percent: Option<String>,
     pub currency_symbol: Option<String>,
@@ -4703,6 +4747,9 @@ pub async fn settings_update(
     }
     if let Some(v) = f.expense_prefix {
         current.expense_prefix = v;
+    }
+    if let Some(v) = f.doc_seq_digits {
+        current.doc_seq_digits = v.clamp(3, 8);
     }
     if let Some(v) = f.default_tax_percent {
         current.default_tax_rate_bps = parse_percent_to_bps(&v);

@@ -280,37 +280,49 @@
         </div>
 
         <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
-        <h3>Format Prefix Penomoran Ringkas 1 Baris (Atomik Anti-Duplikat)</h3>
+        <h3>Format Prefix &amp; Jumlah Digit Penomoran Ringkas 1 Baris (Atomik Anti-Duplikat)</h3>
         <div class="muted" style="font-size:12px;margin-bottom:12px;">
-          Gunakan prefix singkat (2–5 huruf, maks 8 karakter) agar seluruh nomor dokumen selalu rapi <strong>1 baris</strong> di tabel, PDF, dan cetak A4. Pengiriman <strong>Surat Jalan Parsial</strong> otomatis mendapat nomor urut Surat Jalan resmi tersendiri per tahap (2 nomor atau lebih).
+          Atur prefix singkat (2–5 huruf, maks 8 karakter) dan jumlah digit nomor urut (default <strong>5 digit</strong>, misal <code>{{ company.quotation_prefix }}-2026-{{ company.seq_sample(1) }}</code>) agar seluruh nomor dokumen selalu rapi <strong>1 baris</strong> di tabel, PDF, dan cetak A4. Pengiriman <strong>Surat Jalan Parsial</strong> otomatis mendapat nomor urut Surat Jalan resmi tersendiri per tahap.
         </div>
         <div class="form-row">
           <div>
+            <label>Jumlah Digit Nomor Urut (3–8 digit)</label>
+            <select name="doc_seq_digits">
+              <option value="3" {% if company.doc_seq_digits == 3 %}selected{% endif %}>3 Digit (contoh: 001)</option>
+              <option value="4" {% if company.doc_seq_digits == 4 %}selected{% endif %}>4 Digit (contoh: 0001)</option>
+              <option value="5" {% if company.doc_seq_digits == 5 %}selected{% endif %}>5 Digit (contoh: 00001 — Standar)</option>
+              <option value="6" {% if company.doc_seq_digits == 6 %}selected{% endif %}>6 Digit (contoh: 000001)</option>
+              <option value="7" {% if company.doc_seq_digits == 7 %}selected{% endif %}>7 Digit (contoh: 0000001)</option>
+              <option value="8" {% if company.doc_seq_digits == 8 %}selected{% endif %}>8 Digit (contoh: 00000001)</option>
+            </select>
+            <div class="helper">Berlaku otomatis untuk Penawaran, PO otomatis, Surat Jalan, Invoice, Pembelian, Biaya, RFQ, &amp; Stock Opname baru.</div>
+          </div>
+          <div>
             <label>Prefix Penawaran (SO)</label>
             <input type="text" name="quotation_prefix" value="{{ company.quotation_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
-            <div class="helper">Contoh: <code>{{ company.quotation_prefix }}-2026-000001</code></div>
+            <div class="helper">Contoh: <code>{{ company.quotation_prefix }}-2026-{{ company.seq_sample(1) }}</code></div>
           </div>
           <div>
             <label>Prefix Invoice</label>
             <input type="text" name="invoice_prefix" value="{{ company.invoice_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
-            <div class="helper">Contoh: <code>{{ company.invoice_prefix }}-2026-000001</code></div>
-          </div>
-          <div>
-            <label>Prefix Surat Jalan (DO/SJ)</label>
-            <input type="text" name="do_prefix" value="{{ company.do_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
-            <div class="helper">Contoh: <code>{{ company.do_prefix }}-2026-000001</code>, <code>{{ company.do_prefix }}-2026-000002</code></div>
+            <div class="helper">Contoh: <code>{{ company.invoice_prefix }}-2026-{{ company.seq_sample(1) }}</code></div>
           </div>
         </div>
         <div class="form-row">
           <div>
+            <label>Prefix Surat Jalan (DO/SJ)</label>
+            <input type="text" name="do_prefix" value="{{ company.do_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
+            <div class="helper">Contoh: <code>{{ company.do_prefix }}-2026-{{ company.seq_sample(1) }}</code>, <code>{{ company.do_prefix }}-2026-{{ company.seq_sample(2) }}</code></div>
+          </div>
+          <div>
             <label>Prefix Pembelian (Supplier)</label>
             <input type="text" name="purchase_prefix" value="{{ company.purchase_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
-            <div class="helper">Contoh: <code>{{ company.purchase_prefix }}-2026-000001</code></div>
+            <div class="helper">Contoh: <code>{{ company.purchase_prefix }}-2026-{{ company.seq_sample(1) }}</code></div>
           </div>
           <div>
             <label>Prefix Biaya / Pengeluaran</label>
             <input type="text" name="expense_prefix" value="{{ company.expense_prefix }}" maxlength="8" style="text-transform:uppercase;" required>
-            <div class="helper">Contoh: <code>{{ company.expense_prefix }}-2026-000001</code></div>
+            <div class="helper">Contoh: <code>{{ company.expense_prefix }}-2026-{{ company.seq_sample(1) }}</code></div>
           </div>
         </div>
         <button type="submit" class="btn">Simpan Pengaturan Penjualan</button>

@@ -70,6 +70,10 @@ fn voucher_href_for(voucher_type: &str, voucher_id: &str) -> String {
 
 impl StockRepo {
     pub async fn next_adjustment_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
+        let width = crate::repo_master::SettingsRepo::get_company(pool)
+            .await
+            .map(|s| s.doc_seq_digits.clamp(3, 8) as usize)
+            .unwrap_or(5);
         let prefix = format!("ADJ-{}-", date.format("%Y"));
         let rows =
             sqlx::query("SELECT adjustment_no FROM stock_adjustments WHERE adjustment_no LIKE ?")
@@ -85,7 +89,7 @@ impl StockRepo {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{prefix}{:06}", max_seq + 1))
+        Ok(format!("{prefix}{:0width$}", max_seq + 1))
     }
 
     /// Appends one immutable Stock Ledger entry and atomically updates `products.stock_qty`.

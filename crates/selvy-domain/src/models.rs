@@ -127,6 +127,7 @@ pub struct CompanySettings {
     pub do_prefix: String,
     pub purchase_prefix: String,
     pub expense_prefix: String,
+    pub doc_seq_digits: i32,
     pub default_tax_rate_bps: i32,
     pub default_dp_percent_bps: i32,
     pub currency_symbol: String,
@@ -167,6 +168,13 @@ pub struct CompanySettings {
     pub bank_transfer_label: String,
     pub signatory_greeting: String,
     pub updated_at: String,
+}
+
+impl CompanySettings {
+    pub fn seq_sample(&self, seq: i32) -> String {
+        let width = self.doc_seq_digits.clamp(3, 8) as usize;
+        format!("{seq:0width$}")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

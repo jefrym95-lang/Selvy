@@ -16,7 +16,7 @@ impl SettingsRepo {
                     tax_id, website,
                     signatory_name, signatory_title,
                     quotation_prefix, invoice_prefix, do_prefix,
-                    purchase_prefix, expense_prefix,
+                    purchase_prefix, expense_prefix, doc_seq_digits,
                     default_tax_rate_bps, default_dp_percent_bps,
                     currency_symbol, payment_terms_days, default_price_policy,
                     quotation_validity_days, quotation_notes, invoice_notes, delivery_notes_default,
@@ -52,6 +52,7 @@ impl SettingsRepo {
             do_prefix: r.get("do_prefix"),
             purchase_prefix: r.get("purchase_prefix"),
             expense_prefix: r.get("expense_prefix"),
+            doc_seq_digits: r.get::<i32, _>("doc_seq_digits").clamp(3, 8),
             default_tax_rate_bps: r.get("default_tax_rate_bps"),
             default_dp_percent_bps: r.get("default_dp_percent_bps"),
             currency_symbol: r.get("currency_symbol"),
@@ -149,7 +150,7 @@ impl SettingsRepo {
                 tax_id = ?, website = ?,
                 signatory_name = ?, signatory_title = ?,
                 quotation_prefix = ?, invoice_prefix = ?, do_prefix = ?,
-                purchase_prefix = ?, expense_prefix = ?,
+                purchase_prefix = ?, expense_prefix = ?, doc_seq_digits = ?,
                 default_tax_rate_bps = ?, default_dp_percent_bps = ?,
                 currency_symbol = ?, payment_terms_days = ?, default_price_policy = ?,
                 quotation_validity_days = ?, quotation_notes = ?, invoice_notes = ?, delivery_notes_default = ?,
@@ -180,6 +181,7 @@ impl SettingsRepo {
         .bind(&do_pfx)
         .bind(&pb_pfx)
         .bind(&by_pfx)
+        .bind(s.doc_seq_digits.clamp(3, 8))
         .bind(s.default_tax_rate_bps.clamp(0, 10_000))
         .bind(s.default_dp_percent_bps.clamp(0, 10_000))
         .bind(currency)

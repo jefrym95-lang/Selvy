@@ -162,6 +162,30 @@
       </div>
     </div>
 
+    {% if user.is_superadmin() %}
+    <details style="margin-bottom:14px;padding:10px 12px;background:#fefce8;border:1px solid #f59e0b;border-radius:10px;">
+      <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#92400e;">🔑 Edit Nomor Penawaran, Surat Jalan (DO) &amp; Invoice (Khusus Superadmin)</summary>
+      <form method="post" action="/orders/{{ detail.order.id }}/doc-numbers" style="margin-top:10px;">
+        <div class="form-row">
+          <div>
+            <label>No. Penawaran *</label>
+            <input type="text" name="quotation_no" value="{{ detail.order.quotation_no }}" required>
+          </div>
+          <div>
+            <label>No. Surat Jalan (DO)</label>
+            <input type="text" name="do_no" value="{{ detail.order.do_no.as_deref().unwrap_or("") }}" placeholder="Kosongkan jika belum terbit">
+          </div>
+          <div>
+            <label>No. Invoice</label>
+            <input type="text" name="invoice_no" value="{{ detail.order.invoice_no.as_deref().unwrap_or("") }}" placeholder="Kosongkan jika belum terbit">
+          </div>
+        </div>
+        <div class="muted" style="font-size:11px;margin-bottom:8px;">Perubahan nomor dokumen dicatat di Audit Trail. Jika order memiliki Surat Jalan Parsial, edit nomor masing-masing tahap juga tersedia di tab Histori Surat Jalan.</div>
+        <button type="submit" class="btn btn-sm" style="background:#b45309;color:#fff;border-color:#b45309;">Simpan Perubahan Nomor Dokumen</button>
+      </form>
+    </details>
+    {% endif %}
+
     {% if detail.order.status.as_str() == "CANCELLED" %}
     <div style="margin-bottom:14px;padding:12px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#991b1b;">
       <strong>Status: {{ detail.order.status_display_label() }}</strong>
@@ -231,7 +255,7 @@
       <div class="form-row">
         <div>
           <label>Nomor PO Customer (Opsional)</label>
-          <input type="text" name="po_number" placeholder="Kosongkan untuk otomatis (PO-2026-000001)">
+          <input type="text" name="po_number" placeholder="Kosongkan untuk otomatis (PO-2026-00001)">
         </div>
         <div><label>Tanggal Terima PO *</label><input type="date" name="po_received_at" value="{{ today }}" required></div>
       </div>

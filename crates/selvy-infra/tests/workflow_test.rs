@@ -75,7 +75,7 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     .await
     .unwrap();
 
-    assert_eq!(detail.order.quotation_no, "SDJ-2026-000001");
+    assert_eq!(detail.order.quotation_no, "SDJ-2026-00001");
     assert_eq!(detail.order.subtotal_amount, 31_000_000);
     assert_eq!(detail.order.tax_amount, 0);
     assert_eq!(detail.order.grand_total, 31_000_000);
@@ -118,8 +118,8 @@ async fn test_full_kkm_order_lifecycle_ppn_dp_pdf_xlsx_and_backup_snapshot() {
     .await
     .unwrap();
     assert_eq!(detail.order.status, OrderStatus::PoReceived);
-    assert_eq!(detail.order.invoice_no.as_deref(), Some("INV-2026-000001"));
-    assert_eq!(detail.order.do_no.as_deref(), Some("DO-2026-000001"));
+    assert_eq!(detail.order.invoice_no.as_deref(), Some("INV-2026-00001"));
+    assert_eq!(detail.order.do_no.as_deref(), Some("DO-2026-00001"));
 
     // 6. Delivery Update
     let detail = OrderRepo::update_delivery(
@@ -1059,7 +1059,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     )
     .await
     .unwrap();
-    assert_eq!(batch1.delivery.do_no, "DO-2026-000001");
+    assert_eq!(batch1.delivery.do_no, "DO-2026-00001");
     assert_eq!(batch1.delivery.sender_name, "Supir Agung");
 
     let mid = OrderRepo::get_detail(&pool, &po.order.id)
@@ -1069,7 +1069,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     assert_eq!(mid.order.status, OrderStatus::Delivering);
     assert_eq!(mid.items[0].qty_delivered, 4.0);
     assert_eq!(mid.items[0].qty_remaining(), 6.0);
-    assert_eq!(mid.order.do_no.as_deref(), Some("DO-2026-000001"));
+    assert_eq!(mid.order.do_no.as_deref(), Some("DO-2026-00001"));
 
     // Over-shipment (7 > remaining 6) must fail
     let over = OrderRepo::create_partial_delivery(
@@ -1114,7 +1114,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     )
     .await
     .unwrap();
-    assert_eq!(batch2.delivery.do_no, "DO-2026-000002");
+    assert_eq!(batch2.delivery.do_no, "DO-2026-00002");
     assert_eq!(batch2.delivery.sender_name, "Supir Rizal");
 
     OrderRepo::confirm_partial_delivery(
@@ -1153,7 +1153,7 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
     assert_eq!(final_det.deliveries.len(), 2);
     assert_eq!(
         final_det.order.do_no.as_deref(),
-        Some("DO-2026-000001, DO-2026-000002")
+        Some("DO-2026-00001, DO-2026-00002")
     );
     assert!(!final_det.has_remaining_delivery());
 
@@ -1169,8 +1169,8 @@ async fn test_user_edit_item_revision_and_partial_deliveries() {
         .await
         .unwrap();
     let e_no = selvy_infra::ExpenseRepo::next_no(&pool, d).await.unwrap();
-    assert_eq!(p_no, "BL-2026-000001");
-    assert_eq!(e_no, "OP-2026-000001");
+    assert_eq!(p_no, "BL-2026-00001");
+    assert_eq!(e_no, "OP-2026-00001");
 }
 
 #[tokio::test]
@@ -1544,7 +1544,7 @@ async fn test_auto_po_edit_history_and_revise_paid_order() {
     )
     .await
     .unwrap();
-    assert_eq!(po_detail.order.po_number, "PO-2026-000001");
+    assert_eq!(po_detail.order.po_number, "PO-2026-00001");
 
     // 2. Edit PO number and verify history
     let edited_po = OrderRepo::update_po_number(
@@ -1563,9 +1563,9 @@ async fn test_auto_po_edit_history_and_revise_paid_order() {
         .await
         .unwrap();
     assert_eq!(hist.len(), 2);
-    assert_eq!(hist[0].2, "PO-2026-000001");
+    assert_eq!(hist[0].2, "PO-2026-00001");
     assert_eq!(hist[0].3, "PO-CUST-8899");
-    assert_eq!(hist[1].3, "PO-2026-000001");
+    assert_eq!(hist[1].3, "PO-2026-00001");
 
     // 3. Pay in full -> PAID, then revise item qty/price -> status reopens to PO_RECEIVED with remaining balance
     OrderRepo::record_payment(
@@ -1717,7 +1717,7 @@ async fn test_online_supplier_inquiry_rfq_and_password_persistence() {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(detail.inquiry.rfq_no, "RFQ-2026-000001");
+    assert_eq!(detail.inquiry.rfq_no, "RFQ-2026-00001");
     assert_eq!(detail.items.len(), 1);
     assert_eq!(
         detail.items[0].product_name_snapshot,
@@ -1929,7 +1929,7 @@ async fn test_surat_jalan_full_crud_edit_and_delete() {
         &created.order.id,
         &d1.delivery.id,
         UpdatePartialDeliveryInput {
-            do_no: "DO-2026-000001".into(),
+            do_no: "DO-2026-00001".into(),
             delivery_date: "2026-12-30".into(),
             delivered_at: Some("2026-12-30".into()),
             sender_name: "Supir Revisi".into(),
@@ -2079,7 +2079,7 @@ async fn test_stock_ledger_purchase_delivery_and_adjustment_opname() {
     )
     .await
     .unwrap();
-    assert_eq!(adj_open.adjustment.adjustment_no, "ADJ-2026-000001");
+    assert_eq!(adj_open.adjustment.adjustment_no, "ADJ-2026-00001");
     let p = ProductRepo::get_by_id(&pool, &prod.id)
         .await
         .unwrap()
@@ -2288,7 +2288,7 @@ async fn test_stock_ledger_purchase_delivery_and_adjustment_opname() {
     )
     .await
     .unwrap();
-    assert_eq!(adj_dmg.adjustment.adjustment_no, "ADJ-2026-000002");
+    assert_eq!(adj_dmg.adjustment.adjustment_no, "ADJ-2026-00002");
     assert_eq!(adj_dmg.adjustment.total_value_impact, -3_200_000);
     let p = ProductRepo::get_by_id(&pool, &prod.id)
         .await
@@ -2315,7 +2315,7 @@ async fn test_stock_ledger_purchase_delivery_and_adjustment_opname() {
     )
     .await
     .unwrap();
-    assert_eq!(adj_opn.adjustment.adjustment_no, "ADJ-2026-000003");
+    assert_eq!(adj_opn.adjustment.adjustment_no, "ADJ-2026-00003");
     assert!((adj_opn.items[0].qty_before - 26.0).abs() < 1e-6);
     assert!((adj_opn.items[0].qty_delta - (-5.0)).abs() < 1e-6);
     assert!((adj_opn.items[0].qty_after - 21.0).abs() < 1e-6);

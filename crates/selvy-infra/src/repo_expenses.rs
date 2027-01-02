@@ -10,10 +10,15 @@ pub struct ExpenseRepo;
 
 impl ExpenseRepo {
     pub async fn next_no(pool: &SqlitePool, date: NaiveDate) -> anyhow::Result<String> {
-        let pfx = SettingsRepo::get_company(pool)
+        let (pfx, width) = SettingsRepo::get_company(pool)
             .await
-            .map(|s| selvy_domain::sanitize_prefix(&s.expense_prefix, "BY"))
-            .unwrap_or_else(|_| "BY".to_string());
+            .map(|s| {
+                (
+                    selvy_domain::sanitize_prefix(&s.expense_prefix, "BY"),
+                    s.doc_seq_digits.clamp(3, 8) as usize,
+                )
+            })
+            .unwrap_or_else(|_| ("BY".to_string(), 5));
         let year_prefix = format!("{pfx}-{}-", date.format("%Y"));
         let like_year = format!("{year_prefix}%");
         let rows: Vec<String> =
@@ -29,7 +34,7 @@ impl ExpenseRepo {
                 max_seq = max_seq.max(n);
             }
         }
-        Ok(format!("{year_prefix}{:06}", max_seq + 1))
+        Ok(format!("{year_prefix}{:0width$}", max_seq + 1))
     }
 
     pub async fn list(

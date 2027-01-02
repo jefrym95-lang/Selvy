@@ -74,6 +74,10 @@ pub fn build_router(state: AppState) -> Router {
             "/orders/{id}/po-number",
             post(handlers::order_update_po_number),
         )
+        .route(
+            "/orders/{id}/doc-numbers",
+            post(handlers::order_superadmin_update_doc_numbers),
+        )
         .route("/orders/{id}/terms", post(handlers::order_update_terms))
         .route("/orders/{id}/items", post(handlers::order_update_items))
         .route(
