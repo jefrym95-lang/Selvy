@@ -4452,6 +4452,7 @@ pub struct SmartAiQuery {
     pub preset: Option<String>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
+    pub flash: Option<String>,
 }
 
 pub async fn smart_ai_page(
@@ -4497,11 +4498,15 @@ pub async fn smart_ai_page(
                 .into_response();
         }
     };
+    let faqs = SmartAiRepo::list_faqs(&state.pool, user.can_manage_settings())
+        .await
+        .unwrap_or_default();
     let active_tab = match q.tab.as_deref() {
         Some("crm") => "crm",
         Some("products") => "products",
         Some("finance") => "finance",
         Some("strategy") => "strategy",
+        Some("faq") => "faq",
         _ => "overview",
     }
     .to_string();
@@ -4512,13 +4517,206 @@ pub async fn smart_ai_page(
         user,
         company,
         ai,
+        faqs,
         can_view_profit,
         preset: period.preset,
         date_from: period.date_from.unwrap_or_default(),
         date_to: period.date_to.unwrap_or_default(),
         period_label: period.label,
+        flash: q.flash,
     })
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct SmartAiAskReq {
+    pub question: String,
+}
+
+pub async fn api_smart_ai_ask(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<SmartAiAskReq>,
+) -> Response {
+    if !user.can_view_smart_ai() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Role Anda tidak memiliki izin membuka Smart Bisnis AI" })),
+        )
+            .into_response();
+    }
+    match SmartAiRepo::ask_faq(&state.pool, &req.question, user.can_view_cost_and_profit()).await {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "Smart Bisnis AI FAQ ask error");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "Gagal memproses pertanyaan AI" })),
+            )
+                .into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct AiFaqForm {
+    #[serde(default)]
+    pub category: String,
+    pub question: String,
+    #[serde(default)]
+    pub keywords: String,
+    pub answer: String,
+    #[serde(default)]
+    pub live_metric: String,
+}
+
+pub async fn smart_ai_create_faq(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Form(f): Form<AiFaqForm>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match SmartAiRepo::create_faq(
+        &state.pool,
+        &f.category,
+        &f.question,
+        &f.keywords,
+        &f.answer,
+        &f.live_metric,
+    )
+    .await
+    {
+        Ok(faq) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AI_FAQ",
+                &faq.id,
+                "CREATE_AI_FAQ",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "category": faq.category, "question": faq.question }),
+            )
+            .await;
+            Redirect::to("/smart-ai?tab=faq&flash=FAQ+SQL+berhasil+ditambahkan").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/smart-ai?tab=faq&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn smart_ai_update_faq(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<AiFaqForm>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match SmartAiRepo::update_faq(
+        &state.pool,
+        &id,
+        &f.category,
+        &f.question,
+        &f.keywords,
+        &f.answer,
+        &f.live_metric,
+    )
+    .await
+    {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AI_FAQ",
+                &id,
+                "UPDATE_AI_FAQ",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "category": f.category, "question": f.question }),
+            )
+            .await;
+            Redirect::to("/smart-ai?tab=faq&flash=FAQ+SQL+berhasil+diperbarui").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/smart-ai?tab=faq&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn smart_ai_toggle_faq(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match SmartAiRepo::toggle_faq(&state.pool, &id).await {
+        Ok(active) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AI_FAQ",
+                &id,
+                if active {
+                    "ACTIVATE_AI_FAQ"
+                } else {
+                    "DEACTIVATE_AI_FAQ"
+                },
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "is_active": active }),
+            )
+            .await;
+            let msg = if active {
+                "FAQ+SQL+diaktifkan"
+            } else {
+                "FAQ+SQL+dinonaktifkan"
+            };
+            Redirect::to(&format!("/smart-ai?tab=faq&flash={msg}")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/smart-ai?tab=faq&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn smart_ai_delete_faq(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match SmartAiRepo::delete_faq(&state.pool, &id).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "AI_FAQ",
+                &id,
+                "DELETE_AI_FAQ",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "deleted_faq_id": id }),
+            )
+            .await;
+            Redirect::to("/smart-ai?tab=faq&flash=FAQ+SQL+berhasil+dihapus").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/smart-ai?tab=faq&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
 }
 
 // ==================== DOCUMENTATION & TUTORIAL ====================
@@ -4583,7 +4781,7 @@ pub async fn settings_page(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let banks = SettingsRepo::list_bank_accounts(&state.pool)
+    let banks = SettingsRepo::list_all_bank_accounts(&state.pool)
         .await
         .unwrap_or_default();
     let units = SettingsRepo::list_units(&state.pool)
@@ -4943,6 +5141,12 @@ pub struct BankForm {
     pub bank_name: String,
     pub account_number: String,
     pub account_holder: String,
+    #[serde(default)]
+    pub sort_order: String,
+}
+
+fn parse_optional_sort_order(raw: &str) -> Option<i32> {
+    raw.trim().parse::<i32>().ok()
 }
 
 pub async fn settings_add_bank(
@@ -4953,14 +5157,127 @@ pub async fn settings_add_bank(
     if !user.can_manage_settings() {
         return (StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
-    let _ = SettingsRepo::create_bank_account(
+    let sort_order = parse_optional_sort_order(&f.sort_order);
+    match SettingsRepo::create_bank_account(
         &state.pool,
         &f.bank_name,
         &f.account_number,
         &f.account_holder,
+        sort_order,
     )
-    .await;
-    Redirect::to("/settings?tab=banks&flash=Rekening+bank+ditambahkan").into_response()
+    .await
+    {
+        Ok(bank) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "BANK_ACCOUNT",
+                &bank.id,
+                "CREATE_BANK_ACCOUNT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "bank_name": bank.bank_name,
+                    "account_number": bank.account_number,
+                    "account_holder": bank.account_holder,
+                    "sort_order": bank.sort_order,
+                }),
+            )
+            .await;
+            Redirect::to("/settings?tab=banks&flash=Rekening+bank+berhasil+ditambahkan")
+                .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=banks&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn settings_update_bank(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(f): Form<BankForm>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    let sort_order = parse_optional_sort_order(&f.sort_order);
+    match SettingsRepo::update_bank_account(
+        &state.pool,
+        &id,
+        &f.bank_name,
+        &f.account_number,
+        &f.account_holder,
+        sort_order,
+    )
+    .await
+    {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "BANK_ACCOUNT",
+                &id,
+                "UPDATE_BANK_ACCOUNT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({
+                    "bank_name": f.bank_name.trim(),
+                    "account_number": f.account_number.trim(),
+                    "account_holder": f.account_holder.trim(),
+                    "sort_order": sort_order,
+                }),
+            )
+            .await;
+            Redirect::to("/settings?tab=banks&flash=Rekening+bank+berhasil+diperbarui")
+                .into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=banks&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
+}
+
+pub async fn settings_toggle_bank(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if !user.can_manage_settings() {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    match SettingsRepo::toggle_bank_account(&state.pool, &id).await {
+        Ok(is_active) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "BANK_ACCOUNT",
+                &id,
+                if is_active {
+                    "ACTIVATE_BANK_ACCOUNT"
+                } else {
+                    "DEACTIVATE_BANK_ACCOUNT"
+                },
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "is_active": is_active }),
+            )
+            .await;
+            let msg = if is_active {
+                "Rekening+bank+diaktifkan"
+            } else {
+                "Rekening+bank+dinonaktifkan"
+            };
+            Redirect::to(&format!("/settings?tab=banks&flash={msg}")).into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=banks&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
 }
 
 pub async fn settings_delete_bank(
@@ -4971,8 +5288,26 @@ pub async fn settings_delete_bank(
     if !user.can_manage_settings() {
         return (StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
-    let _ = SettingsRepo::delete_bank_account(&state.pool, &id).await;
-    Redirect::to("/settings?tab=banks&flash=Rekening+bank+dinonaktifkan").into_response()
+    match SettingsRepo::delete_bank_account(&state.pool, &id).await {
+        Ok(()) => {
+            let _ = AuditRepo::log(
+                &state.pool,
+                "BANK_ACCOUNT",
+                &id,
+                "DELETE_BANK_ACCOUNT",
+                Some(&user.id),
+                &user.full_name,
+                serde_json::json!({ "deleted_bank_id": id }),
+            )
+            .await;
+            Redirect::to("/settings?tab=banks&flash=Rekening+bank+berhasil+dihapus").into_response()
+        }
+        Err(e) => Redirect::to(&format!(
+            "/settings?tab=banks&flash=Error:+{}",
+            wa_percent_encode(&e.to_string())
+        ))
+        .into_response(),
+    }
 }
 
 #[derive(Deserialize)]

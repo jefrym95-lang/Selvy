@@ -35,7 +35,7 @@
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
     <h2 style="margin:0;">Daftar Rekening Bank Perusahaan</h2>
-    {% if user.can_access_settings_panel() %}
+    {% if user.can_manage_settings() %}
     <a href="/settings?tab=banks" class="btn btn-secondary btn-sm">Kelola Rekening di Pengaturan →</a>
     {% endif %}
   </div>

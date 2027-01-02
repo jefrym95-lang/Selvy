@@ -1371,3 +1371,62 @@ pub struct StockOverviewSummary {
     pub total_valuation: i64,
     pub total_adjustments: i64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiFaq {
+    pub id: String,
+    pub category: String,
+    pub question: String,
+    pub keywords: String,
+    pub answer: String,
+    pub live_metric: String,
+    pub hit_count: i64,
+    pub is_active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl AiFaq {
+    pub fn live_metric_label(&self) -> &'static str {
+        match self.live_metric.as_str() {
+            "SALES_THIS_MONTH" => "SQL Live: Penjualan Bulan Ini",
+            "AR_SUMMARY" => "SQL Live: Ringkasan Piutang",
+            "AP_SUMMARY" => "SQL Live: Ringkasan Hutang Supplier",
+            "STOCK_ALERT" => "SQL Live: Peringatan Stok Menipis/Habis",
+            "TOP_CUSTOMERS" => "SQL Live: Top 5 Customer",
+            "TOP_PRODUCTS" => "SQL Live: Top 5 Produk Terlaris",
+            "BANK_ACCOUNTS" => "SQL Live: Daftar Rekening Aktif",
+            "DELIVERY_PENDING" => "SQL Live: PO Belum Kirim Penuh",
+            "CASH_SUMMARY" => "SQL Live: Ringkasan Arus Kas",
+            _ => "Jawaban FAQ Standar",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiTypoCorrection {
+    pub original: String,
+    pub corrected: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiFaqSuggestion {
+    pub id: String,
+    pub category: String,
+    pub question: String,
+    pub confidence_pct: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiAskResponse {
+    pub matched: bool,
+    pub confidence_pct: i32,
+    pub faq_id: Option<String>,
+    pub category: String,
+    pub matched_question: String,
+    pub answer: String,
+    pub live_sql_summary: String,
+    pub matched_keywords: Vec<String>,
+    pub typo_corrections: Vec<AiTypoCorrection>,
+    pub suggestions: Vec<AiFaqSuggestion>,
+}

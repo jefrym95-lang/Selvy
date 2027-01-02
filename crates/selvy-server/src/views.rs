@@ -4,12 +4,12 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 use selvy_domain::{
-    AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice, DashboardOverview,
-    Expense, Order, OrderDetail, PermissionMeta, Product, ProductPriceComparison, PublicRfqView,
-    Purchase, PurchaseDetail, RoleDefinition, SmartBusinessOverview, StockAdjustment,
-    StockAdjustmentDetail, StockLedgerEntry, StockOverviewSummary, Supplier, SupplierInquiry,
-    SupplierInquiryDetail, SupplierMatrixRow, SupplierPriceQuote, SyncLog, Unit, User,
-    format_bps_percent, format_idr,
+    AiFaq, AuditLog, BankAccount, CompanySettings, Customer, CustomerProductPrice,
+    DashboardOverview, Expense, Order, OrderDetail, PermissionMeta, Product,
+    ProductPriceComparison, PublicRfqView, Purchase, PurchaseDetail, RoleDefinition,
+    SmartBusinessOverview, StockAdjustment, StockAdjustmentDetail, StockLedgerEntry,
+    StockOverviewSummary, Supplier, SupplierInquiry, SupplierInquiryDetail, SupplierMatrixRow,
+    SupplierPriceQuote, SyncLog, Unit, User, format_bps_percent, format_idr,
 };
 
 pub struct HtmlTemplate<T>(pub T);
@@ -542,11 +542,13 @@ pub struct SmartAiTemplate {
     pub user: User,
     pub company: CompanySettings,
     pub ai: SmartBusinessOverview,
+    pub faqs: Vec<AiFaq>,
     pub can_view_profit: bool,
     pub preset: String,
     pub date_from: String,
     pub date_to: String,
     pub period_label: String,
+    pub flash: Option<String>,
 }
 
 #[derive(Template)]

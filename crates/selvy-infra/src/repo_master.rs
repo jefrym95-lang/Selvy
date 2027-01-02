@@ -265,43 +265,146 @@ impl SettingsRepo {
             .collect())
     }
 
+    pub async fn list_all_bank_accounts(pool: &SqlitePool) -> anyhow::Result<Vec<BankAccount>> {
+        let rows = sqlx::query(
+            "SELECT id, bank_name, account_number, account_holder, is_active, sort_order
+             FROM bank_accounts ORDER BY is_active DESC, sort_order ASC, bank_name ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| BankAccount {
+                id: r.get("id"),
+                bank_name: r.get("bank_name"),
+                account_number: r.get("account_number"),
+                account_holder: r.get("account_holder"),
+                is_active: r.get::<i64, _>("is_active") != 0,
+                sort_order: r.get("sort_order"),
+            })
+            .collect())
+    }
+
     pub async fn create_bank_account(
         pool: &SqlitePool,
         bank_name: &str,
         account_number: &str,
         account_holder: &str,
+        sort_order: Option<i32>,
     ) -> anyhow::Result<BankAccount> {
+        let bank_name = bank_name.trim();
+        let account_number = account_number.trim();
+        let account_holder = account_holder.trim();
+        if bank_name.is_empty() || account_number.is_empty() || account_holder.is_empty() {
+            anyhow::bail!("Nama bank, nomor rekening, dan atas nama wajib diisi.");
+        }
         let id = Uuid::new_v4().to_string();
-        let max_order: i32 =
-            sqlx::query_scalar("SELECT COALESCE(MAX(sort_order), 0) FROM bank_accounts")
-                .fetch_one(pool)
-                .await?;
+        let final_order = match sort_order.filter(|&n| n > 0) {
+            Some(n) => n,
+            None => {
+                let max_order: i32 =
+                    sqlx::query_scalar("SELECT COALESCE(MAX(sort_order), 0) FROM bank_accounts")
+                        .fetch_one(pool)
+                        .await?;
+                max_order + 1
+            }
+        };
         sqlx::query(
             "INSERT INTO bank_accounts (id, bank_name, account_number, account_holder, is_active, sort_order)
              VALUES (?, ?, ?, ?, 1, ?)",
         )
         .bind(&id)
-        .bind(bank_name.trim())
-        .bind(account_number.trim())
-        .bind(account_holder.trim())
-        .bind(max_order + 1)
+        .bind(bank_name)
+        .bind(account_number)
+        .bind(account_holder)
+        .bind(final_order)
         .execute(pool)
         .await?;
         Ok(BankAccount {
             id,
-            bank_name: bank_name.trim().to_string(),
-            account_number: account_number.trim().to_string(),
-            account_holder: account_holder.trim().to_string(),
+            bank_name: bank_name.to_string(),
+            account_number: account_number.to_string(),
+            account_holder: account_holder.to_string(),
             is_active: true,
-            sort_order: max_order + 1,
+            sort_order: final_order,
         })
     }
 
-    pub async fn delete_bank_account(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
-        sqlx::query("UPDATE bank_accounts SET is_active = 0 WHERE id = ?")
+    pub async fn update_bank_account(
+        pool: &SqlitePool,
+        id: &str,
+        bank_name: &str,
+        account_number: &str,
+        account_holder: &str,
+        sort_order: Option<i32>,
+    ) -> anyhow::Result<()> {
+        let bank_name = bank_name.trim();
+        let account_number = account_number.trim();
+        let account_holder = account_holder.trim();
+        if bank_name.is_empty() || account_number.is_empty() || account_holder.is_empty() {
+            anyhow::bail!("Nama bank, nomor rekening, dan atas nama wajib diisi.");
+        }
+        let existing_order: Option<i32> =
+            sqlx::query_scalar("SELECT sort_order FROM bank_accounts WHERE id = ?")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?;
+        let Some(prev_order) = existing_order else {
+            anyhow::bail!("Rekening bank tidak ditemukan.");
+        };
+        let final_order = sort_order.filter(|&n| n >= 0).unwrap_or(prev_order);
+        sqlx::query(
+            "UPDATE bank_accounts
+             SET bank_name = ?, account_number = ?, account_holder = ?, sort_order = ?
+             WHERE id = ?",
+        )
+        .bind(bank_name)
+        .bind(account_number)
+        .bind(account_holder)
+        .bind(final_order)
+        .bind(id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn toggle_bank_account(pool: &SqlitePool, id: &str) -> anyhow::Result<bool> {
+        let current: Option<i64> =
+            sqlx::query_scalar("SELECT is_active FROM bank_accounts WHERE id = ?")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?;
+        let Some(active) = current else {
+            anyhow::bail!("Rekening bank tidak ditemukan.");
+        };
+        let next_active = active == 0;
+        sqlx::query("UPDATE bank_accounts SET is_active = ? WHERE id = ?")
+            .bind(if next_active { 1 } else { 0 })
             .bind(id)
             .execute(pool)
             .await?;
+        Ok(next_active)
+    }
+
+    pub async fn delete_bank_account(pool: &SqlitePool, id: &str) -> anyhow::Result<()> {
+        let used_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM payments WHERE bank_account_id = ?")
+                .bind(id)
+                .fetch_one(pool)
+                .await?;
+        if used_count > 0 {
+            anyhow::bail!(
+                "Rekening sudah dipakai pada {used_count} riwayat pembayaran — gunakan tombol Nonaktifkan agar histori tetap aman."
+            );
+        }
+        let res = sqlx::query("DELETE FROM bank_accounts WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        if res.rows_affected() == 0 {
+            anyhow::bail!("Rekening bank tidak ditemukan.");
+        }
         Ok(())
     }
 

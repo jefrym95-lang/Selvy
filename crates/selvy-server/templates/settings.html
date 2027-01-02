@@ -545,32 +545,111 @@
 
     {% else if active_tab == "banks" %}
     <div class="card">
-      <h2>Rekening Bank Pembayaran (Tampil di Invoice)</h2>
+      <h2>Rekening Bank Pembayaran (Tampil di Penawaran &amp; Invoice)</h2>
+      <div class="muted" style="font-size:12.5px;margin-bottom:14px;">
+        Kelola daftar rekening bank perusahaan (Tambah, Edit, Aktif/Nonaktifkan, atau Hapus). Hanya rekening berstatus <strong>Aktif</strong> yang tampil di Penawaran, Invoice, WhatsApp, dan dropdown pembayaran.
+      </div>
       <div class="table-wrap" style="margin-bottom:16px;">
         <table>
-          <thead><tr><th>Bank</th><th>No Rekening</th><th>Atas Nama</th><th>Aksi</th></tr></thead>
+          <thead>
+            <tr>
+              <th style="width:68px;">Urutan</th>
+              <th>Bank</th>
+              <th>No Rekening</th>
+              <th>Atas Nama</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
           <tbody>
+            {% if banks.is_empty() %}
+            <tr><td colspan="6" class="muted" style="text-align:center;">Belum ada rekening bank. Tambahkan rekening perusahaan di form bawah.</td></tr>
+            {% else %}
             {% for b in banks %}
             <tr>
+              <td class="mono muted">#{{ b.sort_order }}</td>
               <td><strong>{{ b.bank_name }}</strong></td>
-              <td class="mono">{{ b.account_number }}</td>
+              <td class="mono"><strong>{{ b.account_number }}</strong></td>
               <td>{{ b.account_holder }}</td>
               <td>
-                <form method="post" action="/settings/banks/{{ b.id }}/delete" style="margin:0;">
-                  <button type="submit" class="btn btn-secondary btn-sm">Nonaktifkan</button>
-                </form>
+                {% if b.is_active %}
+                <span class="badge b-paid">Aktif</span>
+                {% else %}
+                <span class="badge b-cancel">Nonaktif</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-id="{{ b.id }}"
+                    data-bank-name="{{ b.bank_name }}"
+                    data-account-number="{{ b.account_number }}"
+                    data-account-holder="{{ b.account_holder }}"
+                    data-sort-order="{{ b.sort_order }}"
+                    onclick="openEditBankModal(this)"
+                  >✎ Edit</button>
+                  <form method="post" action="/settings/banks/{{ b.id }}/toggle" style="margin:0;">
+                    <button type="submit" class="btn btn-secondary btn-sm">{% if b.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
+                  </form>
+                  <form method="post" action="/settings/banks/{{ b.id }}/delete" style="margin:0;" onsubmit="return confirm('Hapus permanen rekening bank ini?');">
+                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                  </form>
+                </div>
               </td>
             </tr>
             {% endfor %}
+            {% endif %}
           </tbody>
         </table>
       </div>
+
+      <div class="modal-backdrop" id="editBankModal" onclick="if(event.target===this)closeEditBankModal()">
+        <div class="modal-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h2 id="ebTitle" style="margin:0;">Edit Rekening Bank</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditBankModal()">Tutup</button>
+          </div>
+          <form method="post" id="editBankForm" action="">
+            <div class="form-row">
+              <div><label>Nama Bank *</label><input type="text" name="bank_name" id="ebBankName" required placeholder="Bank Mandiri / BCA / BRI"></div>
+              <div><label>No Rekening *</label><input type="text" name="account_number" id="ebAccountNumber" required placeholder="148-00-1234567-8"></div>
+            </div>
+            <div class="form-row">
+              <div><label>Atas Nama *</label><input type="text" name="account_holder" id="ebAccountHolder" required placeholder="PT. SILEM DELAPAN JAYA"></div>
+              <div><label>Urutan Tampil</label><input type="number" name="sort_order" id="ebSortOrder" min="0" max="999" placeholder="1"></div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+              <button type="button" class="btn btn-secondary" onclick="closeEditBankModal()">Batal</button>
+              <button type="submit" class="btn">Simpan Perubahan Rekening</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <script>
+      function openEditBankModal(btn) {
+        var id = btn.dataset.id || '';
+        document.getElementById('editBankForm').action = '/settings/banks/' + encodeURIComponent(id) + '/edit';
+        document.getElementById('ebBankName').value = btn.dataset.bankName || '';
+        document.getElementById('ebAccountNumber').value = btn.dataset.accountNumber || '';
+        document.getElementById('ebAccountHolder').value = btn.dataset.accountHolder || '';
+        document.getElementById('ebSortOrder').value = btn.dataset.sortOrder || '1';
+        document.getElementById('ebTitle').textContent = 'Edit Rekening: ' + (btn.dataset.bankName || '');
+        document.getElementById('editBankModal').classList.add('open');
+      }
+      function closeEditBankModal() {
+        document.getElementById('editBankModal').classList.remove('open');
+      }
+      </script>
+
       <h3>Tambah Rekening Bank Baru</h3>
       <form method="post" action="/settings/banks">
         <div class="form-row">
           <div><label>Nama Bank *</label><input type="text" name="bank_name" required placeholder="Bank Mandiri / BCA / BRI"></div>
           <div><label>No Rekening *</label><input type="text" name="account_number" required placeholder="148-00-1234567-8"></div>
           <div><label>Atas Nama *</label><input type="text" name="account_holder" required placeholder="PT. SILEM DELAPAN JAYA"></div>
+          <div style="max-width:130px;"><label>Urutan (Opsional)</label><input type="number" name="sort_order" min="1" max="999" placeholder="Otomatis"></div>
         </div>
         <button type="submit" class="btn btn-sm">+ Tambah Rekening</button>
       </form>

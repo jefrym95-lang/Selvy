@@ -260,6 +260,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/settings/theme", post(handlers::settings_update_theme))
         .route("/settings/banks", post(handlers::settings_add_bank))
         .route(
+            "/settings/banks/{id}/edit",
+            post(handlers::settings_update_bank),
+        )
+        .route(
+            "/settings/banks/{id}/toggle",
+            post(handlers::settings_toggle_bank),
+        )
+        .route(
             "/settings/banks/{id}/delete",
             post(handlers::settings_delete_bank),
         )
@@ -313,10 +321,24 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Smart Bisnis AI, Account & Documentation
         .route("/smart-ai", get(handlers::smart_ai_page))
+        .route("/smart-ai/faq", post(handlers::smart_ai_create_faq))
+        .route(
+            "/smart-ai/faq/{id}/edit",
+            post(handlers::smart_ai_update_faq),
+        )
+        .route(
+            "/smart-ai/faq/{id}/toggle",
+            post(handlers::smart_ai_toggle_faq),
+        )
+        .route(
+            "/smart-ai/faq/{id}/delete",
+            post(handlers::smart_ai_delete_faq),
+        )
         .route("/account/password", post(handlers::account_change_password))
         .route("/docs", get(handlers::docs_page))
         .route("/assets/tutorials/{file}", get(handlers::tutorial_asset))
         // REST JSON API v1
+        .route("/api/v1/smart-ai/ask", post(handlers::api_smart_ai_ask))
         .route("/api/v1/dashboard", get(handlers::api_dashboard))
         .route("/api/v1/orders", get(handlers::api_orders))
         .route("/api/v1/products", get(handlers::api_products))
